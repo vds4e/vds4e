@@ -102,10 +102,17 @@ export function AttentionPanel({ transactions }: { transactions: LiveTransaction
             <LoadAdaptersButton adapters={prerequisites.loadableAdapters} />
           </li>
         ) : adapters.data && prerequisites.failedAdapters.length === 0 && (
-          <li className="att-row">
-            <CircleCheck aria-hidden="true" className="att-icon ok" size={18} />
-            <span className="att-text">All host prerequisites available<small>{prerequisites.nodesOpen} of {prerequisites.nodesTotal} device nodes open</small></span>
-          </li>
+          prerequisites.nodesTotal > 0 ? (
+            <li className="att-row">
+              <CircleCheck aria-hidden="true" className="att-icon ok" size={18} />
+              <span className="att-text">All host prerequisites available<small>{prerequisites.nodesOpen} of {prerequisites.nodesTotal} device nodes open</small></span>
+            </li>
+          ) : (
+            <li className="att-row">
+              <Info aria-hidden="true" className="att-icon info" size={18} />
+              <span className="att-text">Host prerequisites unknown<small>No bound adapters to check yet</small></span>
+            </li>
+          )
         )}
       </ul>
     </Panel>

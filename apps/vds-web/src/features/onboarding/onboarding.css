@@ -1,0 +1,239 @@
+/* First-run guidance checklist: flat engineering-workstation styling using tokens.css only. */
+
+.onboarding-panel { flex: 0 0 auto; }
+.onboarding-body { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+
+.onboarding-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.onboarding-step {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  background: var(--bg-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.onboarding-step.step-done { border-color: color-mix(in srgb, var(--ok) 35%, var(--border)); }
+.onboarding-step.step-error { border-color: color-mix(in srgb, var(--err) 45%, var(--border)); }
+
+.onboarding-step-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.onboarding-step-icon { flex: 0 0 auto; color: var(--text-muted); }
+.step-done .onboarding-step-icon { color: var(--ok); }
+.step-error .onboarding-step-icon { color: var(--err); }
+.step-pending .onboarding-step-icon { color: var(--warn); }
+.step-unknown .onboarding-step-icon { color: var(--text-faint); }
+
+.onboarding-step-title {
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.onboarding-step-state {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+  white-space: nowrap;
+}
+.step-done .onboarding-step-state { color: var(--ok); }
+.step-error .onboarding-step-state { color: var(--err); }
+
+.onboarding-step-summary {
+  color: var(--text);
+  font-size: var(--fs-sm);
+  line-height: 1.35;
+}
+
+.onboarding-step-detail {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  line-height: 1.35;
+}
+
+.onboarding-adapters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.onboarding-adapter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 6px;
+  color: var(--text);
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
+}
+
+.onboarding-adapter-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.onboarding-step-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: auto;
+  padding-top: var(--space-1);
+}
+
+.onboarding-step-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent-text);
+  font-size: var(--fs-xs);
+  font-weight: 550;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.onboarding-inline-cmd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 4px 6px 4px 8px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.onboarding-inline-cmd code {
+  overflow: hidden;
+  color: var(--text-strong);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: all;
+}
+
+/* ── Example & observation footer strip ────────────────────────────── */
+.onboarding-example {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(240px, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--divider);
+}
+
+.onboarding-example-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.onboarding-example-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.onboarding-example-head h3 {
+  color: var(--text-strong);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.onboarding-example-target {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+
+.onboarding-example-target code {
+  color: var(--text-strong);
+  font-size: var(--fs-xs);
+}
+
+.onboarding-target-select {
+  height: var(--control-h-sm);
+  max-width: 260px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+.onboarding-cmd-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 6px 6px 6px 10px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.onboarding-cmd-row code {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  color: var(--text-strong);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  user-select: all;
+}
+
+.onboarding-example-note {
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+.onboarding-observe-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.onboarding-error {
+  color: var(--err);
+  font-size: var(--fs-xs);
+}
+
+.onboarding-trigger-count {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+@media (max-width: 1280px) {
+  .onboarding-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .onboarding-example { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+}
+
+@media (max-width: 720px) {
+  .onboarding-steps { grid-template-columns: minmax(0, 1fr); }
+}

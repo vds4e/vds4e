@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom'
 
 import { SignalConnectionsPanel } from '../../components/SignalConnectionsPanel'
 import { useSessionTransactions } from '../../hooks/useSessionTransactions'
+import { FirstRunChecklist, FirstRunReopenButton } from '../onboarding/FirstRunChecklist'
+import { useFirstRunChecklist } from '../onboarding/useFirstRunChecklist'
 import { AttentionPanel } from './AttentionPanel'
 import { BusTimelinePanel } from './BusTimelinePanel'
 import { LiveDevicePath } from './LiveDevicePath'
@@ -18,6 +20,7 @@ import './overview.css'
  */
 export function OverviewPage() {
   const transactions = useSessionTransactions()
+  const firstRun = useFirstRunChecklist(transactions)
   return (
     <div className="page overview-page">
       <div className="page-body overview-body">
@@ -27,11 +30,13 @@ export function OverviewPage() {
             <p>Local simulation · development workspace</p>
           </div>
           <div className="overview-hero-actions">
+            {!firstRun.visible && <FirstRunReopenButton onReopen={firstRun.reopen} summary={firstRun.summary} />}
             <Link className="button button-lg" to="/adapters?new=1"><Plus aria-hidden="true" size={16} /> Adapter</Link>
             <Link className="button button-lg" to="/devices?add=1"><Plus aria-hidden="true" size={16} /> Device</Link>
             <RunScenarioMenu />
           </div>
         </header>
+        {firstRun.visible && <FirstRunChecklist onDismiss={firstRun.dismiss} summary={firstRun.summary} />}
         <div className="overview-top">
           <LiveDevicePath transactions={transactions} />
           <div className="overview-side">

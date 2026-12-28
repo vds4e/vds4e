@@ -1,4 +1,5 @@
 import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useEventStore } from '../../stores/eventStore'
@@ -36,6 +37,7 @@ function stubApi(adapters: Adapter[]) {
 
 describe('OverviewPage', () => {
   beforeEach(() => {
+    window.localStorage.clear()
     const wall = Date.now() * 1_000_000
     useEventStore.getState().setConnection('connected')
     useEventStore.getState().acceptEvents([
@@ -69,6 +71,26 @@ describe('OverviewPage', () => {
 
     expect(screen.getByRole('region', { name: 'Attention' })).toHaveTextContent('All host prerequisites available')
     expect(screen.getByRole('link', { name: /Device$/ })).toHaveAttribute('href', '/devices?add=1')
+    expect(screen.queryByRole('region', { name: 'First run' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Open first run checklist/ })).toBeInTheDocument()
+  })
+
+  it('shows the first-run checklist when setup is incomplete and lets the user reopen after dismissal', async () => {
+    const user = userEvent.setup()
+    useEventStore.getState().reset()
+    useEventStore.getState().setConnection('connected')
+    stubApi([])
+    renderRoute(<OverviewPage />)
+
+    const checklist = await screen.findByRole('region', { name: 'First run' })
+    expect(await within(checklist).findByText(/No adapters configured · prerequisites unknown/)).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Attention' })).getByText('Host prerequisites unknown')).toBeInTheDocument()
+
+    await user.click(within(checklist).getByRole('button', { name: 'Dismiss first run checklist' }))
+    expect(screen.queryByRole('region', { name: 'First run' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /Open first run checklist/ }))
+    expect(await screen.findByRole('region', { name: 'First run' })).toBeInTheDocument()
   })
 
   it('names missing kernel modules with a copyable fix', async () => {
