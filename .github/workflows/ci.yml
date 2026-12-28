@@ -168,7 +168,7 @@ jobs:
           ./packaging/debian/build-deb.sh "$upgrade_version"
           echo "base_version=$base_version" >> "$GITHUB_OUTPUT"
           echo "upgrade_version=$upgrade_version" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: debian-packages
           path: dist/vds4e_*_amd64.deb*
@@ -187,11 +187,12 @@ jobs:
     container:
       image: ${{ matrix.distro }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: debian-packages
           path: dist
       - name: Clean APT install, smoke test, conffile-preserving upgrade, and purge
+        shell: bash
         run: |
           set -euo pipefail
           export DEBIAN_FRONTEND=noninteractive
