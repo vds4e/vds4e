@@ -10,7 +10,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `scripts/install.sh` installs or upgrades a published Debian package with one
   command, after verifying its checksum and metadata.
-- Engineering workflows for contributors and coding agents in `.agents/skills/`.
 - `vds-cli doctor [--json] [--config PATH]` checks the host prerequisites of
   each bus without changing the system, and prints a fix for each gap.
 - Bosch BME280 I2C sensor package with fixed calibration and measurement data,
@@ -104,6 +103,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Release smoke testing starts the installed server and verifies both the REST
   health endpoint and Web UI routes.
 
+## [0.1.0] - 2026-10-06
 
 ### Added
 - Debian `amd64` package builder and tag-driven GitHub Release workflow that

@@ -1,6 +1,6 @@
 # 0014: Exercise I2C devices in scenarios with register faults
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-28
 
 ## Context

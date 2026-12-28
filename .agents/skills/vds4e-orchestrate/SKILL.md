@@ -55,4 +55,10 @@ Run each worker (subagent or worker CLI) in a sandbox limited to its worktree, n
 4. Run [vds4e-precommit](../vds4e-precommit/SKILL.md) once, on the integrated tree. Do not run web tests while workers are building.
 5. Remove only your own worktrees and refs, after confirming that nothing in them is unmerged. The stash stack is shared by all worktrees; do not use bare `git stash`.
 
-Done when: every diff is reviewed, each claim is checked or listed as unverified, checks are green, earlier uncommitted work is still present, and the report names what was not tested. Commits, pushes, publishing and privileged tests need the requester's explicit authorization.
+## Resource-aware execution and persistent handoff
+
+- Read [HANDOFF.md](../../../HANDOFF.md) first when resuming work; update it at the end of every wave with verified state, commits, blockers, and next actions so the next session avoids re-scanning the repository.
+- Limit parallel Rust/Web builds (`CARGO_BUILD_JOBS`, `VITEST_MAX_WORKERS`) on shared hosts; never run `npm run test:run` concurrently with heavy `cargo` builds.
+- Use `.agents/skills/vds4e-precommit/check.sh --changed` for bounded pre-integration validation and full `check.sh` once after integrating a wave.
+
+Done when: every diff is reviewed, each claim is checked or listed as unverified, checks are green, earlier uncommitted work is still present, `HANDOFF.md` is updated, and the report names what was not tested. Commits, pushes, publishing and privileged tests need the requester's explicit authorization.

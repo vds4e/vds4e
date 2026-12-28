@@ -20,12 +20,14 @@ Authority: [VDS4E_ARCHITECTURE.md](../../../VDS4E_ARCHITECTURE.md) and accepted 
 | Contracts (§3.8) | `schemas/`, `crates/vds-protocol/proto/vds.proto` | non-additive change without a stated reason; reused protobuf field number; schema, code, examples, tests and docs not changed together |
 | ADR needed (§19, §20) | the diff | new runtime driver, bus, plane or dependency direction without one; an accepted ADR rewritten |
 
-## Code
+## Code and anti-slop quality
 
 - Linux ABI: errno and ioctl behavior match what real tools expect; frame and length bounds; partial I/O; cleanup on every exit path.
 - Server: no blocking work on the transaction path; errors are structured and leak nothing.
+- Frontend and state honesty: no `localStorage`-only settings presented as persisted backend configuration; no silently swallowed API errors (`.catch(() => [])`) or ignored WebSocket `resync_required` frames; synthetic waveforms clearly labeled; zero hardcoded colors outside `tokens.css`.
+- Duplication and dead code: flag duplicated helpers, dead code, or unnecessary abstractions introduced by a diff.
 - Tests: behavior changes have a test that fails without the change. Fake hosts and mocks can hide real-host behavior; name what only a real run would show.
-- Docs and `CHANGELOG.md` match.
+- Docs and `CHANGELOG.md` match; no leaked internal agent/process language in user-facing copy.
 
 ## Verify before reporting
 

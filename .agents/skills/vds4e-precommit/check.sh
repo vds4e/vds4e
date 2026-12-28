@@ -1,24 +1,44 @@
 #!/usr/bin/env bash
 # Runs the steps of .github/workflows/ci.yml and docs.yml locally and prints one summary table.
-# usage: check.sh [--rust] [--web] [--native] [--asan] [--docs] [--installer]   (no flag = everything CI runs)
+# usage: check.sh [--changed] [--rust] [--web] [--native] [--asan] [--docs] [--installer] [--quality]
+#   --changed auto-selects only the scopes affected by uncommitted/staged changes (fast bounded check)
 #   --native  adapters and C examples, normal build only
 #   --asan    --native plus the ASan/UBSan adapter variant
+#   --quality static engineering quality & anti-slop guardrails
 # Scopes run one after another: web tests time out under a parallel cargo build.
 set -u
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel) || exit 2
 cd "$repo" || exit 2
 
-want_rust=0 want_web=0 want_native=0 want_asan=0 want_docs=0 want_installer=0
-[ $# -eq 0 ] && want_rust=1 want_web=1 want_native=1 want_asan=1 want_docs=1 want_installer=1
+want_rust=0 want_web=0 want_native=0 want_asan=0 want_docs=0 want_installer=0 want_quality=0 want_changed=0
+[ $# -eq 0 ] && want_rust=1 want_web=1 want_native=1 want_asan=1 want_docs=1 want_installer=1 want_quality=1
 for a in "$@"; do
   case "$a" in
+    --changed) want_changed=1 ;;
     --rust) want_rust=1 ;; --web) want_web=1 ;; --native) want_native=1 ;;
     --asan) want_native=1 want_asan=1 ;; --docs) want_docs=1 ;;
-    --installer) want_installer=1 ;;
-    -h|--help) sed -n '2,6s/^# //p' "$0"; exit 0 ;;
+    --installer) want_installer=1 ;; --quality) want_quality=1 ;;
+    -h|--help) sed -n '2,8s/^# //p' "$0"; exit 0 ;;
     *) echo "unknown option: $a" >&2; exit 2 ;;
   esac
 done
+
+if [ $want_changed -eq 1 ]; then
+  changed_files=$(git status --porcelain | awk '{print $NF}')
+  want_quality=1
+  while IFS= read -r f; do
+    [ -z "$f" ] && continue
+    case "$f" in
+      crates/*|apps/vds-server/*|apps/vds-cli/*|config/*|schemas/*|Cargo.*) want_rust=1 ;;
+      apps/vds-web/*) want_web=1 ;;
+      examples/*) want_native=1 ;;
+      adapters/*/*.c|adapters/*/*.h|adapters/*/CMakeLists.txt) want_native=1; want_asan=1 ;;
+      scripts/install.sh|tests/install/*) want_installer=1 ;;
+      device-models/*) want_rust=1; want_docs=1 ;;
+      docs/*|tools/docs/*|*.md) want_docs=1 ;;
+    esac
+  done <<< "$changed_files"
+fi
 
 logs=$(mktemp -d "${TMPDIR:-/tmp}/vds4e-check.XXXXXX") || exit 2
 results=()
@@ -37,6 +57,52 @@ adapter() { # adapter <name> <build dir> <extra C and linker flags>
     ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
       ctest --test-dir "$2" --output-on-failure
 }
+
+quality_guardrails() {
+  python3 - <<'PY'
+import pathlib, re, sys, yaml
+
+errors = []
+root = pathlib.Path(".")
+
+# 1. Validate GitHub workflow YAML syntax.
+for wf in sorted((root / ".github/workflows").glob("*.yml")):
+    try:
+        yaml.safe_load(wf.read_text())
+    except Exception as exc:
+        errors.append(f"{wf}: invalid YAML: {exc}")
+
+# 2. Web UI design-token discipline: no hardcoded hex colors in CSS outside tokens.css.
+for css in sorted((root / "apps/vds-web/src").rglob("*.css")):
+    if css.name == "tokens.css":
+        continue
+    for lineno, line in enumerate(css.read_text().splitlines(), 1):
+        if re.search(r"#[0-9a-fA-F]{3,8}\b", line):
+            errors.append(f"{css}:{lineno}: hardcoded hex color outside tokens.css")
+
+# 3. No silent `.catch(() => [])` error swallowing in Web UI production source.
+for ts in sorted((root / "apps/vds-web/src").rglob("*.ts*")):
+    if ".test." in ts.name:
+        continue
+    for lineno, line in enumerate(ts.read_text().splitlines(), 1):
+        if re.search(r"\.catch\(\s*\(\s*\)\s*=>\s*\[\s*\]\s*\)", line):
+            errors.append(f"{ts}:{lineno}: silent API error swallowing (.catch(() => []))")
+
+# 4. No third-party unverified distributor JPEGs in device-models/examples.
+for jpg in sorted((root / "device-models/examples").rglob("*.jpg")):
+    errors.append(f"{jpg}: unverified JPEG asset in bundled device-models")
+
+if errors:
+    for err in errors:
+        print(f"ERROR: {err}", file=sys.stderr)
+    sys.exit(1)
+print("Static quality guardrails passed.")
+PY
+}
+
+if [ $want_quality -eq 1 ]; then
+  step "quality guardrails" quality_guardrails
+fi
 
 if [ $want_rust -eq 1 ]; then
   step "cargo fmt" cargo fmt --all --check
@@ -74,7 +140,11 @@ if [ $want_native -eq 1 ]; then
 fi
 
 if [ $want_installer -eq 1 ]; then
-  step "installer lint" shellcheck --severity=warning scripts/install.sh tests/install/*.sh
+  if command -v shellcheck >/dev/null 2>&1; then
+    step "installer lint" shellcheck --severity=warning scripts/install.sh tests/install/*.sh
+  else
+    results+=("SKIP  installer lint  (shellcheck not installed locally; enforced in CI)")
+  fi
   step "installer tests" bash tests/install/run.sh
 fi
 

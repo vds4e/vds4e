@@ -215,6 +215,8 @@ plane client but not on model-specific code.
   runtime abstraction, and JUnit serialization.
 - `crates/vds-events` owns typed domain events, monotonic IDs, replay,
   broadcast subscriptions, SQLite persistence, sampling, and retention.
+- `crates/vds-importer` parses Linux Device Tree sources (DTS) and CMSIS-SVD
+  files into draft device packages and board topologies.
 - `crates/vds-protocol` owns generated Protobuf types and length-prefixed async
   framing.
 
@@ -236,6 +238,10 @@ plane client but not on model-specific code.
   normal `i2c-dev` ioctls for both AT24C128 and AT24C256.
 - `examples/bosch-bme280-embedded` reads and compensates one BME280 sample
   through `i2c-dev`.
+- `examples/generic-gpio-embedded` exercises `/dev/gpiochipN` lines through
+  `libgpiod`.
+- `examples/generic-uart-embedded` exercises the UART PTY endpoint using
+  standard POSIX termios I/O.
 
 ### 5.4 Public contracts and documentation
 
@@ -245,6 +251,7 @@ plane client but not on model-specific code.
   contract.
 - `schemas/device-model.schema.json` is the declarative runtime model contract.
 - `schemas/scenario.schema.json` is the scenario document contract.
+- `schemas/topology.schema.json` is the board signal-topology contract.
 - `docs/adr` records accepted architectural decisions.
 - `docs/ROADMAP.md` contains unimplemented work.
 
@@ -606,6 +613,15 @@ During a GPIO exchange:
 
 Line offsets must start at zero and remain contiguous so runtime vectors and
 kernel gpio-sim lines have an unambiguous mapping.
+
+### 9.4 Additional declarative bus drivers
+
+- `at24c-eeprom` models page-addressed I²C EEPROMs (AT24C128/AT24C256) with
+  16-bit word addresses, page-wrap semantics, and timed write cycles.
+- `generic-uart-responder` matches byte/line patterns over the UART PTY byte
+  stream and returns deterministic responses.
+- `generic-ethernet-host` responds to ARP and IPv4 ICMP Echo requests over the
+  Ethernet TAP frame stream.
 
 ## 10. Behavior-flow execution and authoring
 

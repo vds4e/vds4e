@@ -90,6 +90,11 @@ do not infer authorization from an ordinary implementation or UI task.
 
 ## Skills
 
+Before starting a multi-step session, read [HANDOFF.md](HANDOFF.md) for the
+current sprint state, active worktrees, verified results, and open blockers so
+you do not re-scan the repository unnecessarily. Update `HANDOFF.md` at the end
+of a wave or sprint.
+
 Reusable engineering workflows are tracked in `.agents/skills/<name>/SKILL.md`,
 the only copy; read the matching one before the task it covers:
 
