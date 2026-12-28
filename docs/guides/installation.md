@@ -1,0 +1,128 @@
+# Install a VDS4E release
+
+[Documentation](../README.md) · [Getting started](getting-started.md) · [Adapters](adapters.md) · [Device models](../device-models/README.md) · [Troubleshooting](troubleshooting.md)
+
+VDS4E publishes an `amd64` Debian package for Ubuntu 22.04, Ubuntu 24.04,
+Debian 12, and derivatives that identify one of those bases in
+`/etc/os-release`. The package needs glibc 2.35 or later, `libgcc-s1`, and
+`libfuse3-3`. APT resolves the complete dependencies declared by each release. Use the [source build](../../README.md#from-source) on other
+systems, including Debian 13 and Ubuntu releases that ship `libfuse3-4` in
+place of `libfuse3-3`.
+
+## Installer script from a local checkout
+
+The short installer address `https://get.vds4e.dev` is planned. For a released
+package, follow the [manual installation](#download-and-install-the-package-manually).
+If your checkout includes the installer, review it and preview the installation
+from the repository root:
+
+```sh
+less scripts/install.sh
+bash scripts/install.sh --dry-run
+bash scripts/install.sh
+```
+
+The installer uses Bash, curl, coreutils, dpkg, and APT. It uses sudo for APT
+when run as a non-root user. It selects the latest stable GitHub release by
+default and verifies the downloaded package before calling APT. If GitHub
+rate-limits the release lookup, retry later or specify a published tag with
+`--version`.
+
+To select a specific published version, run:
+
+```sh
+bash scripts/install.sh --version v0.1.2
+```
+
+| Option | Effect |
+| --- | --- |
+| `--version VERSION` | Select a release such as `0.1.2` or `v0.1.2`. |
+| `--yes` | Skip confirmation. Use this for unattended installs. |
+| `--dry-run` | Download and verify the package, simulate the APT transaction, and print the privileged commands without running them. The temporary package path is removed when the script exits. |
+| `--verbose` | Show download URLs, APT simulation output, and commands. |
+| `--no-color` | Disable color. Setting `NO_COLOR` to any value, including an empty string, also disables it. Redirected diagnostics use plain text. |
+| `--help` | Show usage and exit codes. |
+
+The installer prompts on the controlling terminal. In CI without a terminal,
+use `--yes` for an actual installation or `--dry-run` for a preview.
+Unattended installation needs root or an existing sudo policy that permits
+the APT commands without a password. Re-running an already installed release
+succeeds without prompting. Requests for older releases are refused.
+
+## Download and install the package manually
+
+Choose a tag on [GitHub Releases](https://github.com/vds4e/vds4e/releases).
+Use the same version for the package and its checksum. The following example
+uses Bash and accepts the bare filenames in current checksums as well as the
+absolute build path recorded in the v0.1.2 checksum.
+
+```bash
+(
+  set -euo pipefail
+  export LC_ALL=C
+  version=0.1.2
+  asset="vds4e_${version}_amd64.deb"
+  url="https://github.com/vds4e/vds4e/releases/download/v$version"
+  for file in "$asset" "$asset.sha256"; do
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fSL -o "$file" "$url/$file"
+  done
+
+  pattern='^([0-9A-Fa-f]{64})[[:blank:]]+(\*)?([^[:blank:][:cntrl:]][^[:cntrl:]]*)$'
+  if IFS= read -r -d '' entry < "$asset.sha256"; then
+    printf 'Invalid checksum file\n' >&2
+    exit 1
+  fi
+  entry=${entry%$'\n'}
+  if [[ ! $entry =~ $pattern ]] || [[ ${BASH_REMATCH[3]##*/} != "$asset" ]]; then
+    printf 'Expected exactly one checksum for %s\n' "$asset" >&2
+    exit 1
+  fi
+  printf '%s  %s\n' "${BASH_REMATCH[1],,}" "$asset" | sha256sum --check
+
+  sudo apt-get -o Dpkg::Options::=--force-confdef \
+    -o Dpkg::Options::=--force-confold install "./$asset"
+  vds4e --check-config
+)
+```
+
+## Run, upgrade, and uninstall
+
+Run `vds4e` and open [the web workbench](http://127.0.0.1:8080/).
+If `vds-cli --help` lists `doctor`, run `vds-cli doctor` for host readiness
+checks. To opt into systemd service startup, run
+`sudo systemctl enable --now vds4e`.
+
+To upgrade, rerun the installer with the latest stable release or a newer
+explicit version. APT refreshes indexes only when its initial simulation
+cannot resolve dependencies. The installer keeps modified
+`/etc/vds4e/vds-server.yaml` and validates the configuration after installing
+an upgrade or a fresh package. If dpkg writes a replacement, review it at
+`/etc/vds4e/vds-server.yaml.dpkg-dist`. After validating, restart a running
+service with `sudo systemctl restart vds4e` to use the new binaries. If a
+source installation shadows the package in `PATH`, use `/usr/bin/vds4e` to
+launch the packaged server.
+
+Use `sudo apt-get remove vds4e` to uninstall while retaining the dpkg
+conffile. Use `sudo apt-get purge vds4e` if you also want to remove that
+configuration.
+
+The installer never loads kernel modules, enables or starts services, sends
+telemetry, or edits your VDS4E configuration. It downloads from GitHub and
+uses APT to install the verified package and resolve dependencies.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Success, already installed, or dry run completed. |
+| 1 | Unexpected local failure. |
+| 2 | Invalid arguments. |
+| 3 | Missing prerequisite. |
+| 4 | Unsupported operating system or architecture. |
+| 5 | Release lookup or download failure. |
+| 6 | Invalid checksum or package metadata. |
+| 7 | Confirmation declined or unavailable. |
+| 8 | Downgrade refused. |
+| 9 | Package status or APT operation failed. |
+| 10 | The package installed, but the configuration did not validate. |
+| 130 / 143 | Interrupted / terminated by signal. |

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
 set -Eeuo pipefail
+umask 022
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 VERSION="${1:-}"
@@ -55,6 +56,9 @@ install -D -m 0644 "$ROOT_DIR/CHANGELOG.md" \
 install -D -m 0644 "$ROOT_DIR/LICENSE" \
   "$PACKAGE_ROOT/usr/share/doc/vds4e/copyright"
 
+# Copied data trees can inherit group-writable modes from a shared checkout.
+chmod -R go-w "$PACKAGE_ROOT/usr" "$PACKAGE_ROOT/etc" "$PACKAGE_ROOT/lib"
+
 printf '%s\n' '/etc/vds4e/vds-server.yaml' > "$DEBIAN_DIR/conffiles"
 
 INSTALLED_SIZE="$(du -sk "$PACKAGE_ROOT/usr" "$PACKAGE_ROOT/etc" "$PACKAGE_ROOT/lib" | awk '{sum += $1} END {print sum}')"
@@ -65,14 +69,14 @@ Section: devel
 Priority: optional
 Architecture: $ARCH
 Maintainer: VDS4E maintainers <noreply@github.com>
-Homepage: https://github.com/haknkayaa/VirtualDeviceSimulatorForEmbedded
-Depends: libc6 (>= 2.35), libgcc-s1, libfuse3-3
+Homepage: https://github.com/vds4e/vds4e
+Depends: libc6 (>= 2.35), libgcc-s1, libfuse3-3, libgpiod2, curl
 Recommends: kmod, gpiod, i2c-tools
 Suggests: spi-tools
 Installed-Size: $INSTALLED_SIZE
 Description: Virtual Device Simulator for Embedded Linux
  VDS4E runs native Embedded Linux applications against virtual SPI, I2C,
- GPIO, and UART devices exposed through normal Linux userspace interfaces.
+ GPIO, UART, and Ethernet devices exposed through normal Linux interfaces.
  The package includes the server, CLI, host adapters, Web UI, schemas,
  bundled device models, and example tools.
 EOF
@@ -117,7 +121,8 @@ chmod 0644 "$DEBIAN_DIR/control" "$DEBIAN_DIR/conffiles" "$DEBIAN_DIR/md5sums"
 
 echo "Building $OUTPUT..."
 dpkg-deb --root-owner-group --build "$PACKAGE_ROOT" "$OUTPUT" >/dev/null
-sha256sum "$OUTPUT" > "$OUTPUT.sha256"
+# Record the bare file name so the published checksum verifies in any directory.
+(cd "$(dirname "$OUTPUT")" && sha256sum "$(basename "$OUTPUT")") > "$OUTPUT.sha256"
 
 echo "Built:"
 echo "  $OUTPUT"

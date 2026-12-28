@@ -58,6 +58,16 @@ jobs:
       - run: npm run test:run
       - run: npm run build
 
+  installer:
+    name: Release installer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Lint
+        run: shellcheck --severity=warning scripts/install.sh tests/install/*.sh
+      - name: Test with offline fixtures
+        run: bash tests/install/run.sh
+
   native-and-examples:
     name: Native adapters and C examples
     runs-on: ubuntu-latest
@@ -95,6 +105,7 @@ jobs:
           set -eu
           make -C examples/atmel-at24c256-embedded
           make -C examples/micron-mt25ql256-embedded
+          make -C examples/bosch-bme280-embedded check
           gcc -O2 -Wall -Wextra -Wpedantic -std=c11 -D_DEFAULT_SOURCE \
             examples/generic-uart-embedded/uart_ping.c \
             -o "$RUNNER_TEMP/uart_ping"
