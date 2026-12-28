@@ -1,9 +1,11 @@
+import { AlertTriangle, X } from 'lucide-react'
 import { Suspense, useState } from 'react'
 import { Outlet } from 'react-router-dom'
 
 import { AsyncState } from '../components/AsyncState'
 import { EventDetailDrawer } from '../components/EventDetailDrawer'
 import { useTheme } from '../hooks/useTheme'
+import { useEventStore } from '../stores/eventStore'
 import { Sidebar } from './Sidebar'
 import { StatusBar } from './StatusBar'
 import { TopBar } from './TopBar'
@@ -21,6 +23,8 @@ function readCollapsed() {
 export function AppShell() {
   const { theme, toggleTheme } = useTheme()
   const [collapsed, setCollapsed] = useState(readCollapsed)
+  const resyncRequired = useEventStore((state) => state.resyncRequired)
+  const clearResyncRequired = useEventStore((state) => state.clearResyncRequired)
   const toggleSidebar = () => setCollapsed((current) => {
     const next = !current
     try {
@@ -36,6 +40,15 @@ export function AppShell() {
       <TopBar />
       <Sidebar collapsed={collapsed} onToggle={toggleSidebar} />
       <main className="workspace">
+        {resyncRequired && (
+          <div className="inline-alert warn workspace-resync" role="alert">
+            <AlertTriangle aria-hidden="true" size={14} />
+            <span>Event stream fell behind the server buffer. Queries have been resynchronized; some intermediate live events may have been skipped.</span>
+            <button aria-label="Dismiss resync notice" className="icon-button sm" onClick={clearResyncRequired} type="button">
+              <X aria-hidden="true" size={12} />
+            </button>
+          </div>
+        )}
         <Suspense fallback={<AsyncState centered kind="loading" title="Loading view" />}>
           <Outlet />
         </Suspense>

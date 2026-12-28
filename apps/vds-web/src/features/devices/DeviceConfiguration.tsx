@@ -46,7 +46,7 @@ export function DeviceConfiguration({ device, adapters, adapter, binding, onSave
   const devicePath = selectedAdapter ? `/dev/spidev${selectedAdapter.bus_number}.${draft.endpoint}` : '—'
   const deviceName = devicePath.replace('/dev/', '')
   const adapterCommand = selectedAdapter
-    ? `sudo build/adapters/spi-cuse/vds4e-spi-cuse --name ${deviceName} --device-id ${device.id} --socket /tmp/vds4e.sock`
+    ? `vds4e-spi-cuse --name ${deviceName} --device-id ${device.id} --socket <vds-socket-path>`
     : 'Assign an SPI adapter first.'
 
   const save = useCallback(async () => {
@@ -136,7 +136,7 @@ export function DeviceConfiguration({ device, adapters, adapter, binding, onSave
       )}
 
       <fieldset className="dv-config-group">
-        <legend>Host topology · Linux CUSE spidev adapter</legend>
+        <legend>Host topology · Linux CUSE spidev adapter (persisted to server)</legend>
         <div className="dv-config-fields">
           <label className="field"><span>Adapter</span><select onChange={(event) => setDraft({ ...draft, adapterId: event.target.value })} value={draft.adapterId}>
             {spiAdapters.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name} ({candidate.id})</option>)}
@@ -148,7 +148,8 @@ export function DeviceConfiguration({ device, adapters, adapter, binding, onSave
       </fieldset>
 
       <fieldset className="dv-config-group">
-        <legend>SPI interface defaults</legend>
+        <legend>SPI interface defaults <span className="chip dv-chip-draft">Local browser draft</span></legend>
+        <p className="dv-config-hint">Saved in browser localStorage only — not persisted to the simulator backend.</p>
         <div className="dv-config-fields">
           <label className="field"><span>Max clock speed</span><span className="dv-input-unit"><input min="1" onChange={(event) => setDraft({ ...draft, maxClockHz: Number(event.target.value) })} type="number" value={draft.maxClockHz} /><small>Hz</small></span></label>
           <label className="field"><span>CPOL</span><select onChange={(event) => setDraft({ ...draft, cpol: Number(event.target.value) as 0 | 1 })} value={draft.cpol}><option value="0">0 · Idle low</option><option value="1">1 · Idle high</option></select></label>
@@ -160,7 +161,7 @@ export function DeviceConfiguration({ device, adapters, adapter, binding, onSave
       </fieldset>
 
       <div className="dv-config-command">
-        <span className="panel-section-title dv-flush-title">Character-device daemon</span>
+        <span className="panel-section-title dv-flush-title">Adapter CLI reference</span>
         <code className="code-block">{adapterCommand}</code>
       </div>
       {error && <AsyncState detail={error} kind="error" title="Configuration save failed" />}

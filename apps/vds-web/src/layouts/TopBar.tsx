@@ -34,7 +34,7 @@ function Kpi({ icon: Icon, label, hint, children, tone }: {
 }) {
   return (
     <div className={`kpi${tone ? ` kpi-${tone}` : ''}`}>
-      <Icon aria-hidden="true" className="kpi-icon" size={22} strokeWidth={1.6} />
+      <Icon aria-hidden="true" className="kpi-icon" size={16} strokeWidth={1.6} />
       <div className="kpi-text">
         <span className="kpi-label">{label}{hint && <small>{hint}</small>}</span>
         <span className="kpi-value">{children}</span>
@@ -101,7 +101,7 @@ function RateKpi({ transactions }: { transactions: LiveTransaction[] }) {
   const peak = Math.max(1, ...bins)
   return (
     <div className="kpi kpi-rate">
-      <ArrowLeftRight aria-hidden="true" className="kpi-icon" size={22} strokeWidth={1.6} />
+      <ArrowLeftRight aria-hidden="true" className="kpi-icon" size={16} strokeWidth={1.6} />
       <div className="kpi-text">
         <span className="kpi-label">Transaction rate <small>last 10 s</small></span>
         <span className="kpi-value">{(total / (RATE_WINDOW_MS / 1_000)).toFixed(1)} <small>tx/s</small></span>

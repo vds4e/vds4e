@@ -274,7 +274,8 @@ describe('devices page', () => {
 
     expect(screen.getByRole('heading', { name: 'SPI configuration' })).toBeInTheDocument()
     expect(within(screen.getByRole('complementary', { name: 'Device detail inspector' })).getByText('/dev/spidev0.0')).toBeInTheDocument()
-    expect(screen.getByText('sudo build/adapters/spi-cuse/vds4e-spi-cuse --name spidev0.0 --device-id spi-flash-0 --socket /tmp/vds4e.sock')).toBeInTheDocument()
+    expect(screen.getByText('vds4e-spi-cuse --name spidev0.0 --device-id spi-flash-0 --socket <vds-socket-path>')).toBeInTheDocument()
+    expect(screen.getByText('Local browser draft')).toBeInTheDocument()
     expect(screen.getAllByText('Chip select').length).toBeGreaterThan(0)
     expect(screen.getByRole('heading', { name: 'Configuration Inspector' })).toBeInTheDocument()
     expect(screen.getAllByText('SPI topology').length).toBeGreaterThan(0)
@@ -286,6 +287,42 @@ describe('devices page', () => {
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'CPOL' }), '1')
     expect(save).toBeEnabled()
     expect(save).toHaveClass('configuration-save-dirty')
+  })
+
+  it('uses bus-native topology labels for non-SPI devices in Configuration Inspector', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/v1/devices') return jsonResponse([{ id: 'i2c-eeprom-0', bus: 'i2c', state: 'ready' }])
+      if (url === '/api/v1/devices/i2c-eeprom-0') return jsonResponse({ id: 'i2c-eeprom-0', name: 'EEPROM', bus: 'i2c', state: 'ready' })
+      if (url === '/api/v1/adapters') {
+        return jsonResponse([{
+          id: 'i2c1',
+          name: 'I2C 1',
+          bus_type: 'i2c',
+          driver: 'cuse',
+          state: 'loaded',
+          readiness: 'ready',
+          bus_number: 1,
+          bindings: [{ device_id: 'i2c-eeprom-0', endpoint: 0x50, device_path: '/dev/i2c-1' }],
+          daemon_pids: [],
+        }])
+      }
+      if (url.endsWith('/registers')) return jsonResponse([])
+      if (url.endsWith('/state')) return jsonResponse({ device_id: 'i2c-eeprom-0', state: 'ready' })
+      if (url === '/api/v1/faults' || url === '/api/v1/scenarios') return jsonResponse([])
+      return jsonResponse({})
+    }))
+
+    renderRoute(<DevicesPage />, '/devices/i2c-eeprom-0', '/devices/:deviceId')
+    await screen.findByText('EEPROM')
+    await userEvent.click(screen.getByRole('tab', { name: 'Configuration' }))
+
+    const inspector = screen.getByRole('complementary', { name: 'Device detail inspector' })
+    expect(within(inspector).getByText('I2C topology')).toBeInTheDocument()
+    expect(within(inspector).getByText('Endpoint')).toBeInTheDocument()
+    expect(within(inspector).getByText('0x50')).toBeInTheDocument()
+    expect(within(inspector).queryByText('SPI topology')).not.toBeInTheDocument()
+    expect(within(inspector).queryByText('Chip select')).not.toBeInTheDocument()
   })
 
   it('shows an empty state when no SPI adapters exist', async () => {

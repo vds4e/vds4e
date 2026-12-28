@@ -1,19 +1,9 @@
-/* Overview: hero → [live device path | scenario + attention] → [recent transactions | bus timeline] */
-.overview-body { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4) var(--space-5) var(--space-5); }
+/* Overview: PageHeader → [live device path | scenario + attention] → [recent transactions | bus timeline] */
+.overview-body { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-4); }
 .overview-body > .signal-connections { flex: 0 0 auto; }
 .overview-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 420px); align-items: stretch; gap: var(--space-4); }
 .overview-side { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 .overview-bottom { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); align-items: stretch; gap: var(--space-4); }
-.overview-page .panel-title { font-size: var(--fs-lg); }
-.overview-page .panel-header { min-height: 48px; }
-
-.button-lg { height: 40px; padding: 0 var(--space-4); font-size: var(--fs-md); }
-
-/* ── Hero ──────────────────────────────────────────────────────────── */
-.overview-hero { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-3) var(--space-5); }
-.overview-hero h1 { color: var(--text-strong); font-size: 32px; font-weight: 650; letter-spacing: -.02em; line-height: 1.15; }
-.overview-hero p { margin-top: 2px; color: var(--text-muted); font-size: var(--fs-lg); }
-.overview-hero-actions { display: flex; align-items: center; gap: var(--space-3); }
 
 .run-menu { position: relative; }
 .run-menu-list { position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; display: flex; flex-direction: column; width: 380px; max-height: 360px; padding: var(--space-1); overflow: auto; background: var(--bg-2); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-pop); }

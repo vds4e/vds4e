@@ -25,8 +25,13 @@ export function FlowDocumentState() {
   return (
     <div className="flow-document-state">
       <span className="flow-revision" title="Document revision">r{revision}</span>
-      <span className={`flow-save-state${isDirty ? ' dirty' : ''}`} title={isDirty ? 'Unsaved changes' : 'Saved locally'}>
-        {readOnly ? <><Eye aria-hidden="true" size={12} /> Read only</> : isDirty ? 'Unsaved' : 'Saved'}
+      {!readOnly && (
+        <span className="chip dv-chip-draft" title="Edits live in browser localStorage until exported or applied">
+          Local browser draft
+        </span>
+      )}
+      <span className={`flow-save-state${isDirty ? ' dirty' : ''}`} title={isDirty ? 'Unsaved changes in browser draft' : 'Saved in browser localStorage'}>
+        {readOnly ? <><Eye aria-hidden="true" size={12} /> Read only</> : isDirty ? 'Unsaved' : 'Saved locally'}
       </span>
     </div>
   )

@@ -68,4 +68,32 @@ describe('event stream reconnect', () => {
     stream.stop()
     expect(statuses.at(-1)).toEqual(['disconnected', 0])
   })
+
+  it('notifies onResyncRequired when the server reports dropped events', () => {
+    const sockets: FakeSocket[] = []
+    const onEvent = vi.fn()
+    const onResyncRequired = vi.fn()
+    const stream = createEventStream({
+      getCursor: () => 12,
+      onEvent,
+      onStatus: vi.fn(),
+      onResyncRequired,
+      createSocket: () => {
+        const socket = new FakeSocket()
+        sockets.push(socket)
+        return socket
+      },
+      getLocation: () => ({ protocol: 'http:', host: 'localhost:5173' }),
+    })
+
+    stream.start()
+    sockets[0].emit('open')
+    sockets[0].emit('message', {
+      data: JSON.stringify({ resync_required: { oldest_available: 25 } }),
+    } as MessageEvent<string>)
+
+    expect(onResyncRequired).toHaveBeenCalledWith({ oldest_available: 25 })
+    expect(onEvent).not.toHaveBeenCalled()
+    stream.stop()
+  })
 })

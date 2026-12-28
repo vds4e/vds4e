@@ -133,4 +133,36 @@ describe('device library', () => {
     expect(screen.getByRole('button', { name: 'Uninstall' })).toBeEnabled()
     expect(screen.queryByRole('link', { name: 'Add Device' })).not.toBeInTheDocument()
   })
+
+  it('surfaces API errors with a Retry action instead of pretending the catalog is empty', async () => {
+    let failInstalled = true
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = String(input)
+      if (url.endsWith('/api/v1/device-packages')) {
+        if (failInstalled) {
+          return new Response(JSON.stringify({ code: 'internal', message: 'package store offline' }), {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        }
+        return new Response(JSON.stringify([
+          { id: 'atmel-at24c256', name: 'Atmel AT24C256', version: '1.0.0', bus: 'i2c' },
+        ]), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (url.endsWith('/api/v1/registry/packages')) {
+        return new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      return new Response('{}', { status: 404 })
+    })
+
+    renderRoute(<DeviceLibraryPage />)
+
+    expect(await screen.findByText('Installed package catalog unavailable')).toBeInTheDocument()
+    expect(screen.getByText('package store offline')).toBeInTheDocument()
+    expect(screen.queryByText('No device packages installed')).not.toBeInTheDocument()
+
+    failInstalled = false
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('Atmel AT24C256', { selector: 'h2' })).toBeInTheDocument()
+  })
 })

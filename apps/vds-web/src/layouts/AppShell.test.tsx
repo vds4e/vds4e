@@ -1,8 +1,10 @@
 import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { useEventStore } from '../stores/eventStore'
 import { jsonResponse } from '../test/render'
 import { AppShell } from './AppShell'
 
@@ -19,7 +21,10 @@ describe('AppShell', () => {
       return jsonResponse({})
     }))
   })
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => {
+    useEventStore.getState().reset()
+    vi.unstubAllGlobals()
+  })
 
   it('renders one navigation rail and a status bar without placeholder chrome', async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -47,5 +52,23 @@ describe('AppShell', () => {
     const status = screen.getByRole('contentinfo', { name: 'Simulator status' })
     expect(await within(status).findByRole('link', { name: '0 errors, 2 warnings' })).toBeInTheDocument()
     expect(within(status).getByText(/^VDS4E v\d/)).toBeInTheDocument()
+  })
+
+  it('surfaces a dismissible resync banner when the event stream falls behind', async () => {
+    const user = userEvent.setup()
+    useEventStore.getState().markResyncRequired()
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/']}>
+          <Routes><Route element={<AppShell />}><Route element={<p>home</p>} index /></Route></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    const alert = screen.getByRole('alert')
+    expect(alert).toHaveTextContent(/Event stream fell behind/)
+    await user.click(within(alert).getByRole('button', { name: 'Dismiss resync notice' }))
+    expect(screen.queryByText(/Event stream fell behind/)).not.toBeInTheDocument()
   })
 })

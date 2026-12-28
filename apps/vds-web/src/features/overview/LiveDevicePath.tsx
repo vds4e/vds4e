@@ -147,7 +147,7 @@ export function LiveDevicePath({ transactions }: { transactions: LiveTransaction
             <div className="ldp-box ldp-app" data-node="app" style={{ gridRow: `1 / span ${Math.max(1, groups.reduce((total, group) => total + group.links.length, 0))}` }}>
               <Monitor aria-hidden="true" className="ldp-box-icon accent" size={28} strokeWidth={1.5} />
               <strong>Application under test</strong>
-              <span>Native x86_64 · Linux device ABI</span>
+              <span>Host process · Linux device ABI</span>
             </div>
             {groups.map((group, groupIndex) => {
               const status = adapterStatus(group.adapter)

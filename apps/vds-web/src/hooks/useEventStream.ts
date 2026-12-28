@@ -74,6 +74,10 @@ export function useEventStream() {
         storeTimer ??= setTimeout(flushEvents, 50)
       },
       onStatus: (status, attempt) => useEventStore.getState().setConnection(status, attempt),
+      onResyncRequired: () => {
+        useEventStore.getState().markResyncRequired()
+        void queryClient.invalidateQueries()
+      },
     })
     controller.start()
     return () => {

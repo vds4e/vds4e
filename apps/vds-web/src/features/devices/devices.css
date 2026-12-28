@@ -248,7 +248,8 @@
 .dv-config > .panel-body { padding: var(--space-3); overflow: auto; }
 .dv-config-note { margin-bottom: var(--space-3); }
 .dv-config-group { min-width: 0; margin: 0 0 var(--space-3); padding: 0; border: 0; }
-.dv-config-group legend { padding: 0 0 6px; color: var(--text-muted); font-size: var(--fs-xs); font-weight: 600; }
+.dv-config-group legend { display: flex; align-items: center; gap: var(--space-2); padding: 0 0 6px; color: var(--text-muted); font-size: var(--fs-xs); font-weight: 600; }
+.dv-config-hint { margin: 0 0 var(--space-2); color: var(--text-faint); font-size: var(--fs-xs); }
 .dv-config-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: var(--space-2) var(--space-3); max-width: 760px; }
 .dv-config-fields select, .dv-config-fields input { width: 100%; }
 .dv-input-unit { display: flex; align-items: center; gap: 6px; }

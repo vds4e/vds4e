@@ -89,11 +89,11 @@ export function FirstRunReopenButton({ summary, onReopen }: { summary: FirstRunS
   return (
     <button
       aria-label={`Open first run checklist (${summary.completedCount} of ${summary.totalCount} complete)`}
-      className="button button-ghost button-lg"
+      className="button button-ghost button-sm"
       onClick={onReopen}
       type="button"
     >
-      <ListChecks aria-hidden="true" size={16} />
+      <ListChecks aria-hidden="true" size={13} />
       First run
       {!summary.allComplete && (
         <span className="onboarding-trigger-count">{summary.completedCount}/{summary.totalCount}</span>
@@ -242,7 +242,7 @@ export function FirstRunChecklist({ summary, onDismiss }: { summary: FirstRunSum
                 Transactions <ArrowRight aria-hidden="true" size={13} />
               </Link>
               <Link className="button button-sm" to="/waveform">
-                Waveform <ArrowRight aria-hidden="true" size={13} />
+                Logic Analyzer <ArrowRight aria-hidden="true" size={13} />
               </Link>
             </div>
           </div>

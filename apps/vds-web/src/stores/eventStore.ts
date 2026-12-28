@@ -10,10 +10,14 @@ interface EventState {
   connectionStatus: EventConnectionStatus
   reconnectAttempt: number
   selectedEventId: number | null
+  resyncRequired: boolean
+  resyncCount: number
   acceptEvent: (event: DomainEvent) => void
   acceptEvents: (events: DomainEvent[]) => void
   setConnection: (status: EventConnectionStatus, reconnectAttempt?: number) => void
   selectEvent: (eventId: number | null) => void
+  markResyncRequired: () => void
+  clearResyncRequired: () => void
   reset: () => void
 }
 
@@ -23,6 +27,8 @@ const initialState = {
   connectionStatus: 'disconnected' as EventConnectionStatus,
   reconnectAttempt: 0,
   selectedEventId: null as number | null,
+  resyncRequired: false,
+  resyncCount: 0,
 }
 
 export const useEventStore = create<EventState>((set) => ({
@@ -39,5 +45,8 @@ export const useEventStore = create<EventState>((set) => ({
   setConnection: (connectionStatus, reconnectAttempt = 0) =>
     set({ connectionStatus, reconnectAttempt }),
   selectEvent: (selectedEventId) => set({ selectedEventId }),
+  markResyncRequired: () =>
+    set((state) => ({ resyncRequired: true, resyncCount: state.resyncCount + 1 })),
+  clearResyncRequired: () => set({ resyncRequired: false }),
   reset: () => set(initialState),
 }))

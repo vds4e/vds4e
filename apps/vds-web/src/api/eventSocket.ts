@@ -12,6 +12,7 @@ interface EventStreamOptions {
   getCursor: () => number
   onEvent: (event: DomainEvent) => void
   onStatus: (status: EventConnectionStatus, attempt: number) => void
+  onResyncRequired?: (info: unknown) => void
   createSocket?: (url: string) => SocketLike
   schedule?: (callback: () => void, delayMs: number) => ReturnType<typeof setTimeout>
   cancelSchedule?: (timer: ReturnType<typeof setTimeout>) => void
@@ -58,8 +59,11 @@ export function createEventStream(options: EventStreamOptions): EventStreamContr
           | DomainEvent
           | DomainEvent[]
           | { resync_required: unknown }
-        // The server lost events to a slow consumer; the history view must refetch.
-        if (!Array.isArray(payload) && 'resync_required' in payload) return
+        // The server lost events to a slow consumer; notify listener so views can resync.
+        if (!Array.isArray(payload) && 'resync_required' in payload) {
+          options.onResyncRequired?.(payload.resync_required)
+          return
+        }
         for (const event of Array.isArray(payload) ? payload : [payload]) options.onEvent(event)
       } catch {
         // Malformed events are isolated from the live stream.

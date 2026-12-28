@@ -242,6 +242,9 @@ export function DevicesPage() {
 
   const renderInspectorContent = () => {
     if (activeTab === 'configuration') {
+      const busType = (device.data?.bus ?? adapterAssignment?.adapter.bus_type ?? '').toLowerCase()
+      const busLabel = busType ? busType.toUpperCase() : 'Bus'
+      const isSpiBus = busType === 'spi' || busType === 'qspi'
       const summary = configurationSummary ?? (adapterAssignment ? {
         devicePath: adapterAssignment.binding.device_path,
         adapterId: adapterAssignment.adapter.id,
@@ -249,18 +252,26 @@ export function DevicesPage() {
         driver: adapterAssignment.adapter.driver,
       } : undefined)
       return (
-        <Panel icon={SlidersHorizontal} meta={configurationDirty ? 'unsaved topology' : 'SPI topology'} title="Configuration Inspector">
+        <Panel icon={SlidersHorizontal} meta={configurationDirty ? 'unsaved topology' : `${busLabel} topology`} title="Configuration Inspector">
           {summary
             ? (
               <dl className="kv-grid">
                 <div><dt>Device path</dt><dd><code>{summary.devicePath}</code></dd></div>
                 <div><dt>Adapter</dt><dd className="mono">{summary.adapterId}</dd></div>
-                <div><dt>Chip select</dt><dd className="mono">{formatEndpoint('spi', summary.endpoint)}</dd></div>
+                <div><dt>{isSpiBus ? 'Chip select' : 'Endpoint'}</dt><dd className="mono">{formatEndpoint(busType || 'spi', summary.endpoint)}</dd></div>
                 <div><dt>Driver</dt><dd className="mono">{summary.driver}</dd></div>
                 {adapterAssignment && <div><dt>Adapter state</dt><dd>{adapterAssignment.adapter.state} · {adapterAssignment.adapter.readiness.replaceAll('_', ' ')}</dd></div>}
               </dl>
             )
-            : <AsyncState detail="Save an adapter and chip-select assignment to populate this summary." kind="empty" title="No adapter assigned" />}
+            : (
+              <AsyncState
+                detail={isSpiBus
+                  ? 'Save an adapter and chip-select assignment to populate this summary.'
+                  : 'Assign an adapter in Adapters to populate this summary.'}
+                kind="empty"
+                title="No adapter assigned"
+              />
+            )}
         </Panel>
       )
     }

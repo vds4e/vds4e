@@ -115,8 +115,22 @@ export function ScenariosPage({ deviceId, embedded = false, localScenarios = [],
             {localScenarios.map((item) => {
               const active = effectiveSelection?.source === 'draft' && effectiveSelection.id === item.id
               const document = localFlowRepository.load(item.id)
+              const selectDraft = () => setSelection({ id: item.id, source: 'draft' })
               return (
-                <tr aria-selected={active} className={`clickable${active ? ' selected' : ''}`} key={item.id} onClick={() => setSelection({ id: item.id, source: 'draft' })}>
+                <tr
+                  aria-selected={active}
+                  className={`clickable${active ? ' selected' : ''}`}
+                  key={item.id}
+                  onClick={selectDraft}
+                  onKeyDown={(event) => {
+                    if (event.target !== event.currentTarget) return
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      selectDraft()
+                    }
+                  }}
+                  tabIndex={0}
+                >
                   <td className="dv-trunc" title={item.name}><span className="chip dv-chip-draft">draft r{item.revision}</span> <strong>{item.name}</strong></td>
                   <td className="mono dim dv-trunc" title={item.id}>{item.id}</td>
                   <td className="num dim">{document ? document.nodes.filter((node) => !node.kind.endsWith('.start') && !node.kind.endsWith('.end')).length : '—'}</td>
@@ -132,8 +146,22 @@ export function ScenariosPage({ deviceId, embedded = false, localScenarios = [],
             <tr className="group-row"><td colSpan={5}>Packaged <span className="count">{deviceScenarios?.length ?? 0}</span></td></tr>
             {deviceScenarios?.map((item) => {
               const active = effectiveSelection?.source === 'package' && item.id === scenarioId
+              const selectPackage = () => setSelection({ id: item.id, source: 'package' })
               return (
-                <tr aria-selected={active} className={`clickable${active ? ' selected' : ''}`} key={item.id} onClick={() => setSelection({ id: item.id, source: 'package' })}>
+                <tr
+                  aria-selected={active}
+                  className={`clickable${active ? ' selected' : ''}`}
+                  key={item.id}
+                  onClick={selectPackage}
+                  onKeyDown={(event) => {
+                    if (event.target !== event.currentTarget) return
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      selectPackage()
+                    }
+                  }}
+                  tabIndex={0}
+                >
                   <td className="dv-trunc" title={item.name}><strong>{item.name}</strong></td>
                   <td className="mono dim dv-trunc" title={item.id}>{item.id}</td>
                   <td className="num">{item.steps}</td>

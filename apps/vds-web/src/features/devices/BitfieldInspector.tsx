@@ -1,5 +1,5 @@
 import { Binary, RotateCcw, Undo2 } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { Panel } from '../../components/Panel'
 import type { DeviceRegister } from '../../types/api'
@@ -101,18 +101,26 @@ function fieldRange(field: Pick<InspectorField, 'lsb' | 'width'>) {
 }
 
 export function BitfieldInspector({ errorMessage, isApplying = false, onApply, register }: BitfieldInspectorProps) {
-  const [draftValue, setDraftValue] = useState(register?.value ?? 0)
-  const [draftText, setDraftText] = useState(() => register ? formatHex(register.value, register.width_bits) : '')
-  const [baseValue, setBaseValue] = useState(register?.value)
-  // Follow live snapshot updates unless the user is holding an edited draft.
-  if (register && register.value !== baseValue) {
-    setBaseValue(register.value)
-    if (draftValue === baseValue) {
-      setDraftValue(register.value)
-      setDraftText(formatHex(register.value, register.width_bits))
-    }
-  }
+  const [draft, setDraftState] = useState(() => ({
+    value: register?.value ?? 0,
+    text: register ? formatHex(register.value, register.width_bits) : '',
+  }))
+  const prevValueRef = useRef(register?.value)
 
+  // Follow live snapshot updates unless the user is holding an edited draft.
+  useEffect(() => {
+    if (!register || register.value === prevValueRef.current) return
+    const previous = prevValueRef.current
+    prevValueRef.current = register.value
+    setDraftState((current) =>
+      current.value === previous
+        ? { value: register.value, text: formatHex(register.value, register.width_bits) }
+        : current,
+    )
+  }, [register])
+
+  const draftValue = draft.value
+  const draftText = draft.text
   const fields = useMemo(() => register ? inspectableFields(register) : [], [register])
 
   if (!register) {
@@ -134,8 +142,7 @@ export function BitfieldInspector({ errorMessage, isApplying = false, onApply, r
   const rows = Array.from({ length: Math.ceil(width / rowWidth) }, (_, index) => width - index * rowWidth - 1)
 
   const setDraft = (value: number) => {
-    setDraftValue(value)
-    setDraftText(formatHex(value, register.width_bits))
+    setDraftState({ value, text: formatHex(value, register.width_bits) })
   }
 
   return (
@@ -183,9 +190,12 @@ export function BitfieldInspector({ errorMessage, isApplying = false, onApply, r
                 disabled={!writable}
                 id="dv-draft-input"
                 onChange={(event) => {
-                  setDraftText(event.target.value)
-                  const parsed = parseHex(event.target.value, register.width_bits)
-                  if (parsed !== null) setDraftValue(parsed)
+                  const text = event.target.value
+                  const parsed = parseHex(text, register.width_bits)
+                  setDraftState((current) => ({
+                    value: parsed !== null ? parsed : current.value,
+                    text,
+                  }))
                 }}
                 spellCheck={false}
                 value={draftText}

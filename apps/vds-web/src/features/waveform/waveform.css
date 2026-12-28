@@ -16,6 +16,7 @@
 
 .wfa-lock { gap: 2px; padding-right: 0; color: var(--accent-text); background: var(--accent-bg); }
 .wfa-lock .icon-button { width: 18px; height: 18px; color: inherit; }
+.wfa-synthetic-badge { color: var(--info); background: var(--info-bg); font-family: var(--font-mono); font-size: var(--fs-2xs); }
 
 /* Workspace: channel pane | timeline */
 .wfa-workspace { display: grid; grid-template-columns: 216px minmax(0, 1fr); overflow: hidden; }

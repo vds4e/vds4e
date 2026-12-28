@@ -141,6 +141,7 @@ input::placeholder, textarea::placeholder { color: var(--text-faint); }
 .data-table tbody tr:hover td { background: var(--bg-2); }
 .data-table tbody tr.selected td, .data-table tbody tr[aria-selected='true'] td { background: var(--selection); }
 .data-table tbody tr.clickable { cursor: pointer; }
+.data-table tbody tr.clickable:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .data-table .mono, .data-table code { color: var(--text); font-family: var(--font-mono); font-size: var(--fs-xs); }
 .data-table th.num { text-align: right; }
 .data-table td.num { text-align: right; font-family: var(--font-mono); font-size: var(--fs-xs); }
@@ -209,11 +210,14 @@ input::placeholder, textarea::placeholder { color: var(--text-faint); }
    ========================================================================== */
 .async-state { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-3); color: var(--text-muted); font-size: var(--fs-sm); }
 .async-state svg { margin-top: 1px; color: var(--text-faint); }
+.async-state-body { min-width: 0; }
 .async-state strong { display: block; color: var(--text); font-weight: 600; }
 .async-state p { margin-top: 2px; color: var(--text-faint); font-size: var(--fs-xs); }
+.async-state-actions { margin-top: var(--space-2); }
 .async-error svg, .async-error strong { color: var(--err); }
 .async-disconnected svg { color: var(--warn); }
 .async-state.centered { justify-content: center; padding: var(--space-5) var(--space-3); text-align: left; }
+.error-boundary-shell { display: grid; place-items: center; min-height: 100vh; padding: var(--space-5); background: var(--bg-0); }
 
 .inline-alert { display: flex; align-items: flex-start; gap: var(--space-2); padding: 6px var(--space-3); color: var(--text); background: var(--neutral-bg); border-left: 2px solid var(--text-faint); font-size: var(--fs-sm); }
 .inline-alert.error { background: var(--err-bg); border-color: var(--err); }

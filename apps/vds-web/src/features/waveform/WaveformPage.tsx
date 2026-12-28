@@ -20,7 +20,7 @@ import { WaveformTimeline } from './WaveformTimeline'
 import '../transactions/analyzer.css'
 import './waveform.css'
 
-const BUS_OPTIONS = ['spi', 'i2c', 'uart', 'gpio', 'can']
+const BUS_OPTIONS = ['spi', 'i2c', 'uart', 'gpio']
 
 function TimingHud({
   cursorANs,
@@ -199,6 +199,14 @@ export function WaveformPage() {
             </Link>
           </>
         )}
+        context={(
+          <span
+            className="chip wfa-synthetic-badge"
+            title="Digital traces are synthesized from captured transaction bytes and virtual timestamps, not raw oscilloscope captures."
+          >
+            Synthesized from transaction bytes
+          </span>
+        )}
         title="Logic Analyzer"
       >
         <CaptureControls
@@ -251,7 +259,7 @@ export function WaveformPage() {
                   centered
                   detail={busFilter === 'gpio'
                     ? 'Waiting for GPIO state transitions or edge events.'
-                    : 'Drive traffic through an SPI, I2C, UART, GPIO or CAN host adapter, or run a scenario.'}
+                    : 'Drive traffic through an SPI, I2C, UART, or GPIO host adapter, or run a scenario.'}
                   kind="empty"
                   title={busFilter === 'all' ? 'No bus traffic captured yet' : `No ${busFilter.toUpperCase()} traffic recorded`}
                 />

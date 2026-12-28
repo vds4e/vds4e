@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Download, Globe, HardDrive, Search, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { api } from '../../api/client'
 import { queryKeys, useAdapters, useDevices } from '../../api/queries'
@@ -41,6 +41,9 @@ export function DeviceLibraryPage() {
   const [catalog, setCatalog] = useState<LibraryPackage[]>([])
   const [registryCatalog, setRegistryCatalog] = useState<RegistryPackage[]>([])
   const [loading, setLoading] = useState(true)
+  const [installedError, setInstalledError] = useState<string | null>(null)
+  const [registryError, setRegistryError] = useState<string | null>(null)
+  const [reloadToken, setReloadToken] = useState(0)
   const [importing, setImporting] = useState(false)
   const [installingId, setInstallingId] = useState<string | null>(null)
   const [uninstallingId, setUninstallingId] = useState<string | null>(null)
@@ -49,21 +52,45 @@ export function DeviceLibraryPage() {
   const devices = useDevices()
   const adapters = useAdapters()
 
+  const retryLoad = useCallback(() => {
+    setLoading(true)
+    setInstalledError(null)
+    setRegistryError(null)
+    setReloadToken((count) => count + 1)
+  }, [])
+
   useEffect(() => {
-    Promise.all([
-      api.devicePackages().catch(() => []),
-      api.registryPackages().catch(() => []),
-    ])
-      .then(([installed, registry]) => {
-        const packages = installed.map(libraryPackageFromApi)
+    let active = true
+    void Promise.allSettled([
+      api.devicePackages(),
+      api.registryPackages(),
+    ]).then(([installedResult, registryResult]) => {
+      if (!active) return
+      if (installedResult.status === 'fulfilled') {
+        const packages = installedResult.value.map(libraryPackageFromApi)
         setCatalog(packages)
         setSelectedId((current) => current || packages[0]?.id || '')
-        setRegistryCatalog(registry)
-        setSelectedRegistryId((current) => current || registry[0]?.id || '')
-      })
-      .catch(() => setNotice({ tone: 'error', text: 'Package service is unavailable' }))
-      .finally(() => setLoading(false))
-  }, [])
+        setInstalledError(null)
+      } else {
+        setCatalog([])
+        setInstalledError(installedResult.reason instanceof Error ? installedResult.reason.message : 'Failed to load installed packages.')
+      }
+
+      if (registryResult.status === 'fulfilled') {
+        setRegistryCatalog(registryResult.value)
+        setSelectedRegistryId((current) => current || registryResult.value[0]?.id || '')
+        setRegistryError(null)
+      } else {
+        setRegistryCatalog([])
+        setRegistryError(registryResult.reason instanceof Error ? registryResult.reason.message : 'Failed to load registry catalog.')
+      }
+    }).finally(() => {
+      if (active) setLoading(false)
+    })
+    return () => {
+      active = false
+    }
+  }, [reloadToken])
 
   const installedIds = useMemo(() => new Set(catalog.map((item) => item.id)), [catalog])
 
@@ -245,7 +272,16 @@ export function DeviceLibraryPage() {
 
       <div className="page-body fill dl-body">
         {loading && <AsyncState kind="loading" title="Loading device catalog" />}
-        {!loading && tab === 'installed' && selected && (
+        {!loading && tab === 'installed' && installedError && (
+          <AsyncState
+            centered
+            detail={installedError}
+            kind="error"
+            onRetry={retryLoad}
+            title="Installed package catalog unavailable"
+          />
+        )}
+        {!loading && tab === 'installed' && !installedError && selected && (
           <div className="dl-layout">
             <DevicePackageList
               instances={instances}
@@ -262,7 +298,7 @@ export function DeviceLibraryPage() {
             />
           </div>
         )}
-        {!loading && tab === 'installed' && !selected && (
+        {!loading && tab === 'installed' && !installedError && !selected && (
           <AsyncState
             centered
             detail="Import a package directory containing device-package.yaml to add a device model, or explore the Registry."
@@ -270,7 +306,16 @@ export function DeviceLibraryPage() {
             title="No device packages installed"
           />
         )}
-        {!loading && tab === 'registry' && selectedRegistry && (
+        {!loading && tab === 'registry' && registryError && (
+          <AsyncState
+            centered
+            detail={registryError}
+            kind="error"
+            onRetry={retryLoad}
+            title="Registry catalog unavailable"
+          />
+        )}
+        {!loading && tab === 'registry' && !registryError && selectedRegistry && (
           <div className="dl-layout">
             <RegistryPackageList
               installedIds={installedIds}
@@ -289,7 +334,7 @@ export function DeviceLibraryPage() {
             />
           </div>
         )}
-        {!loading && tab === 'registry' && !selectedRegistry && (
+        {!loading && tab === 'registry' && !registryError && !selectedRegistry && (
           <AsyncState
             centered
             detail="No packages found matching your search in the registry."

@@ -61,8 +61,20 @@ export function RecentTransactionsPanel({ transactions }: { transactions: LiveTr
               {rows.map((transaction) => {
                 const duration = transactionWallDurationUs(transaction)
                 const failed = transaction.status === 'error'
+                const openTransaction = () => navigate(`/transactions?transaction=${encodeURIComponent(transaction.id)}`)
                 return (
-                  <tr className={`clickable${failed ? ' recent-failed' : ''}`} key={transaction.id} onClick={() => navigate(`/transactions?transaction=${encodeURIComponent(transaction.id)}`)}>
+                  <tr
+                    className={`clickable${failed ? ' recent-failed' : ''}`}
+                    key={transaction.id}
+                    onClick={openTransaction}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault()
+                        openTransaction()
+                      }
+                    }}
+                    tabIndex={0}
+                  >
                     <td className="mono">
                       {failed && <CircleX aria-label="Failed" className="recent-fail-icon" size={14} />}
                       {virtualSeconds(transaction.completedVirtualNs ?? transaction.startedVirtualNs)}

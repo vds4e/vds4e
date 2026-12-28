@@ -51,8 +51,11 @@ describe('WaveformPage & Logic Analyzer Protocol Viewer', () => {
     renderRoute(<WaveformPage />)
 
     expect(await screen.findByRole('heading', { name: 'Logic Analyzer' })).toBeInTheDocument()
+    expect(screen.getByText('Synthesized from transaction bytes')).toBeInTheDocument()
     expect(screen.getByText('No bus traffic captured yet')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'VCD' })).toBeDisabled()
+    const busSelect = screen.getByRole('combobox', { name: 'Filter by bus' })
+    expect(within(busSelect).queryByRole('option', { name: 'CAN' })).not.toBeInTheDocument()
   })
 
   it('renders synthesized digital channels and decoded frames on transaction arrival', async () => {

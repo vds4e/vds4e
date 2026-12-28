@@ -1,6 +1,7 @@
 import { Plus } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
+import { PageHeader } from '../../components/PageHeader'
 import { SignalConnectionsPanel } from '../../components/SignalConnectionsPanel'
 import { useSessionTransactions } from '../../hooks/useSessionTransactions'
 import { FirstRunChecklist, FirstRunReopenButton } from '../onboarding/FirstRunChecklist'
@@ -23,19 +24,18 @@ export function OverviewPage() {
   const firstRun = useFirstRunChecklist(transactions)
   return (
     <div className="page overview-page">
-      <div className="page-body overview-body">
-        <header className="overview-hero">
-          <div>
-            <h1>Overview</h1>
-            <p>Local simulation · development workspace</p>
-          </div>
-          <div className="overview-hero-actions">
+      <PageHeader
+        actions={(
+          <>
             {!firstRun.visible && <FirstRunReopenButton onReopen={firstRun.reopen} summary={firstRun.summary} />}
-            <Link className="button button-lg" to="/adapters?new=1"><Plus aria-hidden="true" size={16} /> Adapter</Link>
-            <Link className="button button-lg" to="/devices?add=1"><Plus aria-hidden="true" size={16} /> Device</Link>
+            <Link className="button button-sm" to="/adapters?new=1"><Plus aria-hidden="true" size={12} /> Adapter</Link>
+            <Link className="button button-sm" to="/devices?add=1"><Plus aria-hidden="true" size={12} /> Device</Link>
             <RunScenarioMenu />
-          </div>
-        </header>
+          </>
+        )}
+        title="Overview"
+      />
+      <div className="page-body overview-body">
         {firstRun.visible && <FirstRunChecklist onDismiss={firstRun.dismiss} summary={firstRun.summary} />}
         <div className="overview-top">
           <LiveDevicePath transactions={transactions} />
