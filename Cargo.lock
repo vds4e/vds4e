@@ -1769,7 +1769,7 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 
 [[package]]
 name = "vds-cli"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1783,7 +1783,7 @@ dependencies = [
 
 [[package]]
 name = "vds-core"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "jsonschema",
  "serde",
@@ -1794,7 +1794,7 @@ dependencies = [
 
 [[package]]
 name = "vds-device-model"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "jsonschema",
  "serde",
@@ -1807,7 +1807,7 @@ dependencies = [
 
 [[package]]
 name = "vds-events"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "rusqlite",
  "serde",
@@ -1818,7 +1818,7 @@ dependencies = [
 
 [[package]]
 name = "vds-importer"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1831,7 +1831,7 @@ dependencies = [
 
 [[package]]
 name = "vds-protocol"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "prost",
  "prost-build",
@@ -1841,7 +1841,7 @@ dependencies = [
 
 [[package]]
 name = "vds-registers"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_yaml",
@@ -1850,7 +1850,7 @@ dependencies = [
 
 [[package]]
 name = "vds-scenario"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "jsonschema",
  "serde",
@@ -1866,7 +1866,7 @@ dependencies = [
 
 [[package]]
 name = "vds-server"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "axum",
  "base64 0.23.1",

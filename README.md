@@ -43,30 +43,42 @@ at the boundary between the application and its device interfaces.
 
 VDS4E is not a CPU or board emulator. See [Limitations](#limitations).
 
+### How VDS4E compares
+
+| Tool | Target layer | App changes | Execution | What it does not cover |
+| --- | --- | --- | --- | --- |
+| **VDS4E** | Embedded Linux userspace apps | None (real `/dev/*` ABI) | Native host speed + virtual time | ARM CPU instructions, kernel drivers, analog/electrical timing |
+| **QEMU / Renode** | Full SoC, kernel, RTOS, bare-metal | None (unmodified ELF) | Instruction emulation | Heavier setup when you only test Linux userspace apps |
+| **Wokwi** | Microcontrollers (ESP32, STM32, RP2040) | None (MCU firmware) | Browser / local MCU simulator | Embedded Linux userspace / Yocto |
+| **Physical HIL** | Final target PCB + real silicon | None (real hardware) | Wall-clock real time | Scarce boards, slower CI bring-up |
+
 ## Install
 
-Releases ship an `amd64` Debian package. The latest published package is
-**v0.1.2**; features marked *on `main`* below need a
-[source build](#from-source). [The changelog](CHANGELOG.md) lists the
-differences. On Ubuntu 22.04 or 24.04, Debian 12, or a derivative, follow
-the [manual package installation](docs/guides/installation.md#download-and-install-the-package-manually)
-to download the release and verify its SHA-256 checksum before installing it.
-Then start the workbench:
+Releases ship an `amd64` Debian package (**v0.2.0**) for Ubuntu 22.04, Ubuntu 24.04,
+Debian 12, and derivatives. Install or upgrade with one command (verifies SHA-256
+and package metadata before invoking APT):
 
 ```shell
+curl -fsSL https://vds4e.dev/install.sh | bash
+```
+
+Then verify your host prerequisites and start the workbench:
+
+```shell
+vds-cli doctor
 vds4e
 ```
 
-[Installing a release](docs/guides/installation.md) also covers the local
-installer script, upgrades and unattended use.
+[Installing a release](docs/guides/installation.md) also covers manual checksum
+verification, unattended use, and upgrades.
 
 Open `http://127.0.0.1:8080/`. One process serves the workbench, the REST API,
 the WebSocket event stream and the Unix-socket data plane. The package installs
 a systemd unit but does not enable it (`sudo systemctl enable --now vds4e`),
 and it does not load kernel modules.
 
-v0.1.2 contains the SPI, I²C, GPIO and UART adapters. It does not contain the
-Ethernet adapter or Device Tree import.
+v0.2.0 includes the SPI, I²C, GPIO, UART, and Ethernet TAP adapters, `vds-cli doctor`,
+`vds-cli import dts`, Bosch BME280, `send_i2c` scenarios, and scenario coverage.
 
 ### From source
 
@@ -146,7 +158,7 @@ it.
 | [I²C](docs/guides/i2c.md) | `/dev/i2c-N` (CUSE) | `generic-i2c-register`, `at24c-eeprom` | `i2c-tools`, `i2c-dev` applications | CUSE, root setup |
 | [GPIO](docs/guides/gpio.md) | `/dev/gpiochipN` (kernel `gpio-sim`) | `generic-gpio-bank` | libgpiod tools and applications | `gpio-sim`, root setup |
 | [UART](docs/guides/uart.md) | `/dev/pts/N` (PTY) | `generic-uart-responder` | `stty`, termios applications | none |
-| [Ethernet](docs/guides/ethernet.md) (*on `main`*) | TAP `vdsN` | `generic-ethernet-host`: ARP and IPv4 ICMP Echo only | `ip`, `ping`, `tcpdump` | `CAP_NET_ADMIN` |
+| [Ethernet](docs/guides/ethernet.md) | TAP `vdsN` | `generic-ethernet-host`: ARP and IPv4 ICMP Echo only | `ip`, `ping`, `tcpdump` | `CAP_NET_ADMIN` |
 
 QSPI lane widths and DTR settings are validated on the native VDS4E transaction
 path, not through `spidev`. CAN and USB are not implemented.
@@ -188,10 +200,10 @@ behavior flows, scenarios, fixtures, documentation and assets.
 | [atmel-at24c128](device-models/examples/atmel-at24c128/README.md), [atmel-at24c256](device-models/examples/atmel-at24c256/README.md) | I²C | EEPROM with page and write-cycle behavior |
 | [generic-i2c-register](device-models/examples/generic-i2c-register/README.md) | I²C | Register device |
 | [i2c-sensor-drdy](device-models/examples/i2c-sensor-drdy/README.md) | I²C | Sensor with a data-ready output |
-| [bosch-bme280](device-models/examples/bosch-bme280/README.md) (*on `main`*) | I²C | Environmental sensor profile with fixed fixture readings |
+| [bosch-bme280](device-models/examples/bosch-bme280/README.md) | I²C | Environmental sensor profile with fixed fixture readings |
 | [generic-gpio-bank](device-models/examples/generic-gpio-bank/README.md) | GPIO | 32-line bank |
 | [generic-uart-responder](device-models/examples/generic-uart-responder/README.md) | UART | Request/response peer |
-| [ethernet-icmp-host](device-models/examples/ethernet-icmp-host/README.md) (*on `main`*) | Ethernet | ARP and ICMP Echo host |
+| [ethernet-icmp-host](device-models/examples/ethernet-icmp-host/README.md) | Ethernet | ARP and ICMP Echo host |
 
 The [device index](docs/device-models/README.md) has each model's scope.
 
@@ -300,10 +312,10 @@ Ordinary C programs that use only Linux interfaces:
 | --- | --- |
 | [Micron MT25QL256](examples/micron-mt25ql256-embedded/) | SPI `spidev` |
 | [Atmel AT24C256](examples/atmel-at24c256-embedded/) | I²C `i2c-dev` |
-| [GPIO tool](examples/generic-gpio-embedded/) (*on `main`*) | libgpiod |
+| [GPIO tool](examples/generic-gpio-embedded/) | libgpiod |
 | [UART ping](examples/generic-uart-embedded/) | PTY |
 
-The [BME280 reader](examples/bosch-bme280-embedded/) (*on `main`*) uses
+The [BME280 reader](examples/bosch-bme280-embedded/) uses
 `i2c-dev`. `./examples/run_all.sh --build-only` compiles the examples;
 without the flag it also runs them against the device nodes it finds.
 
