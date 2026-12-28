@@ -42,7 +42,6 @@ need more detail than the project README.
 | Understand the architecture | [Architecture](../VDS4E_ARCHITECTURE.md) |
 | Review design decisions | [Architecture Decision Records](adr/README.md) |
 | See planned work | [Roadmap](ROADMAP.md) |
-| Hardware bridge design study | [Bridge One](../hardware/bridge-one/README.md) |
 
 ## Documentation layers
 

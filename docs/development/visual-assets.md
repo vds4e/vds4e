@@ -27,14 +27,6 @@ longer referenced.
 | `apps/vds-web/src/assets/brand/vds4e-logo-{dark,light}-transparent.webp` | No use found in this repository | Current, unreferenced |
 | `device-models/examples/atmel-at24c{128,256}/assets/*.svg` | Device package images | Current (drawings) |
 | `device-models/examples/micron-mt25ql256aba8esf-0sit/assets/*.svg` | Device package image | Current (original project-owned drawing) |
-| `hardware/bridge-one/docs/images/bridge-one-revF-{3d,top,bottom}.png` | Bridge One README | Placement render; source equivalence needs review |
-| `hardware/bridge-one/docs/images/bridge-one-enclosure-exploded.png` | Bridge One README | Enclosure render; source equivalence needs review |
-| `hardware/bridge-one/docs/images/bridge-one-enclosure-closed.png` | Nothing | Unreferenced, unknown external usage |
-| `hardware/bridge-one/docs/images/bridge-one-autoroute-copper.png` | Bridge One README | Current; incomplete routing preview |
-| `hardware/bridge-one/docs/images/bridge-one-autoroute-{top,bottom}.png` | Nothing | Current, unreferenced, unknown external usage |
-| `hardware/bridge-one/cad/schematic/bridge-one-schematic.pdf` | Bridge One and schematic READMEs | Hardware reference; schematic contents were outside this audit |
-| `hardware/bridge-one/cad/poc/grouped.{png,pdf}` | Schematic tooling research; output of `run_checks.py` | Demonstration data (tooling proof) |
-| `hardware/bridge-one/cad/footprints/BridgeOne.3dshapes/*.step` | KiCad footprints and boards | Current (3D models) |
 
 The browser tab icon is an inline SVG in `apps/vds-web/index.html`, not a file.
 

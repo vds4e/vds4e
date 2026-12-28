@@ -317,10 +317,6 @@ without the flag it also runs them against the device nodes it finds.
 | [Troubleshooting](docs/guides/troubleshooting.md) | CUSE, gpio-sim, permissions, PTY, configuration |
 | [Documentation index](docs/README.md) | everything else |
 
-[VDS4E Bridge One](hardware/bridge-one/README.md) is a separate hardware design
-study for connecting physical boards to the simulator. It is not manufactured
-and no firmware exists.
-
 ## Limitations
 
 VDS4E simulates peripherals functionally. It does not model:
