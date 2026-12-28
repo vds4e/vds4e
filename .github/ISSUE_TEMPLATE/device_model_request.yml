@@ -1,0 +1,31 @@
+name: Device model request
+description: Request a new declarative device package or bus runtime capability.
+labels: ["enhancement", "device-model"]
+body:
+  - type: input
+    id: part
+    attributes:
+      label: Manufacturer & part number
+      placeholder: "e.g. Bosch BME280, Texas Instruments TMP102"
+    validations:
+      required: true
+  - type: dropdown
+    id: bus
+    attributes:
+      label: Bus interface
+      options:
+        - SPI
+        - I2C
+        - GPIO
+        - UART
+        - Ethernet
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: datasheet
+    attributes:
+      label: Public datasheet reference & required operations
+      description: Link to public datasheet and list the commands, registers, or faults your embedded application needs.
+    validations:
+      required: true

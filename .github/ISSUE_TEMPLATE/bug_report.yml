@@ -1,0 +1,25 @@
+name: Bug report
+description: Report a reproducible defect in VDS4E server, CLI, adapters, Web UI, or packaging.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the unexpected behavior and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Exact commands, config snippets, or device package used.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Output of `vds-cli doctor --json` (or OS, kernel, and VDS4E version).
+    validations:
+      required: true

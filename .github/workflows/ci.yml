@@ -10,13 +10,20 @@ on:
       - "docs/**"
       - "**/*.md"
       - "LICENSE"
+  pull_request:
+    branches:
+      - main
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - "LICENSE"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref_name }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -38,6 +45,16 @@ jobs:
         run: cargo test --workspace --locked
       - name: Validate example configuration
         run: cargo run --locked -p vds-server -- --config config/vds-server.yaml --check-config
+      - name: Run bundled scenario coverage regression check
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          export HOME="$tmp/home" VDS4E_DEVICE_STORE="$tmp/store"
+          mkdir -p "$HOME"
+          for sc in device-models/examples/*/scenarios/*.yaml; do
+            cargo run --locked -q -p vds-cli -- scenario run "$sc" --config config/vds-server.yaml >/dev/null
+          done
 
   web:
     name: Web UI
@@ -67,6 +84,14 @@ jobs:
         run: shellcheck --severity=warning scripts/install.sh tests/install/*.sh
       - name: Test with offline fixtures
         run: bash tests/install/run.sh
+
+  quality:
+    name: Static quality guardrails
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run static quality checks
+        run: bash .agents/skills/vds4e-precommit/check.sh --quality
 
   native-and-examples:
     name: Native adapters and C examples
@@ -109,3 +134,117 @@ jobs:
           gcc -O2 -Wall -Wextra -Wpedantic -std=c11 -D_DEFAULT_SOURCE \
             examples/generic-uart-embedded/uart_ping.c \
             -o "$RUNNER_TEMP/uart_ping"
+
+  debian-package-build:
+    name: Build Debian package (amd64)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/vds-web/package-lock.json
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.91.1
+      - uses: Swatinem/rust-cache@v2
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config libfuse3-dev libgpiod-dev dpkg-dev curl
+      - name: Configure and build
+        run: |
+          ./configure
+          ./build.sh
+      - name: Build base and upgrade test packages
+        id: deb
+        run: |
+          set -euo pipefail
+          base_version="$(awk -F'"' '/^\[workspace.package\]/{in_w=1; next} in_w && /^version = / {print $2; exit}' Cargo.toml)"
+          upgrade_version="${base_version}+upgrade1"
+          ./packaging/debian/build-deb.sh "$base_version"
+          ./packaging/debian/build-deb.sh "$upgrade_version"
+          echo "base_version=$base_version" >> "$GITHUB_OUTPUT"
+          echo "upgrade_version=$upgrade_version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debian-packages
+          path: dist/vds4e_*_amd64.deb*
+          retention-days: 1
+
+  debian-apt-matrix:
+    name: Clean APT install & upgrade (${{ matrix.distro }})
+    needs: debian-package-build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        distro:
+          - ubuntu:22.04
+          - ubuntu:24.04
+    container:
+      image: ${{ matrix.distro }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: debian-packages
+          path: dist
+      - name: Clean APT install, smoke test, conffile-preserving upgrade, and purge
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl
+
+          base_deb="$(ls dist/vds4e_*_amd64.deb | grep -v '+upgrade1' | head -n 1)"
+          upgrade_deb="$(ls dist/vds4e_*+upgrade1_amd64.deb | head -n 1)"
+          (cd dist && sha256sum --check "$(basename "$base_deb").sha256")
+          (cd dist && sha256sum --check "$(basename "$upgrade_deb").sha256")
+
+          # 1. Clean APT installation
+          apt-get install -y "./$base_deb"
+          command -v vds4e vds-server vds-cli
+          test -f /etc/vds4e/vds-server.yaml
+          test -f /usr/share/vds4e/web/index.html
+          test -f /lib/systemd/system/vds4e.service
+          vds4e --check-config
+          vds-cli --help >/dev/null
+          bme280_read --self-test
+
+          # 2. Packaged server HTTP smoke test
+          VDS4E_WEB_ROOT=/usr/share/vds4e/web \
+            vds-server --config /etc/vds4e/vds-server.yaml >/tmp/vds-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          ready=false
+          for _ in $(seq 1 100); do
+            if curl -fsS http://127.0.0.1:8080/api/v1/health >/dev/null; then
+              ready=true
+              break
+            fi
+            sleep 0.1
+          done
+          if [ "$ready" != true ]; then
+            cat /tmp/vds-server.log
+            exit 1
+          fi
+          curl -fsS http://127.0.0.1:8080/ | grep -q '<div id="root">'
+          curl -fsS http://127.0.0.1:8080/devices | grep -q '<div id="root">'
+          kill "$server_pid"
+          wait "$server_pid" || true
+          trap - EXIT
+
+          # 3. Conffile-preserving upgrade
+          printf '\n# user-local customization preserved across upgrade\n' >> /etc/vds4e/vds-server.yaml
+          apt-get -o Dpkg::Options::=--force-confdef \
+            -o Dpkg::Options::=--force-confold install -y "./$upgrade_deb"
+          grep -q 'user-local customization preserved across upgrade' /etc/vds4e/vds-server.yaml
+          vds4e --check-config
+
+          # 4. Clean remove and purge
+          apt-get remove -y vds4e
+          test -f /etc/vds4e/vds-server.yaml
+          apt-get purge -y vds4e
+          test ! -f /etc/vds4e/vds-server.yaml
