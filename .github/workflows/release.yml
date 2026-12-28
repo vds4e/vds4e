@@ -159,6 +159,24 @@ jobs:
               --verify-tag
           fi
 
+      - name: Prune assets from previous releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.version.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          mapfile -t old_assets < <(
+            gh api --paginate "repos/${GITHUB_REPOSITORY}/releases" | \
+              jq -r --arg current "$RELEASE_TAG" \
+                '.[] | select(.tag_name != $current and (.draft | not)) | .assets[] | "\(.id)\t\(.name)"'
+          )
+          for entry in "${old_assets[@]}"; do
+            asset_id="${entry%%$'\t'*}"
+            asset_name="${entry#*$'\t'}"
+            echo "Deleting previous release asset: $asset_name (id=$asset_id)"
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${asset_id}"
+          done
+
   device-packages:
     name: Device packages
     needs: debian-amd64
