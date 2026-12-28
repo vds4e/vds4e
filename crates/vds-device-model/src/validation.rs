@@ -1,5 +1,7 @@
 //! Semantic validation and compilation helpers for device models.
 
+use crate::i2c::{I2C_READ_COMMAND, I2C_WRITE_COMMAND};
+
 use super::{
     AccessType, BTreeMap, DelayedEventDefinition, DeviceAction, DeviceError, DeviceGuard,
     DeviceState, DeviceStateMachineDefinition, EventId, EventScheduler, FaultAction,
@@ -228,6 +230,34 @@ pub(super) fn validate_faults(
         if let Some(register) = fault.target.register.as_deref() {
             validate_register_reference(registers, register)?;
         }
+    }
+    Ok(())
+}
+
+/// I2C register devices have no commands, states or scheduler: their faults
+/// target single register byte accesses.
+pub(super) fn validate_i2c_faults(faults: &[FaultDefinition]) -> Result<(), ModelError> {
+    for fault in faults {
+        let command = fault.target.command.as_deref();
+        let reason = if command
+            .is_some_and(|command| command != I2C_READ_COMMAND && command != I2C_WRITE_COMMAND)
+        {
+            "I2C fault target.command must be 'i2c_read' or 'i2c_write'"
+        } else if fault.target.state.is_some() {
+            "I2C register devices have no states to target"
+        } else if matches!(fault.action, FaultAction::Delay { .. }) {
+            "delay faults are not supported on I2C devices"
+        } else if matches!(fault.action, FaultAction::CorruptResponse { .. })
+            && command != Some(I2C_READ_COMMAND)
+        {
+            "corrupt_response requires target.command 'i2c_read'"
+        } else {
+            continue;
+        };
+        return Err(ModelError::InvalidFault {
+            id: fault.id.clone(),
+            reason: reason.to_owned(),
+        });
     }
     Ok(())
 }

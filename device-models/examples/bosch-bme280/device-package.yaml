@@ -1,0 +1,36 @@
+api_version: vds4e.dev/v1alpha1
+kind: DevicePackage
+
+metadata:
+  id: bosch-bme280
+  display_name: Bosch BME280
+  version: 0.1.0
+  description: Datasheet-derived BME280 I2C register model with a deterministic measurement fixture.
+  license: LicenseRef-Datasheet-Derived
+  authors: [VDS4E Contributors]
+  tags: [bosch, i2c, sensor, humidity, pressure, temperature, bme280]
+
+spec:
+  bus:
+    type: i2c
+    profile: i2c.register-device
+    options:
+      default_address: 0x76
+      address_pins: [SDO]
+      address_bits: 7
+      voltage_min_v: 1.71
+      voltage_max_v: 3.6
+      max_frequency_hz: 3400000
+  runtime:
+    driver: generic-i2c-register
+    model: model/device.yaml
+  validation:
+    scenarios: scenarios
+  documentation: docs
+  extensions:
+    bosch-sensortec.com/datasheet:
+      document: bst-bme280-ds002.pdf
+      document_number: BST-BME280-DS001-24
+      revision: "1.24"
+      published: 2024-02
+      source_part: BME280

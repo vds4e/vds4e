@@ -1,19 +1,66 @@
 //! Generic declarative I2C device runtime.
 
-use std::{collections::BTreeMap, sync::Mutex};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+};
 
-use vds_core::device::{
-    BusType, Device, DeviceError, DeviceTransfer, I2cMessage, RegisterOperation, RegisterSnapshot,
-    RegisterTrace,
+use vds_core::{
+    clock::SimulatorClock,
+    device::{
+        BusType, Device, DeviceError, DeviceTransfer, FaultErrorCode, FaultFailure, I2cMessage,
+        I2cTransfer, RegisterOperation, RegisterSnapshot, RegisterTrace,
+    },
+    event::DeviceEvent,
+    fault::{FaultAction, FaultActivation, FaultContext, FaultDefinition, FaultEngine},
 };
 use vds_registers::{RegisterDefinition, RegisterEngine, RegisterError};
 
-use crate::{I2cBusDefinition, ModelError, map_access, map_register_error, signals::SignalOutputs};
+use crate::{
+    I2cBusDefinition, ModelError, apply_stuck, map_access, map_register_error,
+    signals::SignalOutputs,
+};
+
+/// Fault `target.command` of one register byte read.
+pub(crate) const I2C_READ_COMMAND: &str = "i2c_read";
+/// Fault `target.command` of one register byte write.
+pub(crate) const I2C_WRITE_COMMAND: &str = "i2c_write";
+
+#[derive(Clone, Copy)]
+struct StuckRegister {
+    value: u64,
+    mask: Option<u64>,
+    persistent: bool,
+}
 
 struct I2cState {
     pointer: u64,
     registers: RegisterEngine,
     unmodeled_bytes: BTreeMap<u64, u8>,
+    fault_engine: FaultEngine,
+    stuck: BTreeMap<u64, StuckRegister>,
+}
+
+impl I2cState {
+    /// Re-applies a stuck-at fault after the register's value changed.
+    fn hold_stuck(&mut self, address: u64) -> Result<(), DeviceError> {
+        let Some(stuck) = self.stuck.get(&address).copied() else {
+            return Ok(());
+        };
+        let current = self
+            .registers
+            .read_internal(address)
+            .map_err(|error| map_register_error(&error, RegisterOperation::Read, None))?
+            .value;
+        self.force(address, apply_stuck(current, stuck.value, stuck.mask))
+    }
+
+    fn force(&mut self, address: u64, value: u64) -> Result<(), DeviceError> {
+        self.registers
+            .write_internal(address, value)
+            .map(|_| ())
+            .map_err(|error| map_register_error(&error, RegisterOperation::Write, Some(value)))
+    }
 }
 
 /// Declarative byte-register I2C device with Linux combined-transfer semantics.
@@ -21,6 +68,7 @@ pub struct GenericI2cDevice {
     id: String,
     definition: I2cBusDefinition,
     signals: Option<SignalOutputs>,
+    clock: Arc<dyn SimulatorClock>,
     state: Mutex<I2cState>,
 }
 
@@ -30,15 +78,20 @@ impl GenericI2cDevice {
         definition: I2cBusDefinition,
         registers: Vec<RegisterDefinition>,
         signals: Option<SignalOutputs>,
+        faults: Vec<FaultDefinition>,
+        clock: Arc<dyn SimulatorClock>,
     ) -> Result<Self, ModelError> {
         Ok(Self {
             id,
             definition,
             signals,
+            clock,
             state: Mutex::new(I2cState {
                 pointer: 0,
                 registers: RegisterEngine::new(registers)?,
                 unmodeled_bytes: BTreeMap::new(),
+                fault_engine: FaultEngine::new(faults),
+                stuck: BTreeMap::new(),
             }),
         })
     }
@@ -57,11 +110,164 @@ impl GenericI2cDevice {
         }
     }
 
+    /// Applies the faults matching one register byte access and returns the
+    /// XOR mask for the byte on the wire.
+    fn apply_faults(
+        &self,
+        state: &mut I2cState,
+        command: &'static str,
+        events: &mut Vec<DeviceEvent>,
+    ) -> Result<u8, DeviceError> {
+        let address = state.pointer;
+        let register = state.registers.metadata(address).ok();
+        let activations = state.fault_engine.evaluate(FaultContext {
+            device: &self.id,
+            command,
+            register: register.as_ref().map(|register| register.name.as_str()),
+            state: None,
+        });
+        let now_ns = self.clock.now_ns();
+        let mut corruption = 0;
+        for activation in &activations {
+            let failure = |code, duration_ns, message: &str| {
+                Err(fault_failure(
+                    activation,
+                    command,
+                    code,
+                    duration_ns,
+                    now_ns,
+                    message,
+                ))
+            };
+            match &activation.action {
+                FaultAction::Timeout { duration_ms } => {
+                    return failure(
+                        FaultErrorCode::Timeout,
+                        Some(duration_ms.saturating_mul(1_000_000)),
+                        "operation timed out by fault",
+                    );
+                }
+                FaultAction::ReturnError { message, .. } => {
+                    return failure(FaultErrorCode::ReturnError, None, message);
+                }
+                FaultAction::Drop => {
+                    return failure(FaultErrorCode::Dropped, None, "operation dropped by fault");
+                }
+                // Model validation rejects delays on I2C devices.
+                FaultAction::Delay { .. } => {
+                    return failure(
+                        FaultErrorCode::ActionFailed,
+                        None,
+                        "delay faults are not supported on I2C devices",
+                    );
+                }
+                FaultAction::CorruptResponse { xor_mask } => corruption ^= xor_mask,
+                FaultAction::ForceRegisterValue { value } => state.force(address, *value)?,
+                FaultAction::StuckAt { value, mask } => {
+                    state.stuck.insert(
+                        address,
+                        StuckRegister {
+                            value: *value,
+                            mask: *mask,
+                            persistent: activation.persistent,
+                        },
+                    );
+                    state.hold_stuck(address)?;
+                }
+            }
+            events.push(DeviceEvent::FaultTriggered {
+                fault_id: activation.id.clone(),
+                command: command.to_owned(),
+                trigger: activation.trigger.name(),
+                trigger_count: activation.trigger_count,
+                action: activation.action.name(),
+                virtual_time_ns: now_ns,
+                result: "applied",
+            });
+        }
+        Ok(corruption)
+    }
+
+    fn read_byte(
+        &self,
+        state: &mut I2cState,
+        transfer: &mut I2cTransfer,
+    ) -> Result<u8, DeviceError> {
+        let corruption = self.apply_faults(state, I2C_READ_COMMAND, &mut transfer.events)?;
+        let pointer = state.pointer;
+        let value = match state.registers.read_clearing(pointer) {
+            Ok(read) => {
+                transfer.registers.push(pointer);
+                state.hold_stuck(pointer)?;
+                u8::try_from(read.value).map_err(|_| {
+                    DeviceError::InvalidRequest(format!(
+                        "I2C register 0x{pointer:X} does not fit one byte"
+                    ))
+                })?
+            }
+            Err(RegisterError::UnknownAddress { .. }) => {
+                state.unmodeled_bytes.get(&pointer).copied().unwrap_or(0)
+            }
+            Err(error) => return Err(map_register_error(&error, RegisterOperation::Read, None)),
+        };
+        self.advance(&mut state.pointer);
+        Ok(value ^ corruption)
+    }
+
+    fn write_byte(
+        &self,
+        state: &mut I2cState,
+        byte: u8,
+        transfer: &mut I2cTransfer,
+    ) -> Result<(), DeviceError> {
+        self.apply_faults(state, I2C_WRITE_COMMAND, &mut transfer.events)?;
+        let pointer = state.pointer;
+        match state.registers.write(pointer, u64::from(byte)) {
+            Ok(_) => {
+                transfer.registers.push(pointer);
+                state.hold_stuck(pointer)?;
+            }
+            Err(RegisterError::UnknownAddress { .. }) => {
+                state.unmodeled_bytes.insert(pointer, byte);
+            }
+            Err(error) => {
+                return Err(map_register_error(
+                    &error,
+                    RegisterOperation::Write,
+                    Some(u64::from(byte)),
+                ));
+            }
+        }
+        self.advance(&mut state.pointer);
+        Ok(())
+    }
+
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, I2cState>, DeviceError> {
         self.state.lock().map_err(|_| {
             DeviceError::InvalidRequest(format!("I2C device '{}' state is unavailable", self.id))
         })
     }
+}
+
+fn fault_failure(
+    activation: &FaultActivation,
+    command: &str,
+    code: FaultErrorCode,
+    duration_ns: Option<u64>,
+    virtual_time_ns: u64,
+    message: &str,
+) -> DeviceError {
+    DeviceError::Fault(Box::new(FaultFailure {
+        code,
+        fault_id: activation.id.clone(),
+        command: command.to_owned(),
+        duration_ns,
+        trigger: activation.trigger.name(),
+        trigger_count: activation.trigger_count,
+        action: activation.action.name(),
+        virtual_time_ns,
+        message: message.to_owned(),
+    }))
 }
 
 impl Device for GenericI2cDevice {
@@ -93,7 +299,7 @@ impl Device for GenericI2cDevice {
         ))
     }
 
-    fn transfer_i2c(&self, messages: &[I2cMessage]) -> Result<Vec<Vec<u8>>, DeviceError> {
+    fn transfer_i2c(&self, messages: &[I2cMessage]) -> Result<I2cTransfer, DeviceError> {
         if messages.is_empty() {
             return Err(DeviceError::InvalidRequest(
                 "I2C transfer requires at least one message".to_owned(),
@@ -101,7 +307,7 @@ impl Device for GenericI2cDevice {
         }
         let address_bytes = usize::from(self.definition.register_address_bytes);
         let mut state = self.lock()?;
-        let mut reads = Vec::new();
+        let mut transfer = I2cTransfer::default();
         for message in messages {
             if message.read {
                 if !message.data.is_empty() {
@@ -111,27 +317,9 @@ impl Device for GenericI2cDevice {
                 }
                 let mut response = Vec::with_capacity(message.read_length);
                 for _ in 0..message.read_length {
-                    let pointer = state.pointer;
-                    let value = match state.registers.read_clearing(pointer) {
-                        Ok(read) => u8::try_from(read.value).map_err(|_| {
-                            DeviceError::InvalidRequest(format!(
-                                "I2C register 0x{:X} does not fit one byte",
-                                state.pointer
-                            ))
-                        })?,
-                        Err(RegisterError::UnknownAddress { .. }) => state
-                            .unmodeled_bytes
-                            .get(&state.pointer)
-                            .copied()
-                            .unwrap_or(0),
-                        Err(error) => {
-                            return Err(map_register_error(&error, RegisterOperation::Read, None));
-                        }
-                    };
-                    response.push(value);
-                    self.advance(&mut state.pointer);
+                    response.push(self.read_byte(&mut state, &mut transfer)?);
                 }
-                reads.push(response);
+                transfer.reads.push(response);
                 continue;
             }
             if message.read_length != 0 {
@@ -149,24 +337,10 @@ impl Device for GenericI2cDevice {
             }
             state.pointer = Self::pointer_from(&message.data[..address_bytes]);
             for byte in &message.data[address_bytes..] {
-                let pointer = state.pointer;
-                match state.registers.write(pointer, u64::from(*byte)) {
-                    Ok(_) => {}
-                    Err(RegisterError::UnknownAddress { .. }) => {
-                        state.unmodeled_bytes.insert(pointer, *byte);
-                    }
-                    Err(error) => {
-                        return Err(map_register_error(
-                            &error,
-                            RegisterOperation::Write,
-                            Some(u64::from(*byte)),
-                        ));
-                    }
-                }
-                self.advance(&mut state.pointer);
+                self.write_byte(&mut state, *byte, &mut transfer)?;
             }
         }
-        Ok(reads)
+        Ok(transfer)
     }
 
     fn signal_outputs(&self) -> Result<Vec<vds_core::device::SignalLevel>, DeviceError> {
@@ -181,7 +355,25 @@ impl Device for GenericI2cDevice {
         state.pointer = 0;
         state.registers.reset();
         state.unmodeled_bytes.clear();
+        state.fault_engine.reset();
+        state.stuck.retain(|_, stuck| stuck.persistent);
+        let held = state.stuck.keys().copied().collect::<Vec<_>>();
+        for address in held {
+            state.hold_stuck(address)?;
+        }
         Ok(Vec::new())
+    }
+
+    fn set_fault_enabled(&self, fault_id: &str, enabled: bool) -> Result<bool, DeviceError> {
+        Ok(self.lock()?.fault_engine.set_enabled(fault_id, enabled))
+    }
+
+    fn faults(&self) -> Result<Vec<vds_core::fault::FaultSnapshot>, DeviceError> {
+        Ok(self.lock()?.fault_engine.snapshots())
+    }
+
+    fn virtual_time_ns(&self) -> u64 {
+        self.clock.now_ns()
     }
 
     fn read_register(&self, name: &str) -> Result<u64, DeviceError> {
@@ -202,6 +394,7 @@ impl Device for GenericI2cDevice {
             .registers
             .write(address, value)
             .map_err(|error| map_register_error(&error, RegisterOperation::Write, Some(value)))?;
+        state.hold_stuck(address)?;
         Ok(RegisterTrace {
             name: Some(write.register.name),
             address,
@@ -279,9 +472,11 @@ mod tests {
                 },
             ],
             None,
+            Vec::new(),
+            Arc::new(vds_core::clock::ManualClock::default()),
         )
         .unwrap();
-        let reads = device
+        let transfer = device
             .transfer_i2c(&[
                 I2cMessage {
                     read: false,
@@ -295,9 +490,9 @@ mod tests {
                 },
             ])
             .unwrap();
-        assert_eq!(reads, [vec![0x42, 0x00]]);
+        assert_eq!(transfer.reads, [vec![0x42, 0x00]]);
 
-        let reads = device
+        let transfer = device
             .transfer_i2c(&[
                 I2cMessage {
                     read: false,
@@ -311,9 +506,9 @@ mod tests {
                 },
             ])
             .unwrap();
-        assert_eq!(reads, [vec![0x00, 0x00]]);
+        assert_eq!(transfer.reads, [vec![0x00, 0x00]]);
 
-        let reads = device
+        let transfer = device
             .transfer_i2c(&[
                 I2cMessage {
                     read: false,
@@ -327,6 +522,6 @@ mod tests {
                 },
             ])
             .unwrap();
-        assert_eq!(reads, [vec![0x5a]]);
+        assert_eq!(transfer.reads, [vec![0x5a]]);
     }
 }

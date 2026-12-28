@@ -1,0 +1,12 @@
+schema_version: 1
+scenario: { id: bme280-measurement-burst, name: BME280 configuration and measurement burst, timeout_ms: 20 }
+steps:
+  - { id: config, action: send_i2c, device: bosch-bme280, messages: [ { write: "F5 00" } ], save_as: config_data }
+  - { id: ctrl_hum, action: send_i2c, device: bosch-bme280, messages: [ { write: "F2 01" } ], save_as: ctrl_hum_data }
+  - { id: ctrl_meas, action: send_i2c, device: bosch-bme280, messages: [ { write: "F4 27" } ], save_as: ctrl_meas_data }
+  - { id: assert_ctrl_hum, action: assert_register, device: bosch-bme280, register: ctrl_hum, expected: 0x01 }
+  - { id: assert_ctrl_meas, action: assert_register, device: bosch-bme280, register: ctrl_meas, expected: 0x27 }
+  - { id: status, action: send_i2c, device: bosch-bme280, messages: [ { write: "F3" }, { read: 1 } ], save_as: status_data }
+  - { id: assert_status, action: assert_response, source: status_data, expected: "00" }
+  - { id: sample, action: send_i2c, device: bosch-bme280, messages: [ { write: "F7" }, { read: 8 } ], save_as: sample_data }
+  - { id: assert_sample, action: assert_response, source: sample_data, expected: "65 5A C0 7E ED 00 75 30" }

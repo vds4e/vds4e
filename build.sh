@@ -88,6 +88,12 @@ echo "Building Atmel AT24C128/256 Embedded Linux tool..."
   "$ROOT_DIR/examples/atmel-at24c256-embedded/at24c256_tool.c" \
   -o "$EXAMPLE_BUILD_DIR/at24c256_tool"
 
+echo "Building Bosch BME280 Embedded Linux tool..."
+"${CC:-cc}" \
+  -O2 -g -Wall -Wextra -Wpedantic -Werror -std=c11 \
+  "$ROOT_DIR/examples/bosch-bme280-embedded/bme280_read.c" \
+  -o "$EXAMPLE_BUILD_DIR/bme280_read"
+
 echo "Building generic UART Embedded Linux tool..."
 "${CC:-cc}" \
   -O2 -g -Wall -Wextra -Wpedantic -Werror -std=c11 \

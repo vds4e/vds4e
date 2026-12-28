@@ -7,7 +7,7 @@ use super::{
     RegisterEngine, SignalGraph, SimulatorClock, SpiBusDefinition, SpiCommand, SpiCommandBehavior,
     SpiCommandOperation, StateActionDefinition, StateGuardDefinition, StateMachine,
     compile_state_machine, fs, initialize_state_machine, uncompiled_state_machine, validate_faults,
-    validate_register_reference,
+    validate_i2c_faults, validate_register_reference,
 };
 use std::collections::BTreeSet;
 
@@ -348,6 +348,9 @@ impl DeviceModel {
             }
         }
         validate_faults(&model.device.faults, &model.device.registers)?;
+        if model.device.model == "generic-i2c-register" {
+            validate_i2c_faults(&model.device.faults)?;
+        }
         SignalOutputs::compile(
             model.device.signals.as_ref(),
             &model.device.signal_bindings,
@@ -392,6 +395,17 @@ impl DeviceModel {
     /// # Errors
     /// Returns an error unless the model uses the generic I2C register driver.
     pub fn into_i2c_device(self) -> Result<GenericI2cDevice, ModelError> {
+        self.into_i2c_device_with_clock(Arc::new(RealTimeClock::new()))
+    }
+
+    /// Builds a declarative I2C register device using an injected clock.
+    ///
+    /// # Errors
+    /// Returns an error unless the model uses the generic I2C register driver.
+    pub fn into_i2c_device_with_clock(
+        self,
+        clock: Arc<dyn SimulatorClock>,
+    ) -> Result<GenericI2cDevice, ModelError> {
         if self.device.bus != "i2c" || self.device.model != "generic-i2c-register" {
             return Err(ModelError::UnsupportedModel {
                 bus: self.device.bus,
@@ -411,7 +425,14 @@ impl DeviceModel {
             &RegisterEngine::new(self.device.registers.clone())?,
             Some(&BTreeSet::new()),
         )?;
-        GenericI2cDevice::new(self.device.id, definition, self.device.registers, signals)
+        GenericI2cDevice::new(
+            self.device.id,
+            definition,
+            self.device.registers,
+            signals,
+            self.device.faults,
+            clock,
+        )
     }
 
     /// Builds a declarative byte-oriented UART runtime.

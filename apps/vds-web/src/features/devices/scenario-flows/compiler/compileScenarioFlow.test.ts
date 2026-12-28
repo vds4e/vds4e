@@ -7,6 +7,7 @@ import { SCENARIO_NODE_KINDS } from '../types/scenarioFlow'
 const data = (kind: string): Record<string, string | number> => ({
   [SCENARIO_NODE_KINDS.resetDevice]: { label: 'Reset', device_id: 'dev' },
   [SCENARIO_NODE_KINDS.sendSpi]: { label: 'SPI', device_id: 'dev', tx_hex: '9f', save_as: 'read_id' },
+  [SCENARIO_NODE_KINDS.sendI2c]: { label: 'I2C', device_id: 'dev', messages: 'w d0; R 1', save_as: 'chip_id' },
   [SCENARIO_NODE_KINDS.advanceTime]: { label: 'Time', duration: 5, unit: 'ms' },
   [SCENARIO_NODE_KINDS.enableFault]: { label: 'Enable', fault_id: 'fault' },
   [SCENARIO_NODE_KINDS.disableFault]: { label: 'Disable', fault_id: 'fault' },
@@ -37,16 +38,17 @@ describe('scenario flow compiler', () => {
     expect(first.document?.steps.some((step) => step.action === 'scenario.start' || step.action === 'scenario.end')).toBe(false)
   })
 
-  it('maps all ten runtime step types', () => {
+  it('maps all eleven runtime step types', () => {
     const result = compileScenarioFlow(flow([
       SCENARIO_NODE_KINDS.resetDevice, SCENARIO_NODE_KINDS.sendSpi, SCENARIO_NODE_KINDS.advanceTime,
       SCENARIO_NODE_KINDS.enableFault, SCENARIO_NODE_KINDS.disableFault, SCENARIO_NODE_KINDS.assertRegister,
       SCENARIO_NODE_KINDS.assertState, SCENARIO_NODE_KINDS.assertResponse, SCENARIO_NODE_KINDS.assertError,
-      SCENARIO_NODE_KINDS.waitForEvent,
+      SCENARIO_NODE_KINDS.waitForEvent, SCENARIO_NODE_KINDS.sendI2c,
     ]))
     expect(result.errors).toEqual([])
-    expect(result.document?.steps.map((step) => step.action)).toEqual(['reset_device', 'send_spi', 'advance_time', 'enable_fault', 'disable_fault', 'assert_register', 'assert_state', 'assert_response', 'assert_error', 'wait_for_event'])
-    expect(Object.keys(result.stepNodeMap)).toHaveLength(10)
+    expect(result.document?.steps.map((step) => step.action)).toEqual(['reset_device', 'send_spi', 'advance_time', 'enable_fault', 'disable_fault', 'assert_register', 'assert_state', 'assert_response', 'assert_error', 'wait_for_event', 'send_i2c'])
+    expect(Object.keys(result.stepNodeMap)).toHaveLength(11)
+    expect(result.document?.steps.at(-1)).toMatchObject({ messages: [{ write: 'D0' }, { read: 1 }], save_as: 'chip_id' })
   })
 
   it('rejects forward result references and non-representable time', () => {
@@ -54,6 +56,11 @@ describe('scenario flow compiler', () => {
     expect(compileScenarioFlow(forward).errors.map((item) => item.code)).toContain('unknown-or-forward-result')
     const time = flow([SCENARIO_NODE_KINDS.advanceTime]); time.nodes[1].data = { label: 'tiny', duration: 1, unit: 'us' }
     expect(compileScenarioFlow(time).errors.map((item) => item.code)).toContain('time-not-representable')
+  })
+
+  it.each(['', 'D0', 'W D', 'R 0', 'R 65536', 'W D0;'])('rejects malformed I2C messages %j', (messages) => {
+    const source = flow([SCENARIO_NODE_KINDS.sendI2c]); source.nodes[1].data.messages = messages
+    expect(compileScenarioFlow(source).errors.map((item) => item.code)).toContain('scenario-invalid-i2c-messages')
   })
 
   it('generates stable result and step identifiers when absent', () => {

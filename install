@@ -33,6 +33,7 @@ required_outputs=(
   "$ADAPTER_BUILD_DIR/ethernet-tap/vds4e-ethernet-tap"
   "$EXAMPLE_BUILD_DIR/mt25ql256_tool"
   "$EXAMPLE_BUILD_DIR/at24c256_tool"
+  "$EXAMPLE_BUILD_DIR/bme280_read"
   "$EXAMPLE_BUILD_DIR/uart_ping"
   "$EXAMPLE_BUILD_DIR/gpio_tool"
 )
@@ -81,6 +82,8 @@ install_file 0755 "$EXAMPLE_BUILD_DIR/mt25ql256_tool" \
   "$INSTALL_ROOT/bin/mt25ql256_tool"
 install_file 0755 "$EXAMPLE_BUILD_DIR/at24c256_tool" \
   "$INSTALL_ROOT/bin/at24c256_tool"
+install_file 0755 "$EXAMPLE_BUILD_DIR/bme280_read" \
+  "$INSTALL_ROOT/bin/bme280_read"
 install_file 0755 "$EXAMPLE_BUILD_DIR/uart_ping" \
   "$INSTALL_ROOT/bin/uart_ping"
 install_file 0755 "$EXAMPLE_BUILD_DIR/gpio_tool" \

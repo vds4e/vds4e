@@ -1,0 +1,9 @@
+schema_version: 1
+scenario: { id: bme280-corrupt-temperature-byte, name: BME280 corrupted temperature byte, timeout_ms: 20 }
+steps:
+  - { id: inject, action: enable_fault, fault: bme280_corrupt_temperature_byte }
+  - { id: corrupted, action: send_i2c, device: bosch-bme280, messages: [ { write: "F7" }, { read: 8 } ], save_as: corrupted_data }
+  - { id: assert_corrupted, action: assert_response, source: corrupted_data, expected: "65 5A C0 7F ED 00 75 30" }
+  - { id: clear, action: disable_fault, fault: bme280_corrupt_temperature_byte }
+  - { id: clean, action: send_i2c, device: bosch-bme280, messages: [ { write: "F7" }, { read: 8 } ], save_as: clean_data }
+  - { id: assert_clean, action: assert_response, source: clean_data, expected: "65 5A C0 7E ED 00 75 30" }

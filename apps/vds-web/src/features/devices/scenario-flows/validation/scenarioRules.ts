@@ -1,10 +1,11 @@
 import type { FlowValidationRule, ValidationIssue } from '../../../flows/types/flow'
 import { orderedScenarioNodes } from '../compiler/topologicalOrder'
+import { validHex } from '../serialization/hex'
+import { parseI2cMessages } from '../serialization/i2cMessages'
 import { EXECUTABLE_SCENARIO_KINDS, RESULT_NAME_PATTERN, SCENARIO_NODE_KINDS, TIME_UNITS } from '../types/scenarioFlow'
 
 const text = (data: Record<string, unknown>, key: string) => typeof data[key] === 'string' ? data[key].trim() : ''
 const error = (ruleId: string, message: string, nodeId?: string): ValidationIssue => ({ ruleId, severity: 'error', message, nodeId })
-export function validHex(value: string) { return /^(?:[0-9a-fA-F]{2})(?:\s+[0-9a-fA-F]{2})*$/.test(value.trim()) }
 
 export const scenarioGraphRule: FlowValidationRule = ({ document }) => {
   if (document.flow.kind !== 'scenario') return []
@@ -38,12 +39,14 @@ export const scenarioParameterRule: FlowValidationRule = ({ document }) => {
     switch (node.kind) {
       case SCENARIO_NODE_KINDS.resetDevice:
       case SCENARIO_NODE_KINDS.sendSpi:
+      case SCENARIO_NODE_KINDS.sendI2c:
       case SCENARIO_NODE_KINDS.assertRegister:
       case SCENARIO_NODE_KINDS.assertState:
         if (!text(data, 'device_id')) issues.push(error('scenario-missing-device', 'Device is required.', node.id)); break
     }
-    if (node.kind === SCENARIO_NODE_KINDS.sendSpi) {
-      if (!validHex(text(data, 'tx_hex'))) issues.push(error('scenario-invalid-spi-hex', 'TX must contain complete hexadecimal bytes separated by spaces.', node.id))
+    if (node.kind === SCENARIO_NODE_KINDS.sendSpi && !validHex(text(data, 'tx_hex'))) issues.push(error('scenario-invalid-spi-hex', 'TX must contain complete hexadecimal bytes separated by spaces.', node.id))
+    if (node.kind === SCENARIO_NODE_KINDS.sendI2c && !parseI2cMessages(text(data, 'messages'))) issues.push(error('scenario-invalid-i2c-messages', 'Messages must look like "W D0; R 1": W with hexadecimal bytes, R with a byte count.', node.id))
+    if (node.kind === SCENARIO_NODE_KINDS.sendSpi || node.kind === SCENARIO_NODE_KINDS.sendI2c) {
       if (Object.hasOwn(data, 'save_as')) {
         const name = text(data, 'save_as')
         if (!name) issues.push(error('scenario-empty-result-name', 'Result name cannot be empty when provided.', node.id))

@@ -1,0 +1,11 @@
+schema_version: 1
+scenario: { id: bme280-identify-calibration, name: BME280 identification and calibration readout, timeout_ms: 20 }
+steps:
+  - { id: chip_id, action: send_i2c, device: bosch-bme280, messages: [ { write: "D0" }, { read: 1 } ], save_as: chip_id_data }
+  - { id: assert_chip_id, action: assert_response, source: chip_id_data, expected: "60" }
+  - { id: calib_tp, action: send_i2c, device: bosch-bme280, messages: [ { write: "88" }, { read: 24 } ], save_as: calib_tp_data }
+  - { id: assert_calib_tp, action: assert_response, source: calib_tp_data, expected: "70 6B 43 67 18 FC 7D 8E 43 D6 D0 0B 27 0B 8C 00 F9 FF 8C 3C F8 C6 70 17" }
+  - { id: calib_h1, action: send_i2c, device: bosch-bme280, messages: [ { write: "A1" }, { read: 1 } ], save_as: calib_h1_data }
+  - { id: assert_calib_h1, action: assert_response, source: calib_h1_data, expected: "4B" }
+  - { id: calib_h, action: send_i2c, device: bosch-bme280, messages: [ { write: "E1" }, { read: 7 } ], save_as: calib_h_data }
+  - { id: assert_calib_h, action: assert_response, source: calib_h_data, expected: "72 01 00 13 29 03 1E" }

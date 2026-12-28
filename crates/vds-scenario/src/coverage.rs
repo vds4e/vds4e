@@ -199,6 +199,14 @@ impl CoverageRecorder {
         }
     }
 
+    pub(crate) fn register_address(&mut self, device: &str, address: u64) {
+        self.registers.insert((device.to_owned(), address));
+    }
+
+    pub(crate) fn fault(&mut self, device: &str, fault_id: &str) {
+        self.faults.insert((device.to_owned(), fault_id.to_owned()));
+    }
+
     pub(crate) fn state(&mut self, device: &str, state: &str) {
         self.states.insert((device.to_owned(), state.to_owned()));
     }
@@ -217,7 +225,7 @@ impl CoverageRecorder {
             }
             DeviceEvent::OperationCompleted { register, .. } => self.register(device, register),
             DeviceEvent::FaultTriggered { fault_id, .. } => {
-                self.faults.insert((device.to_owned(), fault_id.clone()));
+                self.fault(device, fault_id);
             }
             DeviceEvent::OperationStarted { .. } | DeviceEvent::FaultDelayCompleted { .. } => {}
         }

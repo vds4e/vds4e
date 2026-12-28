@@ -1,0 +1,9 @@
+schema_version: 1
+scenario: { id: bme280-transient-bus-error, name: BME280 transient bus error and recovery, timeout_ms: 20 }
+steps:
+  - { id: inject, action: enable_fault, fault: bme280_transient_bus_error }
+  - { id: failed, action: send_i2c, device: bosch-bme280, messages: [ { write: "D0" }, { read: 1 } ], save_as: failed_data }
+  - { id: assert_failed, action: assert_error, source: failed_data, expected_code: fault_return_error }
+  - { id: retry, action: send_i2c, device: bosch-bme280, messages: [ { write: "D0" }, { read: 1 } ], save_as: retry_data }
+  - { id: assert_retry, action: assert_response, source: retry_data, expected: "60" }
+  - { id: clear, action: disable_fault, fault: bme280_transient_bus_error }

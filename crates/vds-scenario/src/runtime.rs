@@ -4,7 +4,7 @@ use std::{sync::Arc, time::Duration};
 
 use vds_core::{
     clock::{ManualClock, SimulatorClock},
-    device::{DeviceError, DeviceTransfer},
+    device::{DeviceError, DeviceTransfer, I2cMessage, I2cTransfer},
     event::DeviceEvent,
     registry::DeviceRegistry,
 };
@@ -32,6 +32,11 @@ pub trait ScenarioRuntime {
     /// # Errors
     /// Returns the structured error produced by the normal transfer path.
     fn send_spi(&self, device: &str, tx: &[u8]) -> Result<DeviceTransfer, DeviceError>;
+    /// Sends an atomic I2C transfer through the transaction router.
+    ///
+    /// # Errors
+    /// Returns the structured error produced by the normal transfer path.
+    fn send_i2c(&self, device: &str, messages: &[I2cMessage]) -> Result<I2cTransfer, DeviceError>;
     /// Updates a declarative fault's enabled state.
     ///
     /// # Errors
@@ -101,6 +106,10 @@ impl ScenarioRuntime for RegistryRuntime {
     fn send_spi(&self, device: &str, tx: &[u8]) -> Result<DeviceTransfer, DeviceError> {
         self.registry
             .transfer_spi(device, tx, 0, vds_core::device::SpiWireConfig::default())
+    }
+
+    fn send_i2c(&self, device: &str, messages: &[I2cMessage]) -> Result<I2cTransfer, DeviceError> {
+        self.registry.transfer_i2c(device, messages)
     }
 
     fn set_fault_enabled(&self, fault: &str, enabled: bool) -> Result<(), String> {

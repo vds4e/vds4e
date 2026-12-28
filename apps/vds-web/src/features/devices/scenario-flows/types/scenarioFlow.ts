@@ -3,6 +3,7 @@ import type { Device, DeviceRegister, Fault, ScenarioDocument } from '../../../.
 
 export const SCENARIO_NODE_KINDS = {
   start: 'scenario.start', end: 'scenario.end', resetDevice: 'scenario.reset_device', sendSpi: 'scenario.send_spi',
+  sendI2c: 'scenario.send_i2c',
   advanceTime: 'scenario.advance_time', enableFault: 'scenario.enable_fault', disableFault: 'scenario.disable_fault',
   assertRegister: 'scenario.assert_register', assertState: 'scenario.assert_state', assertResponse: 'scenario.assert_response',
   assertError: 'scenario.assert_error', waitForEvent: 'scenario.wait_for_event',

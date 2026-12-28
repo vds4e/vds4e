@@ -34,7 +34,7 @@ use validation::{
     apply_actions, apply_stuck, compile_state_machine, decode_unsigned, encode_unsigned,
     evaluate_guard, initialize_state_machine, map_access, map_register_error, map_scheduler_error,
     map_state_machine_error, ms_to_ns, schedule_state_events, timing_failure,
-    uncompiled_state_machine, validate_faults, validate_register_reference,
+    uncompiled_state_machine, validate_faults, validate_i2c_faults, validate_register_reference,
 };
 
 use std::{

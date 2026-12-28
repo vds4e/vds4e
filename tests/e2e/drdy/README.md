@@ -1,4 +1,4 @@
-# Signal topology end-to-end tests (ADR 0011, ADR 0012)
+# Linux ABI end-to-end tests
 
 Exercise the full Linux ABI path with unmodified tools. This is a privileged ABI test
 suite and is not part of `cargo test` or the default CI.
@@ -7,6 +7,9 @@ suite and is not part of `cargo test` or the default CI.
 | --- | --- | --- |
 | `spi-gpio.sh` | `spi-sensor-drdy` (1 ms conversion timer) | upstream `spidev_test`, `gpiomon`, `gpioget` |
 | `i2c-gpio.sh` | `i2c-sensor-drdy` (generic I2C register device) | `i2cdetect`, `i2cget`, `i2ctransfer`, `gpiomon`, `gpioget` |
+| `devices.sh` | bundled BME280, AT24C256, MT25QL256, generic SPI/I2C/GPIO/UART and Ethernet models | i2c-tools, upstream `spidev_test`, libgpiod tools, `stty`, `ping`, and the C programs in `examples/` |
+
+The first two follow a signal through the topology (ADR 0011, ADR 0012):
 
 ```text
 sensor model -> signal router (topology.yaml) -> generic GPIO runtime -> vds4e-gpio-sim
@@ -14,13 +17,16 @@ sensor model -> signal router (topology.yaml) -> generic GPIO runtime -> vds4e-g
   -> read of the sample over /dev/spidevX.Y or /dev/i2c-N -> read-clear -> gpiomon (falling)
 ```
 
-Both scripts also check that DRDY does not clear before the sample is read, that it
+Both signal scripts also check that DRDY does not clear before the sample is read, that it
 re-arms, and that a read without a new sample does not raise it. The SPI sensor raises
 DRDY from its own timer (no further bus traffic, so only the pump can apply it). The
 generic I2C device has no timers, so the sample-ready event is the control-plane
 register write that the Web UI and scenarios perform.
 
 ## Run
+
+`devices.sh` creates `/dev/i2c-91`, `/dev/spidev91.0` and `/dev/spidev91.1`, stops if
+they already exist, and keeps the TAP interface in a private network namespace.
 
 - `run-native.sh`: on a host with root, the `gpio-sim` and `cuse` modules, configfs,
   libgpiod tools, i2c-tools and curl. Builds the binaries and the upstream `spidev_test`.

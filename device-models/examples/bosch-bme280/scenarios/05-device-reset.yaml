@@ -1,0 +1,15 @@
+schema_version: 1
+scenario: { id: bme280-device-reset, name: BME280 device reset restores control registers, timeout_ms: 20 }
+steps:
+  - { id: ctrl_hum, action: send_i2c, device: bosch-bme280, messages: [ { write: "F2 05" } ], save_as: ctrl_hum_data }
+  - { id: ctrl_meas, action: send_i2c, device: bosch-bme280, messages: [ { write: "F4 B7" } ], save_as: ctrl_meas_data }
+  - { id: config, action: send_i2c, device: bosch-bme280, messages: [ { write: "F5 A0" } ], save_as: config_data }
+  - { id: assert_ctrl_hum, action: assert_register, device: bosch-bme280, register: ctrl_hum, expected: 0x05 }
+  - { id: assert_ctrl_meas, action: assert_register, device: bosch-bme280, register: ctrl_meas, expected: 0xB7 }
+  - { id: assert_config, action: assert_register, device: bosch-bme280, register: config, expected: 0xA0 }
+  - { id: reset, action: reset_device, device: bosch-bme280 }
+  - { id: assert_reset_ctrl_hum, action: assert_register, device: bosch-bme280, register: ctrl_hum, expected: 0x00 }
+  - { id: assert_reset_ctrl_meas, action: assert_register, device: bosch-bme280, register: ctrl_meas, expected: 0x00 }
+  - { id: assert_reset_config, action: assert_register, device: bosch-bme280, register: config, expected: 0x00 }
+  - { id: control, action: send_i2c, device: bosch-bme280, messages: [ { write: "F2" }, { read: 4 } ], save_as: control_data }
+  - { id: assert_control, action: assert_response, source: control_data, expected: "00 00 00 00" }

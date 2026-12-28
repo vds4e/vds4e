@@ -61,6 +61,7 @@ if [ "$CLEAN" = true ]; then
   make -C "$SCRIPT_DIR/atmel-at24c256-embedded" clean || true
   make -C "$SCRIPT_DIR/generic-uart-embedded" clean || true
   make -C "$SCRIPT_DIR/generic-gpio-embedded" clean || true
+  make -C "$SCRIPT_DIR/bosch-bme280-embedded" clean || true
   echo -e "${GREEN}Clean complete.${NC}"
   exit 0
 fi
@@ -70,7 +71,7 @@ fi
 # ==============================================================================
 echo -e "${CYAN}${BOLD}=== 1. Building Example Applications ===${NC}"
 
-echo -n "[1/4] Building Micron MT25QL256 SPI Flash tool... "
+echo -n "[1/5] Building Micron MT25QL256 SPI Flash tool... "
 if make -C "$SCRIPT_DIR/micron-mt25ql256-embedded" >/dev/null 2>&1; then
   echo -e "${GREEN}OK${NC} ($SPI_TOOL)"
 else
@@ -79,7 +80,7 @@ else
   exit 1
 fi
 
-echo -n "[2/4] Building Atmel AT24C256 I2C EEPROM tool...   "
+echo -n "[2/5] Building Atmel AT24C256 I2C EEPROM tool...   "
 if make -C "$SCRIPT_DIR/atmel-at24c256-embedded" >/dev/null 2>&1; then
   echo -e "${GREEN}OK${NC} ($I2C_TOOL)"
 else
@@ -88,7 +89,7 @@ else
   exit 1
 fi
 
-echo -n "[3/4] Building Generic UART Ping tool...           "
+echo -n "[3/5] Building Generic UART Ping tool...           "
 if make -C "$SCRIPT_DIR/generic-uart-embedded" >/dev/null 2>&1; then
   echo -e "${GREEN}OK${NC} ($UART_TOOL)"
 else
@@ -97,12 +98,21 @@ else
   exit 1
 fi
 
-echo -n "[4/4] Building Generic GPIO (libgpiod) tool...     "
+echo -n "[4/5] Building Generic GPIO (libgpiod) tool...     "
 if make -C "$SCRIPT_DIR/generic-gpio-embedded" >/dev/null 2>&1; then
   echo -e "${GREEN}OK${NC} ($GPIO_TOOL)"
 else
   echo -e "${RED}FAILED${NC}"
   make -C "$SCRIPT_DIR/generic-gpio-embedded"
+  exit 1
+fi
+
+echo -n "[5/5] Building Bosch BME280 I2C sensor reader...    "
+if make -C "$SCRIPT_DIR/bosch-bme280-embedded" >/dev/null 2>&1; then
+  echo -e "${GREEN}OK${NC} ($SCRIPT_DIR/bosch-bme280-embedded/bme280_read)"
+else
+  echo -e "${RED}FAILED${NC}"
+  make -C "$SCRIPT_DIR/bosch-bme280-embedded"
   exit 1
 fi
 

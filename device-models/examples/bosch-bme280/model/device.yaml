@@ -1,0 +1,102 @@
+schema_version: 1
+
+device:
+  id: bosch-bme280
+  name: Bosch Sensortec BME280 Humidity, Pressure and Temperature Sensor
+  bus: i2c
+  model: generic-i2c-register
+  i2c:
+    register_address_bytes: 1
+    auto_increment: true
+  commands: []
+
+  registers:
+    # Calibration, temperature and pressure (calib00..calib23). Fixture values, not factory data.
+    - { name: dig_T1_lsb, address: 0x88, width_bits: 8, reset_value: 0x70, access: ro, description: "calib00: dig_T1 [7:0]." }
+    - { name: dig_T1_msb, address: 0x89, width_bits: 8, reset_value: 0x6B, access: ro, description: "calib01: dig_T1 [15:8]." }
+    - { name: dig_T2_lsb, address: 0x8A, width_bits: 8, reset_value: 0x43, access: ro, description: "calib02: dig_T2 [7:0]." }
+    - { name: dig_T2_msb, address: 0x8B, width_bits: 8, reset_value: 0x67, access: ro, description: "calib03: dig_T2 [15:8]." }
+    - { name: dig_T3_lsb, address: 0x8C, width_bits: 8, reset_value: 0x18, access: ro, description: "calib04: dig_T3 [7:0]." }
+    - { name: dig_T3_msb, address: 0x8D, width_bits: 8, reset_value: 0xFC, access: ro, description: "calib05: dig_T3 [15:8]." }
+    - { name: dig_P1_lsb, address: 0x8E, width_bits: 8, reset_value: 0x7D, access: ro, description: "calib06: dig_P1 [7:0]." }
+    - { name: dig_P1_msb, address: 0x8F, width_bits: 8, reset_value: 0x8E, access: ro, description: "calib07: dig_P1 [15:8]." }
+    - { name: dig_P2_lsb, address: 0x90, width_bits: 8, reset_value: 0x43, access: ro, description: "calib08: dig_P2 [7:0]." }
+    - { name: dig_P2_msb, address: 0x91, width_bits: 8, reset_value: 0xD6, access: ro, description: "calib09: dig_P2 [15:8]." }
+    - { name: dig_P3_lsb, address: 0x92, width_bits: 8, reset_value: 0xD0, access: ro, description: "calib10: dig_P3 [7:0]." }
+    - { name: dig_P3_msb, address: 0x93, width_bits: 8, reset_value: 0x0B, access: ro, description: "calib11: dig_P3 [15:8]." }
+    - { name: dig_P4_lsb, address: 0x94, width_bits: 8, reset_value: 0x27, access: ro, description: "calib12: dig_P4 [7:0]." }
+    - { name: dig_P4_msb, address: 0x95, width_bits: 8, reset_value: 0x0B, access: ro, description: "calib13: dig_P4 [15:8]." }
+    - { name: dig_P5_lsb, address: 0x96, width_bits: 8, reset_value: 0x8C, access: ro, description: "calib14: dig_P5 [7:0]." }
+    - { name: dig_P5_msb, address: 0x97, width_bits: 8, reset_value: 0x00, access: ro, description: "calib15: dig_P5 [15:8]." }
+    - { name: dig_P6_lsb, address: 0x98, width_bits: 8, reset_value: 0xF9, access: ro, description: "calib16: dig_P6 [7:0]." }
+    - { name: dig_P6_msb, address: 0x99, width_bits: 8, reset_value: 0xFF, access: ro, description: "calib17: dig_P6 [15:8]." }
+    - { name: dig_P7_lsb, address: 0x9A, width_bits: 8, reset_value: 0x8C, access: ro, description: "calib18: dig_P7 [7:0]." }
+    - { name: dig_P7_msb, address: 0x9B, width_bits: 8, reset_value: 0x3C, access: ro, description: "calib19: dig_P7 [15:8]." }
+    - { name: dig_P8_lsb, address: 0x9C, width_bits: 8, reset_value: 0xF8, access: ro, description: "calib20: dig_P8 [7:0]." }
+    - { name: dig_P8_msb, address: 0x9D, width_bits: 8, reset_value: 0xC6, access: ro, description: "calib21: dig_P8 [15:8]." }
+    - { name: dig_P9_lsb, address: 0x9E, width_bits: 8, reset_value: 0x70, access: ro, description: "calib22: dig_P9 [7:0]." }
+    - { name: dig_P9_msb, address: 0x9F, width_bits: 8, reset_value: 0x17, access: ro, description: "calib23: dig_P9 [15:8]." }
+    # 0xA0 (calib24) is not listed in the trimming table and is left unmodelled.
+    - { name: dig_H1, address: 0xA1, width_bits: 8, reset_value: 0x4B, access: ro, description: "calib25: dig_H1 [7:0]." }
+    - { name: chip_id, address: 0xD0, width_bits: 8, reset_value: 0x60, access: ro, description: "Chip identification number." }
+    - { name: reset, address: 0xE0, width_bits: 8, reset_value: 0x00, access: wo, description: "Soft-reset word. Writes are accepted but perform no reset." }
+    # Calibration, humidity (calib26..calib32). Synthetic fixture values.
+    - { name: dig_H2_lsb, address: 0xE1, width_bits: 8, reset_value: 0x72, access: ro, description: "calib26: dig_H2 [7:0]." }
+    - { name: dig_H2_msb, address: 0xE2, width_bits: 8, reset_value: 0x01, access: ro, description: "calib27: dig_H2 [15:8]." }
+    - { name: dig_H3, address: 0xE3, width_bits: 8, reset_value: 0x00, access: ro, description: "calib28: dig_H3 [7:0]." }
+    - { name: dig_H4_msb, address: 0xE4, width_bits: 8, reset_value: 0x13, access: ro, description: "calib29: dig_H4 [11:4]." }
+    - { name: dig_H4_H5, address: 0xE5, width_bits: 8, reset_value: 0x29, access: ro, description: "calib30: dig_H4 [3:0] in bits 3:0 and dig_H5 [3:0] in bits 7:4." }
+    - { name: dig_H5_msb, address: 0xE6, width_bits: 8, reset_value: 0x03, access: ro, description: "calib31: dig_H5 [11:4]." }
+    - { name: dig_H6, address: 0xE7, width_bits: 8, reset_value: 0x1E, access: ro, description: "calib32: dig_H6, signed." }
+    - name: ctrl_hum
+      address: 0xF2
+      width_bits: 8
+      reset_value: 0x00
+      access: rw
+      description: "Humidity acquisition options."
+      bitfields:
+        - { name: osrs_h, lsb: 0, width: 3, access: rw, description: "Humidity oversampling; 0 skips the measurement." }
+    - name: status
+      address: 0xF3
+      width_bits: 8
+      reset_value: 0x00
+      access: ro
+      description: "Device status. Static in this model."
+      bitfields:
+        - { name: measuring, lsb: 3, width: 1, access: ro, description: "Conversion running." }
+        - { name: im_update, lsb: 0, width: 1, access: ro, description: "NVM data being copied to image registers." }
+    - name: ctrl_meas
+      address: 0xF4
+      width_bits: 8
+      reset_value: 0x00
+      access: rw
+      description: "Temperature and pressure options and sensor mode."
+      bitfields:
+        - { name: osrs_t, lsb: 5, width: 3, access: rw, description: "Temperature oversampling." }
+        - { name: osrs_p, lsb: 2, width: 3, access: rw, description: "Pressure oversampling." }
+        - { name: mode, lsb: 0, width: 2, access: rw, description: "00 sleep, 01/10 forced, 11 normal." }
+    - name: config
+      address: 0xF5
+      width_bits: 8
+      reset_value: 0x00
+      access: rw
+      description: "Standby time, IIR filter and SPI wire mode."
+      bitfields:
+        - { name: t_sb, lsb: 5, width: 3, access: rw, description: "Normal-mode standby time." }
+        - { name: filter, lsb: 2, width: 3, access: rw, description: "IIR filter coefficient." }
+        - { name: spi3w_en, lsb: 0, width: 1, access: rw, description: "3-wire SPI enable." }
+    # Deterministic raw ADC sample: press 415148, temp 519888, hum 30000 (see docs).
+    - { name: press_msb, address: 0xF7, width_bits: 8, reset_value: 0x65, access: ro, description: "Raw measurement up[19:12]." }
+    - { name: press_lsb, address: 0xF8, width_bits: 8, reset_value: 0x5A, access: ro, description: "Raw measurement up[11:4]." }
+    - { name: press_xlsb, address: 0xF9, width_bits: 8, reset_value: 0xC0, access: ro, description: "Raw measurement up[3:0] in bits 7:4." }
+    - { name: temp_msb, address: 0xFA, width_bits: 8, reset_value: 0x7E, access: ro, description: "Raw measurement ut[19:12]." }
+    - { name: temp_lsb, address: 0xFB, width_bits: 8, reset_value: 0xED, access: ro, description: "Raw measurement ut[11:4]." }
+    - { name: temp_xlsb, address: 0xFC, width_bits: 8, reset_value: 0x00, access: ro, description: "Raw measurement ut[3:0] in bits 7:4." }
+    - { name: hum_msb, address: 0xFD, width_bits: 8, reset_value: 0x75, access: ro, description: "Raw measurement uh[15:8]." }
+    - { name: hum_lsb, address: 0xFE, width_bits: 8, reset_value: 0x30, access: ro, description: "Raw measurement uh[7:0]." }
+
+  faults:
+    - { id: bme280_transient_bus_error, enabled: false, priority: 100, target: { command: i2c_read, register: chip_id }, trigger: { first_n: 1 }, action: { type: return_error, code: i2c_bus_error, message: simulated transient I2C bus error } }
+    # 0x58 is the BMP280 mass-production chip id (datasheet Table 17): a wrong part on the bus.
+    - { id: bme280_wrong_chip_id, enabled: false, priority: 50, target: { command: i2c_read, register: chip_id }, trigger: always, action: { type: stuck_at, value: 0x58 } }
+    - { id: bme280_corrupt_temperature_byte, enabled: false, priority: 50, target: { command: i2c_read, register: temp_msb }, trigger: always, action: { type: corrupt_response, xor_mask: 0x01 } }

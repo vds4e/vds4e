@@ -2,6 +2,7 @@ import { createFlowDocument } from '../../../flows/serialization/flowDocument'
 import type { FlowDocument, FlowNodeDocument, JsonObject } from '../../../flows/types/flow'
 import type { ScenarioDocument, ScenarioStep } from '../../../../types/api'
 import { SCENARIO_NODE_KINDS } from '../types/scenarioFlow'
+import { formatI2cMessages } from './i2cMessages'
 
 export function createScenarioFlowDocument(options: { id?: string; name?: string; now?: string; deviceId?: string } = {}): FlowDocument {
   const document = createFlowDocument(options)
@@ -18,6 +19,7 @@ export function createScenarioFlowDocument(options: { id?: string; name?: string
 const actionNodes: Record<string, { kind: string; label: string }> = {
   reset_device: { kind: SCENARIO_NODE_KINDS.resetDevice, label: 'Reset Device' },
   send_spi: { kind: SCENARIO_NODE_KINDS.sendSpi, label: 'Send SPI' },
+  send_i2c: { kind: SCENARIO_NODE_KINDS.sendI2c, label: 'Send I2C' },
   advance_time: { kind: SCENARIO_NODE_KINDS.advanceTime, label: 'Advance Time' },
   enable_fault: { kind: SCENARIO_NODE_KINDS.enableFault, label: 'Enable Fault' },
   disable_fault: { kind: SCENARIO_NODE_KINDS.disableFault, label: 'Disable Fault' },
@@ -34,6 +36,7 @@ function stepData(step: ScenarioStep, label: string): JsonObject {
   switch (step.action) {
     case 'reset_device': return { ...common, device_id: String(step.device ?? '') }
     case 'send_spi': return { ...common, device_id: String(step.device ?? ''), tx_hex: String(step.tx ?? ''), save_as: String(step.save_as ?? '') }
+    case 'send_i2c': return { ...common, device_id: String(step.device ?? ''), messages: formatI2cMessages(step.messages), save_as: String(step.save_as ?? '') }
     case 'advance_time': return { ...common, duration: Number(step.duration_ms ?? 0), unit: 'ms' }
     case 'enable_fault':
     case 'disable_fault': return { ...common, fault_id: String(step.fault ?? '') }

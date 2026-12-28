@@ -6,7 +6,7 @@ import { SCENARIO_NODE_KINDS, TIME_UNITS } from '../types/scenarioFlow'
 
 const EVENT_TYPES = ['device_operation_started', 'device_operation_completed', 'state_transition', 'fault_triggered', 'fault_delay_completed']
 
-const MONO_KEYS = new Set(['step_id', 'tx_hex', 'save_as', 'expected', 'expected_state', 'source', 'expected_hex', 'expected_code'])
+const MONO_KEYS = new Set(['step_id', 'tx_hex', 'messages', 'save_as', 'expected', 'expected_state', 'source', 'expected_hex', 'expected_code'])
 
 function TextField({ label, value, disabled, onCommit, type = 'text', mono = false, placeholder, children }: { label: string; value: string | number; disabled: boolean; onCommit: (value: string) => void; type?: string; mono?: boolean; placeholder?: string; children?: ReactNode }) {
   return <label className="flow-field"><span>{label}</span><input className={mono ? 'mono' : undefined} defaultValue={String(value)} disabled={disabled} key={String(value)} onBlur={(event) => { if (event.target.value !== String(value)) onCommit(event.target.value) }} placeholder={placeholder} spellCheck={mono ? false : undefined} type={type} />{children}</label>
@@ -38,6 +38,7 @@ export function ScenarioNodeInspector({ node, readOnly, updateData }: NodeInspec
   switch (node.kind) {
     case SCENARIO_NODE_KINDS.resetDevice: fields = device; break
     case SCENARIO_NODE_KINDS.sendSpi: fields = <>{device}{field('TX bytes (hex)', 'tx_hex', 'text', '9F 00 00 00')}<div className="flow-field"><span>Decoded</span><code className="flow-field-value scenario-byte-preview">{String(value(node, 'tx_hex')).trim().split(/\s+/).filter(Boolean).join(' · ') || '—'}</code></div>{field('Result name', 'save_as', 'text', 'optional')}{field('Response capacity', 'response_capacity', 'number', 'optional')}{field('Transport timeout ms', 'transport_timeout_ms', 'number', 'optional')}</>; break
+    case SCENARIO_NODE_KINDS.sendI2c: fields = <>{device}{field('Messages (W bytes; R count)', 'messages', 'text', 'W D0; R 1')}{field('Result name', 'save_as', 'text', 'optional')}</>; break
     case SCENARIO_NODE_KINDS.advanceTime: fields = <>{field('Duration', 'duration', 'number')}<SelectField disabled={readOnly} label="Unit" onCommit={(unit) => updateData({ unit })} options={TIME_UNITS.map((unit) => ({ value: unit, label: unit }))} value={String(value(node, 'unit'))} /></>; break
     case SCENARIO_NODE_KINDS.enableFault:
     case SCENARIO_NODE_KINDS.disableFault: fields = <>{device}<SelectField disabled={readOnly} label="Fault" onCommit={(fault_id) => updateData({ fault_id })} options={(faults.data ?? []).filter((fault) => !deviceId || fault.device_id === deviceId).map((fault) => ({ value: fault.id, label: `${fault.id} · ${fault.action}` }))} status={resourceStatus(faults)} value={String(value(node, 'fault_id'))} /></>; break

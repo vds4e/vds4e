@@ -11,7 +11,9 @@ pub use coverage::{
     CoverageMetric, CoverageTargets, DeviceCoverage, DeviceCoverageTargets, ScenarioCoverage,
     transition_label,
 };
-pub use definition::{ScenarioAction, ScenarioDefinition, ScenarioDocument, ScenarioStep};
+pub use definition::{
+    I2cStepMessage, ScenarioAction, ScenarioDefinition, ScenarioDocument, ScenarioStep,
+};
 pub use executor::ScenarioExecutor;
 pub use junit::{JUnitReportMetadata, to_junit_xml};
 pub use result::{CommandResult, ResultStatus, ScenarioResult, StepFailureKind, StepResult};

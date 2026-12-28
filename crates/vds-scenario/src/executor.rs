@@ -9,11 +9,16 @@ use std::{
 };
 
 use tracing::{info, warn};
+use vds_core::{
+    device::{DeviceError, I2cMessage},
+    event::DeviceEvent,
+};
 use vds_events::{EventBus, EventDraft, EventPayload};
 
 use crate::{
-    CommandResult, CoverageTargets, ObservedEvent, ResultStatus, ScenarioAction, ScenarioDocument,
-    ScenarioResult, ScenarioRuntime, StepFailureKind, StepResult, coverage::CoverageRecorder,
+    CommandResult, CoverageTargets, I2cStepMessage, ObservedEvent, ResultStatus, ScenarioAction,
+    ScenarioDocument, ScenarioResult, ScenarioRuntime, StepFailureKind, StepResult,
+    coverage::CoverageRecorder,
 };
 
 pub struct ScenarioExecutor<R> {
@@ -226,6 +231,11 @@ impl<R: ScenarioRuntime> ScenarioExecutor<R> {
                 tx,
                 save_as,
             } => self.send_spi(device, tx, save_as),
+            ScenarioAction::SendI2c {
+                device,
+                messages,
+                save_as,
+            } => self.send_i2c(device, messages, save_as),
             ScenarioAction::AdvanceTime { duration_ms } => {
                 self.advance_checked(ms_to_ns(*duration_ms)?, scenario_deadline)
             }
@@ -333,38 +343,92 @@ impl<R: ScenarioRuntime> ScenarioExecutor<R> {
                     self.coverage.register(device, register);
                     self.publish(Some(device), EventPayload::from_register(register));
                 }
-                self.record_events(
-                    transfer
-                        .events
-                        .into_iter()
-                        .map(|event| ObservedEvent {
-                            device_id: device.to_owned(),
-                            event,
-                        })
-                        .collect(),
-                );
+                self.record_events(observed(device, transfer.events));
                 CommandResult::Response {
                     bytes: transfer.response,
                 }
             }
-            Err(error) => {
+            Err(error) => self.failed_transfer(device, &error),
+        };
+        self.results.insert(save_as.to_owned(), result);
+        Ok(())
+    }
+
+    fn send_i2c(
+        &mut self,
+        device: &str,
+        messages: &[I2cStepMessage],
+        save_as: &str,
+    ) -> Result<(), String> {
+        let messages = messages
+            .iter()
+            .map(|message| {
+                Ok(match message {
+                    I2cStepMessage::Write(bytes) => I2cMessage {
+                        read: false,
+                        data: parse_hex(bytes)?,
+                        read_length: 0,
+                    },
+                    I2cStepMessage::Read(length) => I2cMessage {
+                        read: true,
+                        data: Vec::new(),
+                        read_length: *length,
+                    },
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        self.publish(
+            Some(device),
+            EventPayload::TransactionStarted {
+                transaction_id: None,
+                request: messages
+                    .iter()
+                    .flat_map(|message| message.data.iter().copied())
+                    .collect(),
+                gpio_output_lines: None,
+            },
+        );
+        let result = match self.runtime.send_i2c(device, &messages) {
+            Ok(transfer) => {
+                let bytes = transfer.reads.concat();
                 self.publish(
                     Some(device),
                     EventPayload::TransactionCompleted {
                         transaction_id: None,
-                        response: Vec::new(),
-                        result: "error".to_owned(),
-                        error_code: Some(error.code().to_owned()),
+                        response: bytes.clone(),
+                        result: "success".to_owned(),
+                        error_code: None,
                     },
                 );
-                CommandResult::Error {
-                    code: error.code().to_owned(),
-                    message: error.to_string(),
+                for address in transfer.registers {
+                    self.coverage.register_address(device, address);
                 }
+                self.record_events(observed(device, transfer.events));
+                CommandResult::Response { bytes }
             }
+            Err(error) => self.failed_transfer(device, &error),
         };
         self.results.insert(save_as.to_owned(), result);
         Ok(())
+    }
+
+    fn failed_transfer(&mut self, device: &str, error: &DeviceError) -> CommandResult {
+        if let DeviceError::Fault(failure) = error {
+            self.coverage.fault(device, &failure.fault_id);
+        }
+        self.publish(
+            Some(device),
+            EventPayload::TransactionCompleted {
+                transaction_id: None,
+                response: Vec::new(),
+                result: "error".to_owned(),
+                error_code: Some(error.code().to_owned()),
+            },
+        );
+        CommandResult::Error {
+            code: error.code().to_owned(),
+            message: error.to_string(),
+        }
     }
 
     fn advance_checked(&mut self, duration_ns: u64, deadline: u64) -> Result<(), String> {
@@ -483,6 +547,16 @@ fn classify_failure(action: &ScenarioAction, error: &str) -> StepFailureKind {
     } else {
         StepFailureKind::Execution
     }
+}
+
+fn observed(device: &str, events: Vec<DeviceEvent>) -> Vec<ObservedEvent> {
+    events
+        .into_iter()
+        .map(|event| ObservedEvent {
+            device_id: device.to_owned(),
+            event,
+        })
+        .collect()
 }
 
 fn event_matches(observed: &ObservedEvent, device: Option<&str>, kind: &str) -> bool {

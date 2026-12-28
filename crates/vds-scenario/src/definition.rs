@@ -44,6 +44,11 @@ pub enum ScenarioAction {
         tx: String,
         save_as: String,
     },
+    SendI2c {
+        device: String,
+        messages: Vec<I2cStepMessage>,
+        save_as: String,
+    },
     AdvanceTime {
         duration_ms: u64,
     },
@@ -78,12 +83,23 @@ pub enum ScenarioAction {
     },
 }
 
+/// One message of an atomic `send_i2c` transfer.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum I2cStepMessage {
+    /// Hex bytes the controller writes, register address first.
+    Write(String),
+    /// Number of bytes the controller reads.
+    Read(usize),
+}
+
 impl ScenarioAction {
     #[must_use]
     pub fn name(&self) -> &'static str {
         match self {
             Self::ResetDevice { .. } => "reset_device",
             Self::SendSpi { .. } => "send_spi",
+            Self::SendI2c { .. } => "send_i2c",
             Self::AdvanceTime { .. } => "advance_time",
             Self::EnableFault { .. } => "enable_fault",
             Self::DisableFault { .. } => "disable_fault",
@@ -100,6 +116,7 @@ impl ScenarioAction {
         match self {
             Self::ResetDevice { device }
             | Self::SendSpi { device, .. }
+            | Self::SendI2c { device, .. }
             | Self::AssertRegister { device, .. }
             | Self::AssertState { device, .. } => Some(device),
             Self::WaitForEvent { device, .. } => device.as_deref(),
@@ -163,7 +180,8 @@ impl ScenarioDocument {
             if !step_ids.insert(&step.id) {
                 return Err(ScenarioError::DuplicateStepId(step.id.clone()));
             }
-            if let ScenarioAction::SendSpi { save_as, .. } = &step.action
+            if let ScenarioAction::SendSpi { save_as, .. } | ScenarioAction::SendI2c { save_as, .. } =
+                &step.action
                 && !result_names.insert(save_as)
             {
                 return Err(ScenarioError::DuplicateResultName(save_as.clone()));

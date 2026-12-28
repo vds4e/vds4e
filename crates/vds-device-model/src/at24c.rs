@@ -5,7 +5,8 @@ use std::sync::{Arc, Mutex};
 use vds_core::{
     clock::SimulatorClock,
     device::{
-        BusType, Device, DeviceError, DeviceTransfer, I2cMessage, TimingErrorCode, TimingFailure,
+        BusType, Device, DeviceError, DeviceTransfer, I2cMessage, I2cTransfer, TimingErrorCode,
+        TimingFailure,
     },
 };
 
@@ -133,7 +134,7 @@ impl Device for At24cEepromDevice {
         ))
     }
 
-    fn transfer_i2c(&self, messages: &[I2cMessage]) -> Result<Vec<Vec<u8>>, DeviceError> {
+    fn transfer_i2c(&self, messages: &[I2cMessage]) -> Result<I2cTransfer, DeviceError> {
         if messages.is_empty() {
             return Err(DeviceError::InvalidRequest(
                 "AT24C transfer requires at least one I2C message".to_owned(),
@@ -198,7 +199,10 @@ impl Device for At24cEepromDevice {
                 state.busy_until_ns = Some(self.clock.now_ns().saturating_add(cycle_ns));
             }
         }
-        Ok(reads)
+        Ok(I2cTransfer {
+            reads,
+            ..I2cTransfer::default()
+        })
     }
 
     fn reset(&self) -> Result<Vec<vds_core::event::DeviceEvent>, DeviceError> {
@@ -263,7 +267,7 @@ mod tests {
             Err(DeviceError::Timing(_))
         ));
         clock.advance(Duration::from_millis(5)).unwrap();
-        let reads = device
+        let transfer = device
             .transfer_i2c(&[
                 I2cMessage {
                     read: false,
@@ -277,7 +281,7 @@ mod tests {
                 },
             ])
             .unwrap();
-        assert_eq!(reads, [vec![0x12, 0xff]]);
+        assert_eq!(transfer.reads, [vec![0x12, 0xff]]);
     }
 
     #[test]
@@ -291,7 +295,7 @@ mod tests {
             }])
             .unwrap();
         clock.advance(Duration::from_millis(5)).unwrap();
-        let reads = device
+        let transfer = device
             .transfer_i2c(&[
                 I2cMessage {
                     read: false,
@@ -305,7 +309,7 @@ mod tests {
                 },
             ])
             .unwrap();
-        assert_eq!(reads, [vec![0xbb]]);
+        assert_eq!(transfer.reads, [vec![0xbb]]);
     }
 
     #[test]
@@ -318,7 +322,7 @@ mod tests {
                 read_length: 0,
             }])
             .unwrap();
-        let reads = device
+        let transfer = device
             .transfer_i2c(&[
                 I2cMessage {
                     read: false,
@@ -332,6 +336,6 @@ mod tests {
                 },
             ])
             .unwrap();
-        assert_eq!(reads, [vec![0xff]]);
+        assert_eq!(transfer.reads, [vec![0xff]]);
     }
 }

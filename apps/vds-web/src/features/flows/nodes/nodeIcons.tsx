@@ -39,6 +39,7 @@ const icons: Record<string, LucideIcon> = {
   action: Zap,
   reset: RotateCcw,
   spi: ArrowLeftRight,
+  i2c: ArrowLeftRight,
   send: Send,
   event: Radio,
   fault: Bug,

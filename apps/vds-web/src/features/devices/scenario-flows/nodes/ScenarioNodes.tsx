@@ -6,6 +6,7 @@ export const StartScenarioNode = (props: NodeProps<FlowCanvasNode>) => <BaseFlow
 export const EndScenarioNode = (props: NodeProps<FlowCanvasNode>) => <BaseFlowNode {...props} />
 export const ResetDeviceNode = (props: NodeProps<FlowCanvasNode>) => <BaseFlowNode {...props} />
 export const SendSpiNode = (props: NodeProps<FlowCanvasNode>) => <BaseFlowNode {...props} />
+export const SendI2cNode = (props: NodeProps<FlowCanvasNode>) => <BaseFlowNode {...props} />
 export const AdvanceTimeNode = (props: NodeProps<FlowCanvasNode>) => <BaseFlowNode {...props} />
 export const EnableFaultNode = (props: NodeProps<FlowCanvasNode>) => <BaseFlowNode {...props} />
 export const DisableFaultNode = (props: NodeProps<FlowCanvasNode>) => <BaseFlowNode {...props} />

@@ -31,10 +31,25 @@
         "id": { "type": "string", "minLength": 1 },
         "continue_on_failure": { "type": "boolean" },
         "action": {
-          "enum": ["reset_device", "send_spi", "advance_time", "enable_fault", "disable_fault", "assert_register", "assert_state", "assert_response", "assert_error", "wait_for_event"]
+          "enum": ["reset_device", "send_spi", "send_i2c", "advance_time", "enable_fault", "disable_fault", "assert_register", "assert_state", "assert_response", "assert_error", "wait_for_event"]
         },
         "device": { "type": "string", "minLength": 1 },
         "tx": { "type": "string", "pattern": "^([0-9A-Fa-f]{2})(\\s+[0-9A-Fa-f]{2})*$" },
+        "messages": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 42,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "minProperties": 1,
+            "maxProperties": 1,
+            "properties": {
+              "write": { "type": "string", "pattern": "^([0-9A-Fa-f]{2})(\\s+[0-9A-Fa-f]{2})*$" },
+              "read": { "type": "integer", "minimum": 1, "maximum": 65535 }
+            }
+          }
+        },
         "save_as": { "type": "string", "minLength": 1 },
         "duration_ms": { "type": "integer", "minimum": 0 },
         "fault": { "type": "string", "minLength": 1 },
@@ -48,6 +63,7 @@
       "allOf": [
         { "if": { "properties": { "action": { "const": "reset_device" } } }, "then": { "required": ["device"] } },
         { "if": { "properties": { "action": { "const": "send_spi" } } }, "then": { "required": ["device", "tx", "save_as"] } },
+        { "if": { "properties": { "action": { "const": "send_i2c" } } }, "then": { "required": ["device", "messages", "save_as"] } },
         { "if": { "properties": { "action": { "const": "advance_time" } } }, "then": { "required": ["duration_ms"] } },
         { "if": { "properties": { "action": { "enum": ["enable_fault", "disable_fault"] } } }, "then": { "required": ["fault"] } },
         { "if": { "properties": { "action": { "const": "assert_register" } } }, "then": { "required": ["device", "register", "expected"], "properties": { "expected": { "type": "integer", "minimum": 0 } } } },

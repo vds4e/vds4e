@@ -1,6 +1,7 @@
 import type { ScenarioStep } from '../../../../types/api'
 import type { FlowDocument, FlowNodeDocument } from '../../../flows/types/flow'
 import '../registry/scenarioNodeRegistry'
+import { parseI2cMessages } from '../serialization/i2cMessages'
 import { orderedScenarioNodes } from './topologicalOrder'
 import { validateScenarioFlow, parseInteger } from '../validation/scenarioFlowValidator'
 import { compilerIssuesFromValidation, RESULT_NAME_PATTERN, scenarioSettings, SCENARIO_NODE_KINDS, STEP_ID_PATTERN, type CompilerIssue, type ScenarioCompileResult, type ScenarioResourceSnapshot, type TimeUnit } from '../types/scenarioFlow'
@@ -28,18 +29,29 @@ function toMilliseconds(value: unknown, unit: unknown): number | null {
   return milliseconds <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(milliseconds) : null
 }
 
+function resultName(node: FlowNodeDocument, id: string, generatedResults: Map<string, string>, warnings: CompilerIssue[]): string | null {
+  let saveAs = text(node, 'save_as')
+  if (!Object.hasOwn(node.data, 'save_as')) { saveAs = `result_${id.replace(/-/g, '_')}`; warnings.push({ code: 'generated-result-name', message: `Generated result name ${saveAs}.`, node_id: node.id }) }
+  if (!RESULT_NAME_PATTERN.test(saveAs)) return null
+  generatedResults.set(node.id, saveAs)
+  return saveAs
+}
+
 function compileStep(node: FlowNodeDocument, id: string, continueOnFailure: boolean, generatedResults: Map<string, string>, errors: CompilerIssue[], warnings: CompilerIssue[]): ScenarioStep | null {
   const base = { id, continue_on_failure: typeof node.data.continue_on_failure === 'boolean' ? node.data.continue_on_failure : continueOnFailure }
   switch (node.kind) {
     case SCENARIO_NODE_KINDS.resetDevice: return { ...base, action: 'reset_device', device: text(node, 'device_id') }
     case SCENARIO_NODE_KINDS.sendSpi: {
-      let saveAs = text(node, 'save_as')
-      if (!Object.hasOwn(node.data, 'save_as')) { saveAs = `result_${id.replace(/-/g, '_')}`; warnings.push({ code: 'generated-result-name', message: `Generated result name ${saveAs}.`, node_id: node.id }) }
-      if (!RESULT_NAME_PATTERN.test(saveAs)) return null
-      generatedResults.set(node.id, saveAs)
+      const saveAs = resultName(node, id, generatedResults, warnings)
+      if (!saveAs) return null
       if (node.data.response_capacity != null) warnings.push({ code: 'unsupported-response-capacity', message: 'The current scenario runtime does not expose response capacity; the authoring value is preserved but omitted.', node_id: node.id })
       if (node.data.transport_timeout_ms != null) warnings.push({ code: 'unsupported-transport-timeout', message: 'The current scenario runtime does not expose per-transport timeout; the authoring value is preserved but omitted.', node_id: node.id })
       return { ...base, action: 'send_spi', device: text(node, 'device_id'), tx: normalizeHex(text(node, 'tx_hex')), save_as: saveAs }
+    }
+    case SCENARIO_NODE_KINDS.sendI2c: {
+      const saveAs = resultName(node, id, generatedResults, warnings)
+      const messages = parseI2cMessages(text(node, 'messages'))
+      return saveAs && messages ? { ...base, action: 'send_i2c', device: text(node, 'device_id'), messages, save_as: saveAs } : null
     }
     case SCENARIO_NODE_KINDS.advanceTime: {
       const duration_ms = toMilliseconds(node.data.duration, node.data.unit)
@@ -88,10 +100,10 @@ export function compileScenarioFlow(document: FlowDocument, resources: ScenarioR
     const id = stableId(node, usedIds)
     const step = compileStep(node, id, settings.continue_on_failure, generatedResults, errors, warnings)
     if (!step) return
-    if (step.action === 'send_spi') produced.add(String(step.save_as))
+    if (step.action === 'send_spi' || step.action === 'send_i2c') produced.add(String(step.save_as))
     if (step.action === 'assert_response' || step.action === 'assert_error') {
       const sourceName = String(step.source)
-      if (!produced.has(sourceName)) errors.push({ code: 'unknown-or-forward-result', message: `Result ${sourceName} must be produced by an earlier Send SPI step.`, node_id: node.id })
+      if (!produced.has(sourceName)) errors.push({ code: 'unknown-or-forward-result', message: `Result ${sourceName} must be produced by an earlier Send SPI or Send I2C step.`, node_id: node.id })
     }
     steps.push(step)
     stepNodeMap[id] = node.id
