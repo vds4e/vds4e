@@ -761,6 +761,14 @@ pub fn install_device_package(
     config_path: Option<&Path>,
     token: Option<&str>,
 ) -> Result<PathBuf, String> {
+    if let Some(explicit) = config_path
+        && !explicit.exists()
+    {
+        return Err(format!(
+            "config file '{}' does not exist",
+            explicit.display()
+        ));
+    }
     let base_dir = dest_dir.map_or_else(
         || {
             PathBuf::from("device-models")

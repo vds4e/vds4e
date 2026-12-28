@@ -49,6 +49,11 @@ if ! pkg-config --exists fuse3; then
   exit 1
 fi
 
+if ! pkg-config --exists libgpiod; then
+  echo "Missing libgpiod development package (pkg-config module: libgpiod, e.g. libgpiod-dev)." >&2
+  exit 1
+fi
+
 mkdir -p "$STATE_DIR"
 rm -f "$STATE_DIR/.configured" "$STATE_DIR/.built"
 

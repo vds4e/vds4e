@@ -10,34 +10,36 @@ use std::{
 use serde::Serialize;
 use vds_core::{config::ServerConfig, device_package::DevicePackage, topology::Topology};
 
-const DEFAULT_CONFIG: &str = "config/vds-server.yaml";
+const DEFAULT_CONFIG: &str = crate::DEFAULT_CONFIG_PATH;
+const SYSTEM_CONFIG: &str = crate::SYSTEM_CONFIG_PATH;
 const STORE_FIX: &str = "Set VDS4E_DEVICE_STORE to a directory the server user can read and write, with a writable parent.";
 
 #[derive(Debug)]
 pub(super) struct Arguments {
     json: bool,
-    config: PathBuf,
+    config: Option<PathBuf>,
 }
 
 impl Arguments {
-    pub(super) fn parse(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
+    pub(super) fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Self>, String> {
         let mut json = false;
-        let mut config = PathBuf::from(DEFAULT_CONFIG);
+        let mut config = None;
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--json" => json = true,
                 "--config" => {
-                    config = args
+                    let path = args
                         .next()
                         .filter(|path| !path.is_empty() && !path.starts_with("--"))
                         .map(PathBuf::from)
                         .ok_or_else(|| "--config requires a path".to_owned())?;
+                    config = Some(path);
                 }
-                "--help" | "-h" => return Err(String::new()),
+                "--help" | "-h" => return Ok(None),
                 _ => return Err(format!("unknown doctor argument: {arg}")),
             }
         }
-        Ok(Self { json, config })
+        Ok(Some(Self { json, config }))
     }
 }
 
@@ -187,7 +189,7 @@ pub(super) fn run(args: &Arguments) -> ExitCode {
         os: env::consts::OS,
         arch: env::consts::ARCH,
     };
-    let report = inspect(&host, &args.config);
+    let report = inspect(&host, args.config.as_deref());
     if args.json {
         match serde_json::to_string(&report) {
             Ok(json) => println!("{json}"),
@@ -244,7 +246,7 @@ fn overall_label(status: Overall) -> &'static str {
     }
 }
 
-fn inspect(host: &Host, config: &Path) -> Report {
+fn inspect(host: &Host, config: Option<&Path>) -> Report {
     let (runtime, needs_store) = runtime_config(host, config);
     let proc_status = host.read("/proc/self/status");
     let mounts = host.read("/proc/self/mountinfo");
@@ -990,9 +992,35 @@ fn tun(host: &Host, status: Option<&str>) -> Check {
     check
 }
 
-fn runtime_config(host: &Host, path: &Path) -> (Check, bool) {
-    let (status, detail, needs_store) = match fs::metadata(host.path(path)) {
-        Ok(meta) if meta.is_file() => match ServerConfig::load(host.path(path)) {
+fn resolve_config(host: &Host, explicit: Option<&Path>) -> Option<PathBuf> {
+    if let Some(path) = explicit {
+        return Some(path.to_path_buf());
+    }
+    if host.path(DEFAULT_CONFIG).is_file() {
+        return Some(PathBuf::from(DEFAULT_CONFIG));
+    }
+    if host.path(SYSTEM_CONFIG).is_file() {
+        return Some(PathBuf::from(SYSTEM_CONFIG));
+    }
+    None
+}
+
+fn runtime_config(host: &Host, explicit: Option<&Path>) -> (Check, bool) {
+    let Some(path) = resolve_config(host, explicit) else {
+        return (
+            Check::new(
+                "runtime_config",
+                "Runtime configuration",
+                Status::Missing,
+                format!("Neither {DEFAULT_CONFIG} nor {SYSTEM_CONFIG} was found."),
+                "Run from the project directory, install the packaged configuration at /etc/vds4e/vds-server.yaml, or pass --config PATH.",
+            )
+            .required(true),
+            false,
+        );
+    };
+    let (status, detail, needs_store) = match fs::metadata(host.path(&path)) {
+        Ok(meta) if meta.is_file() => match ServerConfig::load(host.path(&path)) {
             Ok(config) => {
                 let needs_store = config.device_packages.iter().any(|path| {
                     let mut components = path.components();
@@ -1288,7 +1316,7 @@ device_packages: [package]
         fake.write("package/model/device.yaml", "");
         fs::create_dir(fake.0.path("package/docs"))
             .expect("create package documentation directory");
-        let report = inspect(&fake.0, Path::new(DEFAULT_CONFIG));
+        let report = inspect(&fake.0, Some(Path::new(DEFAULT_CONFIG)));
         assert_eq!(report.status, Overall::Degraded);
         assert_eq!(
             report
@@ -1304,7 +1332,7 @@ device_packages: [package]
             2
         );
         assert_eq!(
-            inspect(&fake.0, Path::new("absent.yaml")).status,
+            inspect(&fake.0, Some(Path::new("absent.yaml"))).status,
             Overall::Blocked
         );
         let examples = CONFIG.replace(
@@ -1312,11 +1340,59 @@ device_packages: [package]
             "device_packages: [device-models/examples/foo]",
         );
         fake.write(DEFAULT_CONFIG, &examples);
-        let report = inspect(&fake.0, Path::new(DEFAULT_CONFIG));
+        let report = inspect(&fake.0, Some(Path::new(DEFAULT_CONFIG)));
         let store = report.checks.last().expect("device store check");
         assert!(store.required);
         assert_eq!(store.status, Status::Missing);
         assert!(!fake.0.path("vds4e/devices").exists());
+    }
+
+    #[test]
+    fn falls_back_to_system_config_when_local_config_is_absent() {
+        let fake = FakeHost::new();
+        fake.write(
+            "package/device-package.yaml",
+            include_str!(
+                "../../../device-models/examples/generic-uart-responder/device-package.yaml"
+            ),
+        );
+        fake.write("package/model/device.yaml", "");
+        fs::create_dir(fake.0.path("package/docs"))
+            .expect("create package documentation directory");
+
+        // Neither local nor packaged config exists -> blocked with clear message.
+        let missing = inspect(&fake.0, None);
+        assert_eq!(missing.status, Overall::Blocked);
+        let missing_check = missing
+            .checks
+            .iter()
+            .find(|check| check.id == "runtime_config")
+            .expect("runtime config check");
+        assert_eq!(missing_check.status, Status::Missing);
+        assert!(missing_check.detail.contains(DEFAULT_CONFIG));
+        assert!(missing_check.detail.contains(SYSTEM_CONFIG));
+
+        // Only packaged /etc/vds4e/vds-server.yaml exists -> falls back cleanly.
+        fake.write(SYSTEM_CONFIG, CONFIG);
+        let packaged = inspect(&fake.0, None);
+        let packaged_check = packaged
+            .checks
+            .iter()
+            .find(|check| check.id == "runtime_config")
+            .expect("runtime config check");
+        assert_eq!(packaged_check.status, Status::Ok);
+        assert!(packaged_check.detail.starts_with(SYSTEM_CONFIG));
+
+        // Local config/vds-server.yaml takes precedence when both exist.
+        fake.write(DEFAULT_CONFIG, CONFIG);
+        let local = inspect(&fake.0, None);
+        let local_check = local
+            .checks
+            .iter()
+            .find(|check| check.id == "runtime_config")
+            .expect("runtime config check");
+        assert_eq!(local_check.status, Status::Ok);
+        assert!(local_check.detail.starts_with(DEFAULT_CONFIG));
     }
 
     #[test]
@@ -1351,7 +1427,7 @@ device_packages: [package]
     #[test]
     fn blocked_json_is_a_single_versioned_object_with_stable_ids() {
         let fake = FakeHost::new();
-        let report = inspect(&fake.0, Path::new("absent.yaml"));
+        let report = inspect(&fake.0, Some(Path::new("absent.yaml")));
         let stdout = serde_json::to_string(&report).expect("serialize report");
         let json: serde_json::Value =
             serde_json::from_str(&stdout).expect("one JSON object on stdout");
