@@ -87,3 +87,19 @@ ABI/conformance tests involving real Linux tools, device nodes, kernel modules,
 host adapters, or full control/data-plane integration are especially
 time-consuming. Run those tests only when the user explicitly requests them;
 do not infer authorization from an ordinary implementation or UI task.
+
+## Skills
+
+Reusable engineering workflows are tracked in `.agents/skills/<name>/SKILL.md`,
+the only copy; read the matching one before the task it covers:
+
+- [vds4e-device-package](.agents/skills/vds4e-device-package/SKILL.md): device models and packages
+- [vds4e-adapter-validation](.agents/skills/vds4e-adapter-validation/SKILL.md): Linux adapters with real tools
+- [vds4e-documentation](.agents/skills/vds4e-documentation/SKILL.md): documentation and screenshots
+- [vds4e-precommit](.agents/skills/vds4e-precommit/SKILL.md): local CI equivalent
+- [vds4e-orchestrate](.agents/skills/vds4e-orchestrate/SKILL.md): parallel workers
+- [vds4e-release-verification](.agents/skills/vds4e-release-verification/SKILL.md): Debian package checks
+- [vds4e-review](.agents/skills/vds4e-review/SKILL.md): architecture and code review
+
+A tool that reads skills from its own directory should use an untracked local
+link to `.agents/skills`, not a copy.

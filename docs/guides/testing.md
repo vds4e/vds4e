@@ -1,5 +1,7 @@
 # Testing VDS4E
 
+[Documentation](../README.md) · [Getting started](getting-started.md) · [Adapters](adapters.md) · [Device models](../device-models/README.md) · [Troubleshooting](troubleshooting.md)
+
 VDS4E has several test layers because no single test proves both device-model
 semantics and Linux ABI compatibility.
 
@@ -22,6 +24,17 @@ npm --prefix apps/vds-web run build
 The Rust tests cover model parsing, register/state behavior, scheduling,
 scenarios, event handling and server integration. The Web checks cover
 TypeScript, linting, component behavior and production bundling.
+
+## Documentation checks
+
+```shell
+python3 tools/docs/check_docs.py           # links, anchors, images, READMEs
+python3 tools/docs/device_docs.py --check  # generated device tables
+python3 -m unittest discover -s tools/docs
+```
+
+`check_docs.py` needs Python 3 only; `device_docs.py` also needs PyYAML. Both
+exit with `0` when clean, `1` for findings and `2` when they cannot run.
 
 ## Native adapters and C examples
 
@@ -56,10 +69,10 @@ cargo run --locked -p vds-cli -- device-package validate ./path/to/package
 
 ## Real Linux ABI end-to-end tests
 
-The privileged signal tests under `tests/e2e/drdy/` exercise actual Linux
+The privileged tests under `tests/e2e/drdy/` exercise actual Linux
 userspace interfaces rather than a simulator-specific client.
 
-They cover these chains:
+The signal scripts cover these chains:
 
 ```text
 SPI sensor -> signal router -> gpio-sim -> /dev/gpiochipN -> gpiomon
@@ -69,9 +82,13 @@ I2C sensor -> signal router -> gpio-sim -> /dev/gpiochipN -> gpiomon
           -> /dev/i2c-N read -> read-clear -> falling GPIO edge
 ```
 
-The application-side tools are unmodified distribution tools such as
-`spidev_test`, `i2cdetect`, `i2cget`, `i2ctransfer`, `gpioget` and
-`gpiomon`.
+`devices.sh` covers the bundled models without a topology: i2c-tools and the BME280
+and AT24C256 programs on `/dev/i2c-N`, the upstream `spidev_test` and the MT25QL256
+program on `/dev/spidevX.Y`, `gpioset`/`gpioget`, a UART PTY, and `ping` over a TAP
+interface in a private network namespace.
+
+The application side is unmodified: distribution tools, the upstream `spidev_test`
+and the C programs in `examples/`.
 
 Run directly on a suitable Linux host:
 

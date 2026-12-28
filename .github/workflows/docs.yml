@@ -1,0 +1,26 @@
+name: Docs
+
+on:
+  push:
+    branches: [main]
+    paths: ["**/*.md", "docs/**", "device-models/**", "tools/docs/**", ".github/workflows/docs.yml"]
+  pull_request:
+    paths: ["**/*.md", "docs/**", "device-models/**", "tools/docs/**", ".github/workflows/docs.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Links, anchors and device tables
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install PyYAML
+        run: sudo apt-get update && sudo apt-get install -y python3-yaml
+      - name: Test the documentation tools
+        run: python3 -m unittest discover -s tools/docs
+      - name: Check links, images, anchors and README coverage
+        run: python3 tools/docs/check_docs.py
+      - name: Check generated device tables
+        run: python3 tools/docs/device_docs.py --check

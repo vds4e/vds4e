@@ -1,5 +1,7 @@
 # Visual scenario authoring
 
+[Documentation](../README.md) · [Getting started](../guides/getting-started.md) · [Adapters](../guides/adapters.md) · [Device models](../device-models/README.md) · [Troubleshooting](../guides/troubleshooting.md)
+
 The Visual Scenario Editor is an offline-capable authoring surface built on the generic flow editor. It does not execute simulator behavior. A scenario flow is validated and compiled to the existing `schema_version: 1` scenario document, then submitted through the existing control-plane run endpoint. `vds-scenario` remains the only executor.
 
 Scenario authoring, saved flow discovery, and configured runtime scenarios are
@@ -25,6 +27,11 @@ Scenario v1 execution is sequential. Compilation rejects branches, merges, cycle
 ## Named results
 
 `Send SPI` result names match `^[A-Za-z_][A-Za-z0-9_]*$` and must be unique. An explicitly present but empty result name is invalid. If the field is omitted, the compiler derives a stable name from the compiled step ID. Assert Response and Assert Error may reference only a result produced earlier on the linear execution path. Forward, missing, and broken references are compiler errors.
+
+The **Send I2C** node compiles to a `send_i2c` step: an ordered list of write and
+read messages sent as one transfer, with a result name that follows the same
+rules as for `Send SPI`. The step fields are defined in the
+[scenario format](scenario-format.md#bus-transfers).
 
 ## Runtime event mapping and recovery
 

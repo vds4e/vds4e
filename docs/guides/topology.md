@@ -1,5 +1,7 @@
 # Connecting devices with a board topology
 
+[Documentation](../README.md) · [Getting started](getting-started.md) · [Adapters](adapters.md) · [Device models](../device-models/README.md) · [Troubleshooting](troubleshooting.md)
+
 Real drivers rely on digital lines between chips: a sensor raises DRDY when a
 sample is ready, the application waits for the edge on a GPIO line and then
 reads the sample over SPI or I²C. VDS4E models this with **public signal

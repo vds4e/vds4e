@@ -1,5 +1,7 @@
 # Control-plane API and event stream
 
+[Documentation](../README.md) · [Getting started](getting-started.md) · [Adapters](adapters.md) · [Device models](../device-models/README.md) · [Troubleshooting](troubleshooting.md)
+
 VDS4E exposes a REST control plane under `/api/v1` and a WebSocket event
 stream at `/api/v1/events`.
 
@@ -84,6 +86,9 @@ event used by the observability system.
 | GET | `/device-packages` | list installed device packages |
 | GET | `/device-packages/{id}/image` | fetch the first supported package image asset |
 | POST | `/device-packages/import` | validate and install a package supplied as base64-encoded files |
+| DELETE | `/device-packages/{id}` | uninstall a package from the device store |
+| GET | `/registry/packages` | experimental: list the built-in package catalog |
+| POST | `/registry/install` | experimental: install a catalog package |
 
 The import body has this shape:
 
@@ -102,20 +107,54 @@ The import body has this shape:
 }
 ```
 
-Import rejects unsafe paths, duplicate paths, excessive file counts and
-oversized packages. Package contents remain declarative input; the import route
-does not load arbitrary executable extensions.
+Import rejects unsafe paths, duplicate paths, more than 1024 files and more than
+32 MiB of content. It answers `201 Created`, or `409` when the package is already
+installed. Package contents remain declarative input; the import route does not
+load arbitrary executable extensions.
+
+Uninstall answers `204 No Content`, `404` when the package is not in the device
+store, and `409 device_package_in_use` while any runtime device created from the
+package exists; the message lists the devices.
+
+Installed packages are available in `GET /device-models` and `POST /devices`
+immediately, without a restart. A store entry that cannot be used is still listed
+by `GET /device-packages`, with an `error` string.
+
+#### Registry routes (experimental)
+
+The catalog is a fixed list compiled into the server. `GET /registry/packages`
+returns entries with `id`, `name`, `version`, `bus`, `description` and an `image`
+OCI reference. The install body names one of those references:
+
+```json
+{ "image": "ghcr.io/vds4e/vds4e-generic-i2c-register:1.0.0" }
+```
+
+Any other reference is rejected with `400 package_reference_invalid`. When a
+bundled copy with the same ID and version exists, the server installs it;
+otherwise it pulls the reference with `vds-cli`, and reports
+`400 package_pull_failed` with a short reason if that fails. The install is
+refused with `400 device_package_mismatch` when the downloaded package does not
+have the listed ID and version, and with `409 device_package_already_installed`
+when the ID is already in the store.
 
 ### Host adapters
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/adapters` | list configured host adapters |
-| POST | `/adapters` | create an SPI, I²C, GPIO or UART adapter |
+| POST | `/adapters` | create an SPI, I²C, GPIO, UART or Ethernet adapter |
 | POST | `/adapters/{id}/bindings` | attach a runtime device to an adapter endpoint |
 | DELETE | `/adapters/{id}/bindings/{device_id}` | remove a device binding |
 | POST | `/adapters/{id}/load` | create/load the Linux-facing endpoint |
 | POST | `/adapters/{id}/unload` | stop/unload the endpoint |
+
+The create body is `id`, `name`, `bus_type` (`spi`, `i2c`, `gpio`, `uart`,
+`ethernet`) and, except for GPIO, `bus_number`. GPIO requires `line_count`
+(1 to 1024). SPI and I²C accept an optional `max_frequency_hz`, which is stored
+with the adapter and not passed to the helper. Creation answers `201 Created`.
+A binding body is `device_id` and `endpoint` (chip select or I²C address; `0`
+for UART and Ethernet, ignored for GPIO). See [host adapters](adapters.md).
 
 Example I²C adapter:
 
@@ -175,8 +214,10 @@ curl -sS -X POST \
   'http://127.0.0.1:8080/api/v1/scenarios/mt25ql256-read-jedec-id/run?revision=1' | jq
 ```
 
-The run endpoint can also accept a scenario JSON document in the request body.
-When a body is supplied, its scenario ID must match the path ID.
+The run endpoint can also accept a scenario JSON document in the request body
+(see the [scenario format](../development/scenario-format.md)). When a body is
+supplied, its scenario ID must match the path ID. A run uses its own device
+instances and virtual clock; it does not change the live devices.
 
 ### Faults
 
@@ -189,6 +230,15 @@ When a body is supplied, its scenario ID must match the path ID.
 Enable/disable succeeds with HTTP `204 No Content`. A fault ID that matches no
 device is `404`; an ID that is ambiguous across devices is reported as a
 conflict.
+
+`GET /faults` returns `id`, `device_id`, `enabled`, `priority`, `persistent`,
+`trigger` and `action` for every fault of every runtime device.
+
+### Topology
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/topology` | attached [board topology](topology.md#inspecting-connections) and connection levels |
 
 ### Telemetry
 
@@ -218,6 +268,8 @@ Depending on the operation, common status classes include:
 
 - `400 Bad Request`: invalid model/request/value or unsupported adapter bus;
 - `403 Forbidden`: adapter operation requires authorization;
+- `500 Internal Server Error`: adapter process, persistence or package storage
+  failure;
 - `404 Not Found`: device, package, scenario, run, register or adapter missing;
 - `409 Conflict`: duplicate IDs, ambiguous faults or invalid lifecycle state;
 - `503 Service Unavailable`: required adapter driver unavailable.
@@ -265,6 +317,8 @@ scenario_completed
 device_reset
 signal_changed
 ```
+
+Outside `/api`, the server serves the built Web UI when it finds one.
 
 Example client flow:
 

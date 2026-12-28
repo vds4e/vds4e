@@ -1,19 +1,88 @@
 # I2C: `/dev/i2c-N`
 
-See [device-node permissions](spi.md#device-node-permissions) for when `sudo` is required.
+[Documentation](../README.md) · [Getting started](getting-started.md) · [Adapters](adapters.md) · [Device models](../device-models/README.md) · [Troubleshooting](troubleshooting.md)
 
-The [I²C CUSE adapter](../../adapters/i2c-cuse/README.md) creates a real
-`/dev/i2c-N` bus and maps unique slave addresses to runtime device IDs.
+See [device-node permissions](spi.md#device-node-permissions) for when `sudo` is
+required. The supported ioctls and error codes are listed in the
+[I2C adapter reference](../../adapters/i2c-cuse/README.md).
 
-In **Adapters**, create I²C bus `0`, attach `generic-i2c-register` at slave
-address `80` (`0x50`), and load the adapter:
+## Create `/dev/i2c-N`
+
+Start VDS4E with `./run.sh`, then in **Adapters** create I2C bus `0`, attach
+`generic-i2c-register` at slave address `80` (`0x50`), and load the adapter:
 
 ```shell
 $ stat -c '%F %n' /dev/i2c-0
 character special file /dev/i2c-0
+```
 
-$ i2cdetect -y 0
-     0  1  2  3  4  5  6  7  8  9  a  b  c  d  e  f
-...
-50: 50 -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
-...
+One bus can carry several devices at distinct addresses. Unload the adapter
+before changing its bindings.
+
+## Use the standard tools
+
+```shell
+i2cdetect -y 0                        # 0x50 answers
+i2cget -y 0 0x50 0x00 b               # 0x42
+i2cset -y 0 0x50 0x01 0x7f b
+i2cget -y 0 0x50 0x01 b               # 0x7f
+i2ctransfer -y 0 w1@0x50 0x00 r4      # 0x42 0x7f 0x01 0xa5
+```
+
+A write message sets the register pointer from its first bytes and writes the
+rest; a read returns bytes from the pointer. With `auto_increment` the pointer
+advances after each byte. In a C application the same combined transfer is one
+`I2C_RDWR` ioctl with two messages; see
+[`examples/atmel-at24c256-embedded`](../../examples/atmel-at24c256-embedded/at24c256_tool.c).
+
+For EEPROM behaviour (two-byte addresses, page writes, ACK polling) bind
+[`atmel-at24c256`](../../device-models/examples/atmel-at24c256/README.md)
+instead.
+
+## Faults
+
+Models run by `generic-i2c-register` can declare `faults:`. They are not
+available on `at24c-eeprom`.
+
+```yaml
+faults:
+  - id: status_read_error
+    enabled: false
+    target: { command: i2c_read, register: STATUS }
+    trigger: { first_n: 1 }
+    action: { type: return_error, code: bus_error, message: simulated bus error }
+```
+
+A fault is evaluated once for every register byte transferred, so an
+`i2ctransfer` that reads four bytes is four `i2c_read` evaluations.
+
+| Field | I2C rule |
+| --- | --- |
+| `target.command` | `i2c_read` or `i2c_write` |
+| `target.register` | register name; required by `force_register_value` and `stuck_at` |
+| `target.state` | rejected: these devices have no states |
+
+| Action | Effect |
+| --- | --- |
+| `return_error` | aborts the transfer with `fault_return_error` |
+| `timeout` | aborts the transfer with `fault_timeout` |
+| `drop` | aborts the transfer with `fault_dropped` |
+| `corrupt_response` | XORs the returned byte with `xor_mask`; requires `command: i2c_read` |
+| `force_register_value` | sets the register before the access proceeds |
+| `stuck_at` | holds the register, or its `mask` bits, at the value until device reset; `persistent: true` keeps it across resets |
+| `delay` | rejected |
+
+Model loading fails when a rule in these tables is broken. An aborted transfer
+is not rolled back: bytes processed before the faulting one stay written, and
+read-clear bits already read stay cleared. A Linux application sees `EIO` for
+all three abort actions; the error codes are visible in events and scenario
+results.
+
+Enable a fault with `POST /api/v1/faults/{id}/enable` (see the
+[API](api.md#faults)) or the `enable_fault`
+[scenario action](../development/scenario-format.md#faults-and-time).
+
+## Scenarios
+
+The `send_i2c` scenario action runs the same kind of transfer without an adapter;
+see the [scenario format](../development/scenario-format.md#bus-transfers).

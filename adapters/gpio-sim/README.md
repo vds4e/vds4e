@@ -1,27 +1,55 @@
-# Linux GPIO simulator adapter
+# GPIO adapter: `gpio-sim`
 
-`vds4e-gpio-sim` provisions a kernel `gpio-sim` controller through configfs.
-The kernel assigns a real character device such as `/dev/gpiochip2`, so
-`gpiodetect`, `gpioinfo`, `gpioget`, `gpioset`, and applications using
-libgpiod work without wrappers or `LD_PRELOAD`.
+[Documentation](../../docs/README.md) · [Getting started](../../docs/guides/getting-started.md) · [Adapters](../../docs/guides/adapters.md) · [Device models](../../docs/device-models/README.md) · [Troubleshooting](../../docs/guides/troubleshooting.md)
 
-The source keeps CLI validation (`options.c`), kernel configfs provisioning
-(`configfs.c`), and runtime line synchronization (`runtime.c`) in separate
-modules. `main.c` coordinates their lifecycle.
+## Purpose
+
+`vds4e-gpio-sim` provisions a kernel `gpio-sim` controller. The kernel creates a
+real `/dev/gpiochipX`, so libgpiod tools and applications work unchanged.
+
+## Architecture
+
+The kernel implements the GPIO character-device ABI, line requests and edge
+events; the helper does not emulate any ioctl. It creates the controller through
+configfs, then about every 10 ms reads each line's direction and level, exchanges
+them with one runtime device and sets the pull of lines whose device level
+changed. A level change shorter than that interval can be missed.
+
+| File | Responsibility |
+| --- | --- |
+| `main.c` | lifecycle coordination |
+| `options.c` | command-line validation |
+| `configfs.c` | controller creation and removal |
+| `runtime.c` | line synchronization |
 
 ## Requirements
 
-- Linux with the `gpio-sim` kernel module
+- Linux with `CONFIG_GPIO_SIM` (the `gpio-sim` module)
 - configfs mounted at `/sys/kernel/config`
-- root privileges to create and remove gpio-sim devices
-- libgpiod tools for manual verification
+- root privileges
 
-## Build and run
+## Configuration
 
 ```sh
 cmake -S adapters/gpio-sim -B build/adapters/gpio-sim
 cmake --build build/adapters/gpio-sim
+```
 
+| Option | Meaning |
+| --- | --- |
+| `--name NAME` | configfs directory name: letters, digits, `-`, `_` (required) |
+| `--label LABEL` | chip label (required) |
+| `--lines COUNT` | 1 to 1024 (required) |
+| `--device-id ID` | runtime device ID (required) |
+| `--socket PATH` | data-plane socket (required) |
+| `--line-name NAME` | repeat once per line, 1 to 31 characters; default `GPIOn` |
+| `--configfs-root PATH`, `--sysfs-root PATH` | alternative kernel paths |
+
+The line count must equal the number of lines the device model declares.
+
+## Endpoint examples
+
+```sh
 sudo modprobe gpio-sim
 sudo build/adapters/gpio-sim/vds4e-gpio-sim \
   --name vds4e-gpio0 \
@@ -31,17 +59,39 @@ sudo build/adapters/gpio-sim/vds4e-gpio-sim \
   --socket /tmp/vds4e.sock
 ```
 
-The first stdout line is the kernel-assigned `/dev/gpiochipX` path. The
-controller remains live until the adapter receives `SIGINT` or `SIGTERM`.
-While live, the helper synchronizes line levels with the attached declarative
-GPIO runtime over the normal VDS4E Unix-socket data plane.
+The first stdout line is the assigned `/dev/gpiochipX` path. `SIGINT` or
+`SIGTERM` removes the controller.
+
+## Standard tool usage
 
 ```sh
 gpiodetect
-gpioinfo gpiochipX
-gpioget -c gpiochipX 3
-gpioset -c gpiochipX 4=1
+gpioinfo gpiochipX                 # libgpiod 1.x
+gpioget -c gpiochipX 16            # libgpiod 2.x
 ```
 
-The numeric suffix is allocated by the kernel and cannot be assumed when the
-host already has GPIO controllers. Use the path reported by the adapter.
+## Supported operations
+
+Whatever the kernel offers for a `gpio-sim` chip: line information, input and
+output requests and edge events. The device model sees the host's direction and
+output level for each line.
+
+## Unsupported operations
+
+- Drive strength, slew rate, debounce timing and electrical behaviour are not
+  modelled by VDS4E.
+- Binding more than one runtime device to a controller.
+
+## Troubleshooting
+
+See [no `/dev/gpiochipX` appears](../../docs/guides/troubleshooting.md#no-devgpiochipx-appears).
+A helper killed with `SIGKILL` leaves its configfs directory behind, and the next
+start with the same name fails with `File exists`.
+
+## Validation
+
+- CTest: help output and rejection of an invalid line count
+  (`ctest --test-dir build/adapters/gpio-sim`).
+- Real ABI: the signal scripts in [`tests/e2e/drdy/`](../../tests/e2e/drdy/README.md)
+  use `gpiomon` and `gpioget`; `devices.sh` drives a line with `gpioset`. They are
+  privileged and not part of the default CI.

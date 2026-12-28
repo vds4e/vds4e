@@ -17,6 +17,7 @@ Use the focused guide for the area you are changing:
 - [Repository layout](docs/development/repository-layout.md)
 - [Device Package SDK](docs/development/device-package-sdk.md)
 - [Testing guide](docs/guides/testing.md)
+- [Repository skills](AGENTS.md#skills): step-by-step workflows
 
 Keep application code independent of VDS4E-specific headers/APIs. Linux host
 adapters translate host ABIs; device behavior belongs in the authoritative
@@ -55,8 +56,8 @@ Repository-wide staged build:
 ```
 
 Use focused CMake/CTest commands while developing an individual native adapter.
-The regular CI builds `spi-cuse`, `i2c-cuse`, `gpio-sim` and `uart-pty`
-with normal and sanitizer configurations.
+The regular CI builds `spi-cuse`, `i2c-cuse`, `gpio-sim`, `uart-pty` and
+`ethernet-tap` with normal and sanitizer configurations.
 
 Changes to signal topology or Linux ABI behavior should also run the privileged
 E2E suite when the environment permits it. See
@@ -65,7 +66,8 @@ E2E suite when the environment permits it. See
 ## CI behavior
 
 The normal Build and Test workflow runs automatically on `main` pushes and
-can be started manually. Feature-branch pushes intentionally do not consume a
+can be started manually; pushes that only touch Markdown or `docs/` do not
+trigger it. Feature-branch pushes intentionally do not consume a
 normal CI run, so do not rely on GitHub Actions as a substitute for local
 verification.
 
@@ -74,9 +76,17 @@ environment or a QEMU guest. Release tags use a separate release workflow.
 
 ## Documentation expectations
 
-Update documentation in the same change when modifying public commands,
-configuration fields, schemas, package contracts, host ABI behavior, supported
-interfaces or release procedures.
+Documentation is part of the definition of done. Update it in the same change
+when modifying public commands, configuration fields, schemas, package
+contracts, host ABI behavior, supported interfaces, Web UI views shown in
+screenshots or release procedures.
+
+- State what the latest released package contains separately from what is only
+  on `main`, and add the change to `CHANGELOG.md`.
+- Check every command and path against the source before writing it.
+- Screenshots come from the real application; never mock up UI or output.
+- Run `python3 tools/docs/check_docs.py` to check links and documentation
+  consistency.
 
 Document current behavior as current behavior. Put future work in
 [docs/ROADMAP.md](docs/ROADMAP.md) instead of presenting an unimplemented
@@ -84,3 +94,7 @@ runtime or adapter as available.
 
 Core behavior changes require tests. Configuration/schema changes require
 validation coverage and updated examples.
+
+---
+
+[Home](README.md) · [Install](README.md#install) · [Getting started](docs/guides/getting-started.md) · [Device models](docs/device-models/README.md) · [Host adapters](docs/guides/adapters.md) · [Architecture](VDS4E_ARCHITECTURE.md) · [Examples](README.md#examples) · [Troubleshooting](docs/guides/troubleshooting.md) · [Roadmap](docs/ROADMAP.md) · [Contributing](CONTRIBUTING.md)

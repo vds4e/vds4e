@@ -1,4 +1,6 @@
-# Ethernet TAP adapter
+# Ethernet: `vdsN`
+
+[Documentation](../README.md) · [Getting started](getting-started.md) · [Adapters](adapters.md) · [Device models](../device-models/README.md) · [Troubleshooting](troubleshooting.md)
 
 The Ethernet adapter exposes a normal Linux TAP network interface. An unmodified
 Linux program can send Ethernet traffic via that interface while VDS4E handles
@@ -37,6 +39,9 @@ The Ethernet layer transports complete untagged Ethernet II frames through the
 same length-prefixed Protobuf Unix socket as the other buses. A packet exchange
 returns zero or one Ethernet response frame in the first host model. No
 Ethernet-specific protocol interpretation lives in the TAP helper.
+
+The options and frame limits of the helper are listed in the
+[Ethernet adapter reference](../../adapters/ethernet-tap/README.md).
 
 ## Limitations
 

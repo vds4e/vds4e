@@ -8,6 +8,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `scripts/install.sh` installs or upgrades a published Debian package with one
+  command, after verifying its checksum and metadata.
+- Engineering workflows for contributors and coding agents in `.agents/skills/`.
+- `vds-cli doctor [--json] [--config PATH]` checks the host prerequisites of
+  each bus without changing the system, and prints a fix for each gap.
+- Bosch BME280 I2C sensor package with fixed calibration and measurement data,
+  three faults and six scenarios, and a C example application that reads it
+  through `i2c-dev`.
+- Scenario action `send_i2c` runs an atomic list of I2C write and read messages.
+  It is available in scenario files and in the Visual Scenario Editor, and
+  counts towards register and fault coverage (ADR 0014).
+- `tests/e2e/drdy/devices.sh` checks the bundled device models through the real
+  Linux interfaces with distribution tools and the example applications.
+- Fault injection for `generic-i2c-register` devices: errors, timeouts, dropped
+  transfers, corrupted reads, and forced or stuck register values.
+- The Overview shows a dismissible *First run* checklist with the state of the
+  server, devices, adapters and first transaction, and a matching example
+  command.
+- Experimental: `vds-cli package` packs, pushes, pulls and installs device
+  packages as OCI artifacts, and the Device Library can install catalog
+  packages (ADR 0015). No packages have been published yet.
 - Ethernet TAP adapter with Protobuf frame transport, a declarative ARP/IPv4
   ICMP Echo host runtime, a bundled example package and adapter UI support.
 - `GET /api/v1/topology` lists the attached board topology's signal connections
@@ -39,6 +60,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   headings instead of uppercase labels.
 
 ### Fixed
+- The Debian package contains `bme280_read`, and depends on `libgpiod2`, which
+  `gpio_tool` needs.
+- Starting from a source checkout no longer fails, or overwrites your files,
+  when the device store holds an installed or edited copy of an example.
+- Imported packages are usable as device templates without a restart, and can
+  be uninstalled in the Device Library. One broken store entry no longer hides
+  the others.
+- The `.deb.sha256` file records only the package file name, so
+  `sha256sum --check` works in the download directory.
+- The Overview no longer reports host prerequisites as available when no adapter
+  is configured.
 - The Device Tree importer no longer drops the second of two identical parts
   on different buses; the second gets a bus-prefixed ID.
 

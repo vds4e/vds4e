@@ -34,6 +34,7 @@ range is usable without modeling the volatile 3-byte/4-byte address-mode bit:
 | 4-BYTE READ | `13` | Reads the main array |
 | 4-BYTE PAGE PROGRAM | `12` | Programs 1→0 within one 256-byte page |
 | 4-BYTE 4KB SUBSECTOR ERASE | `21` | Erases one 4 KiB subsector |
+| 4-BYTE FAST READ (single, dual, quad; STR and DTR) | `0C` `3C` `BC` `6C` `EC` `0E` `BE` `EE` | Reads the main array; validates lane widths, rate and dummy cycles |
 | BULK ERASE | `C7` | Erases the complete array |
 | DEEP POWER-DOWN / RELEASE | `B9` / `AB` | Models standby recovery |
 | RESET ENABLE / RESET MEMORY | `66` / `99` | Resets volatile simulation state |
@@ -43,12 +44,14 @@ profiles cover the corresponding maximum-time and failure paths.
 
 ## Deliberate capability limits
 
-The datasheet also defines Extended/Dual/Quad STR and DTR protocols, fast-read
-dummy cycles, 3-byte address mode and extended address register, 32 KiB and
-64 KiB erase, program/erase suspend-resume, SFDP, OTP, protection/lock
-registers, CRC, XIP, and configuration-register persistence. The current
-`generic-spi-command` runtime cannot represent those features accurately, so
-this package does not claim to implement them.
+The model declares the four-byte-address fast-read commands with their lane
+widths, STR or DTR rate and dummy cycles, which the runtime checks as transfer
+metadata, not as waveforms. The datasheet also defines the Dual and Quad command
+protocols, 3-byte address mode and extended address register, 32 KiB and 64 KiB
+erase, program/erase suspend-resume, SFDP, OTP, protection and lock behaviour,
+CRC, XIP, and configuration-register persistence. The current
+`generic-spi-command` runtime does not model that behaviour, so this package
+does not claim to implement it, even where a register is declared for it.
 
 In particular, opcode `D8` is omitted instead of incorrectly mapping a 64 KiB
 sector erase onto the runtime's single 4 KiB erase geometry. These missing

@@ -1,5 +1,7 @@
 # UART: `/dev/pts/N`
 
+[Documentation](../README.md) · [Getting started](getting-started.md) · [Adapters](adapters.md) · [Device models](../device-models/README.md) · [Troubleshooting](troubleshooting.md)
+
 The [UART PTY adapter](../../adapters/uart-pty/README.md) creates an unprivileged
 standard TTY endpoint. Create a UART adapter in the Web UI, attach
 `generic-uart-responder`, and load it. Use the reported PTY slave path rather
@@ -11,6 +13,10 @@ build/examples/uart_ping /dev/pts/7
 # PONG
 ```
 
-The PTY is an unprivileged standard TTY endpoint. Its baud/framing settings are
-accepted through termios for application compatibility, but the first UART
-runtime models a deterministic byte stream rather than physical bit timing.
+`build/examples/uart_ping` is produced by the root build. When only the example
+is needed, run `make -C examples/generic-uart-embedded`.
+
+The baud and framing settings are accepted through termios for application
+compatibility; the runtime models a deterministic byte stream rather than
+physical bit timing. What the device answers is described in the
+[responder package](../../device-models/examples/generic-uart-responder/README.md).

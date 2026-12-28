@@ -1,32 +1,48 @@
-# Linux SPI CUSE adapter
+# SPI adapter: `spi-cuse`
 
-`vds4e-spi-cuse` creates a real character device such as
-`/dev/spidev0.0`. Dynamically and statically linked applications can open that
-node normally; no `LD_PRELOAD` configuration is required. Linux spidev ioctls
-are forwarded to a VDS4E runtime device over the existing Unix socket data
-plane.
+[Documentation](../../docs/README.md) · [Getting started](../../docs/guides/getting-started.md) · [Adapters](../../docs/guides/adapters.md) · [Device models](../../docs/device-models/README.md) · [Troubleshooting](../../docs/guides/troubleshooting.md)
 
-The source is separated by responsibility: `main.c` coordinates daemon
-lifecycle, `options.c` validates configuration, `runtime.c` implements the
-CUSE/spidev ABI, and `transaction.c` maps transfers onto the shared bridge.
+## Purpose
+
+`vds4e-spi-cuse` creates a character device such as `/dev/spidev0.0` that
+implements a subset of the Linux spidev ABI. Dynamically and statically linked
+applications open it directly; no `LD_PRELOAD` is involved.
+
+## Architecture
+
+One process serves one chip select and forwards each transfer to one runtime
+device over the Unix socket.
+
+| File | Responsibility |
+| --- | --- |
+| `main.c` | process lifecycle, parent watching |
+| `options.c` | command-line validation |
+| `runtime.c` | CUSE operations and spidev ioctls |
+| `transaction.c` | transfer mapping, error mapping, shared bridge |
 
 ## Requirements
 
-- Linux with the `cuse` kernel module
-- FUSE3 development files (`fuse3` through `pkg-config`)
-- root privileges to load CUSE and run the daemon
+- Linux with the `cuse` module (`/dev/cuse`)
+- FUSE 3 development files (`fuse3` through `pkg-config`) to build
+- privileges to open `/dev/cuse`
 
-## Build
+## Configuration
 
 ```sh
 cmake -S adapters/spi-cuse -B build/adapters/spi-cuse
 cmake --build build/adapters/spi-cuse
-ctest --test-dir build/adapters/spi-cuse --output-on-failure
 ```
 
-## Run
+| Option | Meaning |
+| --- | --- |
+| `--name spidevB.C` | device node name (default `spidev0.0`) |
+| `--device-id ID` | runtime device ID (required) |
+| `--socket PATH` | data-plane socket (default `/tmp/vds4e.sock`) |
+| `--parent-pid PID` | exit when that process exits |
 
-Start `vds-server`, then in a second terminal:
+## Endpoint examples
+
+With `vds-server` running:
 
 ```sh
 sudo modprobe cuse
@@ -36,33 +52,71 @@ sudo build/adapters/spi-cuse/vds4e-spi-cuse \
   --socket /tmp/vds4e.sock
 ```
 
-While the daemon is running:
+The node is removed when the process stops. Its permissions come from the host
+device manager; use a udev rule for persistent non-root access.
+
+## Standard tool usage
 
 ```sh
-ls -l /dev/spidev0.0
 sudo spidev_test -D /dev/spidev0.0 -v -p '\x9f\x00\x00\x00'
 ```
 
-Use the host distribution's `spidev_test` package when available. Otherwise,
-build the utility from the upstream Linux source at
-`tools/spi/spidev_test.c`.
+Use the distribution's `spidev_test` package, or build `tools/spi/spidev_test.c`
+from the upstream Linux source.
 
-The node is removed automatically when the daemon stops. Its default
-permissions are controlled by the host's device manager. Use an appropriate
-udev rule for persistent non-root access; do not make production device nodes
-world-writable.
+## Supported operations
 
-## Supported ABI
+| ioctl | Behaviour |
+| --- | --- |
+| `SPI_IOC_RD_MODE`, `SPI_IOC_RD_MODE32` | returns the mode (0) |
+| `SPI_IOC_WR_MODE`, `SPI_IOC_WR_MODE32` | accepts 0; other values fail with `EINVAL` |
+| `SPI_IOC_RD_LSB_FIRST`, `SPI_IOC_WR_LSB_FIRST` | MSB first only (0) |
+| `SPI_IOC_RD_BITS_PER_WORD`, `SPI_IOC_WR_BITS_PER_WORD` | 8; writing 0 selects 8 |
+| `SPI_IOC_RD_MAX_SPEED_HZ`, `SPI_IOC_WR_MAX_SPEED_HZ` | stored per open file, default 1 MHz; 0 fails with `EINVAL` |
+| `SPI_IOC_MESSAGE(0)` | succeeds, no transfer |
+| `SPI_IOC_MESSAGE(1)` | one transfer of up to 3900 bytes |
 
-The CUSE adapter currently implements this SPI userspace ABI subset:
+Per transfer, `speed_hz` and `bits_per_word` override the file settings, and
+`tx_nbits`/`rx_nbits` of 2 or 4 are passed to the runtime as dual or quad lane
+widths. The rate is always STR with no dummy cycles.
 
-- mode 0
-- 8 bits per word
-- MSB first
-- positive maximum-speed configuration
-- `SPI_IOC_MESSAGE(0)` and `SPI_IOC_MESSAGE(1)`
-- transfers up to 3900 bytes
+A missing `tx_buf` transmits zeros. The response is placed at the end of
+`rx_buf`; earlier bytes are zero, and a longer response is truncated.
 
-`read()`, `write()`, multi-transfer messages, nonzero delay/chip-select
-changes, multi-lane fields, MODE32 ioctls, and 32-bit compatibility ioctls are
-not supported.
+## Unsupported operations
+
+| Request | Error |
+| --- | --- |
+| more than one transfer per message | `ENOTSUP` |
+| `delay_usecs`, `cs_change`, `word_delay_usecs` or `pad` not zero | `ENOTSUP` |
+| transfer longer than 3900 bytes | `EMSGSIZE` |
+| `read()`, `write()` | `ENOTSUP` |
+| 32-bit compatibility ioctls | `ENOSYS` |
+| any other ioctl | `ENOTTY` |
+
+Runtime failures reach the caller as `errno`:
+
+| Runtime result | `errno` |
+| --- | --- |
+| device not found | `ENODEV` |
+| unknown opcode | `EPROTO` |
+| invalid request, unknown register, invalid state event | `EINVAL` |
+| register access or state rejects the command | `EACCES` |
+| register value overflow | `ERANGE` |
+| device busy | `EBUSY` |
+| injected timeout | `ETIMEDOUT` |
+| other faults and internal errors | `EIO` |
+
+## Troubleshooting
+
+See [`/dev/spidevX.Y` does not appear](../../docs/guides/troubleshooting.md#devspidevxy-or-devi2c-n-does-not-appear).
+
+## Validation
+
+- CTest: help output and device-name rejection
+  (`ctest --test-dir build/adapters/spi-cuse`).
+- Real ABI: [`tests/e2e/drdy/spi-gpio.sh`](../../tests/e2e/drdy/spi-gpio.sh)
+  drives the adapter with the upstream `spidev_test`;
+  [`devices.sh`](../../tests/e2e/drdy/devices.sh) adds the MT25QL256 example
+  program (identify, erase, program, read). They are privileged and not part of the
+  default CI.

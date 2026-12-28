@@ -1,5 +1,7 @@
 # GPIO: `/dev/gpiochipX`
 
+[Documentation](../README.md) · [Getting started](getting-started.md) · [Adapters](adapters.md) · [Device models](../device-models/README.md) · [Troubleshooting](troubleshooting.md)
+
 See [device-node permissions](spi.md#device-node-permissions) for when `sudo` is required.
 
 The [GPIO simulator adapter](../../adapters/gpio-sim/README.md) provisions the

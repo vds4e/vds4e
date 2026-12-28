@@ -1,5 +1,7 @@
 # Scenario coverage
 
+[Documentation](../README.md) · [Getting started](../guides/getting-started.md) · [Adapters](../guides/adapters.md) · [Device models](../device-models/README.md) · [Troubleshooting](../guides/troubleshooting.md)
+
 A scenario run reports how much of each device model it exercised
 ([ADR 0013](../adr/0013-measure-scenario-coverage-against-device-models.md)).
 Coverage is informational and never changes a run's status.
@@ -9,10 +11,10 @@ Coverage is informational and never changes a run's status.
 | Metric | Declared in the model | Exercised when |
 | --- | --- | --- |
 | `commands` | `commands[].opcode` | a `send_spi` request starts with the opcode, whatever the outcome |
-| `registers` | `registers[]` | a transfer or a completed operation returns a register trace for it |
+| `registers` | `registers[]` | a transfer or a completed operation returns a register trace for it, or a successful `send_i2c` transfer touches it |
 | `states` | `state_machine.states` | the device is in the state when the run starts, or a `state_transition` enters or leaves it |
 | `transitions` | each state's `transitions[].target`, as `from -> to` | a `state_transition` with that `from` and `to` is observed |
-| `faults` | `faults[].id` | a `fault_triggered` event names it |
+| `faults` | `faults[].id` | a `fault_triggered` event names it, or it fails a `send_spi` or `send_i2c` transfer |
 
 `assert_register` and `assert_state` inspect the runtime directly and do not
 count. Only devices the scenario names, or whose faults it enables or disables,

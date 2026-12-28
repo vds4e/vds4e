@@ -1,5 +1,7 @@
 # Visual device behavior authoring
 
+[Documentation](../README.md) · [Getting started](../guides/getting-started.md) · [Adapters](../guides/adapters.md) · [Device models](../device-models/README.md) · [Troubleshooting](../guides/troubleshooting.md)
+
 The public file-format, node, port, and parameter contract is documented in the
 [Device behavior flow reference](../device-models/device-behavior-flow-reference.md).
 The package-load compilation and runtime execution decision is recorded in

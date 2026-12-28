@@ -228,10 +228,14 @@ plane client but not on model-specific code.
   synchronizes line values with the runtime.
 - `adapters/uart-pty` exposes a kernel-assigned PTY slave and forwards its byte
   stream to the runtime.
+- `adapters/ethernet-tap` creates a `vdsN` TAP interface and forwards Ethernet
+  frames to the runtime.
 - `examples/micron-mt25ql256-embedded` is a flat Embedded Linux C example using
   normal spidev operations; it is not part of a device package.
 - `examples/atmel-at24c256-embedded` is a flat Embedded Linux C example using
   normal `i2c-dev` ioctls for both AT24C128 and AT24C256.
+- `examples/bosch-bme280-embedded` reads and compensates one BME280 sample
+  through `i2c-dev`.
 
 ### 5.4 Public contracts and documentation
 
@@ -369,8 +373,9 @@ API by selected device, but it must not create a second global authoring model.
 
 Repository examples may be installed into the managed per-user store at
 `~/vds4e/devices/<package-id>/`. Managed examples use staged replacement so a
-reader does not observe a partially copied package. An unmanaged package with
-the same ID is not overwritten.
+reader does not observe a partially copied package. A store entry that VDS4E did
+not write, or that was edited since, is never overwritten; the configured example
+directory is loaded instead (ADR 0015).
 
 ### 7.4 Community authoring contract
 
@@ -583,6 +588,9 @@ The current generic driver uses byte-wide registers. Register access modes are
 enforced by the shared register engine. Slave-address routing belongs to the
 I²C adapter, not the device model.
 
+Faults target `i2c_read` or `i2c_write`, optionally for one named register, and
+are evaluated for each register byte a transfer touches (ADR 0014).
+
 ### 9.3 Generic GPIO bank runtime
 
 The `generic-gpio-bank` driver declares contiguous line offsets, names,
@@ -627,8 +635,8 @@ one consistent editing model.
 Scenario YAML belongs to a device package and is executed by `vds-scenario`
 against the same registry used by the CLI and host adapters.
 
-Current scenario actions cover device reset, manual clock advancement, SPI
-transfer, fault enable/disable, state/register/response/error assertions, and
+Current scenario actions cover device reset, manual clock advancement, SPI and
+I²C transfer, fault enable/disable, state/register/response/error assertions, and
 event waiting. Results can be saved by name and used in later assertions.
 
 Execution rules:
@@ -1003,3 +1011,7 @@ authoritative runtime device state, whether it originates from a Linux device
 node, a host adapter, a scenario, the CLI, or the control plane. Any design
 that creates separate device truth in the Web UI, an adapter, a test-only mock,
 or a compatibility route violates this architecture.
+
+---
+
+[Home](README.md) · [Install](README.md#install) · [Getting started](docs/guides/getting-started.md) · [Device models](docs/device-models/README.md) · [Host adapters](docs/guides/adapters.md) · [Architecture](VDS4E_ARCHITECTURE.md) · [Examples](README.md#examples) · [Troubleshooting](docs/guides/troubleshooting.md) · [Roadmap](docs/ROADMAP.md) · [Contributing](CONTRIBUTING.md)

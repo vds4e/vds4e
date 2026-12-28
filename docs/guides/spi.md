@@ -1,5 +1,7 @@
 # SPI: `/dev/spidevX.Y`
 
+[Documentation](../README.md) · [Getting started](getting-started.md) · [Adapters](adapters.md) · [Device models](../device-models/README.md) · [Troubleshooting](troubleshooting.md)
+
 ## Device-node permissions
 
 Which commands need `sudo` depends on how the host exposes the node:
@@ -160,6 +162,5 @@ The Micron package models status registers, write enable, timed program/erase,
 four-byte reads, deep power-down, reset, and package-local scenarios. See
 [the package documentation](../../device-models/examples/micron-mt25ql256aba8esf-0sit/docs/README.md).
 
-The SPI adapter is documented in
-[adapters/spi-cuse/README.md](../../adapters/spi-cuse/README.md). It also works
-with the upstream `spidev_test` utility.
+The supported ioctls, transfer limits and error codes are listed in the
+[SPI adapter reference](../../adapters/spi-cuse/README.md).

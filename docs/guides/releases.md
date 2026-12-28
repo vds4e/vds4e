@@ -1,5 +1,7 @@
 # Releases
 
+[Documentation](../README.md) · [Getting started](getting-started.md) · [Adapters](adapters.md) · [Device models](../device-models/README.md) · [Troubleshooting](troubleshooting.md)
+
 VDS4E publishes Debian packages from Git tags. The release workflow is defined
 in `.github/workflows/release.yml`.
 
@@ -29,6 +31,10 @@ The staged build should also succeed:
 
 Review `CHANGELOG.md` and confirm the workspace version before creating the
 tag.
+
+The workflow also starts on a push to `main` that changes
+`.github/release-version`; that run creates the tag itself. Change that file
+only to release.
 
 ## Create the tag
 
@@ -60,6 +66,16 @@ Expected assets for version `X.Y.Z` are:
 vds4e_X.Y.Z_amd64.deb
 vds4e_X.Y.Z_amd64.deb.sha256
 ```
+
+## Device packages
+
+After the Debian release succeeds, the workflow publishes every package in
+`device-models/examples` to GHCR with `scripts/publish-all-packages.sh`. It can
+also be started by hand from the *Publish Device Packages to GHCR* workflow.
+Rerunning is safe: an identical version is skipped, and a version whose files
+changed fails. In that case raise the version in the package manifest and in
+the server catalog. New GHCR packages start private and must be made public
+once.
 
 ## Local package build
 

@@ -1,5 +1,7 @@
 # Tutorial: build your first virtual I²C device
 
+[Documentation](../README.md) · [Getting started](../guides/getting-started.md) · [Adapters](../guides/adapters.md) · [Device models](../device-models/README.md) · [Troubleshooting](../guides/troubleshooting.md)
+
 This tutorial creates a small register-based temperature sensor, loads it into
 VDS4E, exposes it as a real Linux `/dev/i2c-90` bus and talks to it using
 unmodified `i2c-tools`.

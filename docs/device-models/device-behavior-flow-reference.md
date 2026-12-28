@@ -1,5 +1,7 @@
 # Device behavior flow reference
 
+[Documentation](../README.md) · [Getting started](../guides/getting-started.md) · [Adapters](../guides/adapters.md) · [Device models](README.md) · [Troubleshooting](../guides/troubleshooting.md)
+
 This document is the public authoring contract for device behavior flows in
 VDS4E. Device-model authors can use it to create or review
 `flows/behavior.yaml` without relying on the visual editor.

@@ -22,3 +22,5 @@ update `VDS4E_ARCHITECTURE.md` before implementing the change.
 - [0011: Connect devices through public signal ports](0011-connect-devices-through-public-signal-ports.md)
 - [0012: Observe signal propagation and drive timers by deadline](0012-observe-signals-and-drive-timers-by-deadline.md)
 - [0013: Measure scenario coverage against device models](0013-measure-scenario-coverage-against-device-models.md) — proposed
+- [0014: Exercise I2C devices in scenarios with register faults](0014-exercise-i2c-devices-in-scenarios-with-register-faults.md) — proposed
+- [0015: Distribute device packages as OCI artifacts](0015-distribute-device-packages-as-oci-artifacts.md) — proposed

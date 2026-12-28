@@ -1,5 +1,7 @@
 # Repository layout
 
+[Documentation](../README.md) · [Getting started](../guides/getting-started.md) · [Adapters](../guides/adapters.md) · [Device models](../device-models/README.md) · [Troubleshooting](../guides/troubleshooting.md)
+
 The repository keeps the runtime, host ABI adapters, device packages and Web
 control plane separate.
 
@@ -31,6 +33,7 @@ control plane separate.
 - `adapters/i2c-cuse`: `/dev/i2c-N` CUSE adapter.
 - `adapters/gpio-sim`: kernel gpio-sim lifecycle/synchronization helper.
 - `adapters/uart-pty`: unprivileged UART PTY helper.
+- `adapters/ethernet-tap`: TAP network interface helper.
 
 Host adapters translate Linux ABIs and transport requests to the runtime. They
 must not become a second implementation of device semantics.
@@ -47,13 +50,15 @@ assets beneath one package root.
 ## Tests and examples
 
 - `examples/`: normal application examples that use Linux interfaces.
-- `tests/e2e/drdy/`: privileged SPI/I²C + GPIO real-ABI signal tests.
+- `tests/install/`: offline tests of the release installer.
+- `tests/e2e/drdy/`: privileged real-ABI tests for signals and bundled devices.
 - Rust and Web unit/integration tests remain beside the code they validate.
 
 ## Build and packaging
 
 - `./configure`: prerequisite/configuration stage.
 - `./build.sh`: repository-wide staged build.
+- `scripts/install.sh`: installs a published Debian package; unrelated to `./install`.
 - `./install`: installation/staging step with `PREFIX` and `DESTDIR`.
 - `packaging/debian/`: Debian package assembly.
 - `.github/workflows/ci.yml`: regular main-branch verification.
@@ -62,6 +67,8 @@ assets beneath one package root.
 
 ## Documentation
 
+- `tools/docs/`: documentation checks, device table generator and README
+  templates.
 - `README.md`: product overview and quick start.
 - `VDS4E_ARCHITECTURE.md`: authoritative architecture.
 - `docs/guides/`: operational user/contributor guides.

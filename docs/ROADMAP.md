@@ -36,10 +36,18 @@ before implementation begins.
 
 ## Device library and registry
 
+Experimental on `main`, not yet published: packing, pushing, pulling and
+installing packages as OCI artifacts
+([ADR 0015](adr/0015-distribute-device-packages-as-oci-artifacts.md)). Remaining
+work:
+
+- Publish the bundled packages and verify installation end to end.
+- One installation path for `vds-cli package install` and the server.
+- Scenarios of installed packages without a configuration entry, and runtime
+  devices that survive a restart.
 - Git-backed and HTTP registry indexes.
 - Search by vendor, bus, command, register, tag, license, and compatibility.
-- Package import/export with checksums, signatures, archive hardening, and
-  duplicate/version conflict handling.
+- Package signatures and duplicate/version conflict handling.
 - Semantic dependency resolution, composition, project lock files, and
   deterministic package restoration.
 - Community publishing, review, validation badges, and registry REST/CLI
@@ -135,7 +143,7 @@ responsibilities of the VDS4E device runtime.
 
 - Extend scenario coverage ([ADR 0013](adr/0013-measure-scenario-coverage-against-device-models.md):
   commands, registers, states, transitions and faults per run) to suites,
-  bitfields and I2C/GPIO/UART actions, and add CI thresholds.
+  bitfields and GPIO/UART actions, and add CI thresholds.
 - Expand test-case management and regression dashboards around the existing
   headless scenario and JUnit interfaces.
 - Support distributed, cloud-scale simulation workers with deterministic input
@@ -177,3 +185,7 @@ simulation sessions. See the sections above for each item.
    trust rules are stable.
 4. Consider full-system/QEMU work only after Level 1 and Level 2 simulation are
    reliable.
+
+---
+
+[Home](../README.md) · [Install](../README.md#install) · [Getting started](guides/getting-started.md) · [Device models](device-models/README.md) · [Host adapters](guides/adapters.md) · [Architecture](../VDS4E_ARCHITECTURE.md) · [Examples](../README.md#examples) · [Troubleshooting](guides/troubleshooting.md) · [Roadmap](ROADMAP.md) · [Contributing](../CONTRIBUTING.md)

@@ -2,6 +2,19 @@
 
 This guide covers common local-development and Linux-adapter failures.
 
+## Check host readiness
+
+Run `vds-cli doctor` from the project directory, or pass `--config PATH` to
+select a server configuration. The report lists host checks, fixes, and
+readiness for SPI, I2C, GPIO, UART, and Ethernet. Add `--json` for a
+machine-readable report. Exit code 0 means the required checks passed, 1
+means a required check blocked readiness, and 2 means invalid arguments.
+
+Doctor uses the current user and environment. It does not start the server,
+run adapter helpers, install packages, or request elevation. Bus readiness
+reflects the prerequisites it could verify. For actual device behavior, use
+the normal Linux tools after loading the adapter.
+
 ## Server configuration does not validate
 
 Run the explicit config check first:

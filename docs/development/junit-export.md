@@ -1,5 +1,7 @@
 # JUnit XML export
 
+[Documentation](../README.md) · [Getting started](../guides/getting-started.md) · [Adapters](../guides/adapters.md) · [Device models](../device-models/README.md) · [Troubleshooting](../guides/troubleshooting.md)
+
 VDS4E serializes completed `ScenarioResult` values into deterministic JUnit XML without re-running or changing a scenario. One scenario result becomes one `<testsuite>` and each step becomes one `<testcase>` in execution order.
 
 ## Mapping

@@ -1,5 +1,7 @@
 # Device Package SDK
 
+[Documentation](../README.md) · [Getting started](../guides/getting-started.md) · [Adapters](../guides/adapters.md) · [Device models](../device-models/README.md) · [Troubleshooting](../guides/troubleshooting.md)
+
 For the complete visual behavior node, port, transition, and parameter
 contract, see the
 [Device behavior flow reference](../device-models/device-behavior-flow-reference.md).
@@ -9,12 +11,21 @@ that developers copy into or remove from `device-models/`, publish, validate,
 and configure in the server. No resource inside a package is referenced by a
 repository-global path.
 
-Create and validate packages with the public CLI:
+Create, validate, package, and publish packages with the public CLI:
 
 ```bash
+# Scaffold and validate
 cargo run -p vds-cli -- device-package new ./my-sensor \
   --id my-sensor --name "My Sensor" --bus i2c
 cargo run -p vds-cli -- device-package validate ./my-sensor
+
+# Pack and unpack portable .tar.gz archives
+cargo run -p vds-cli -- device-package pack ./my-sensor --output ./my-sensor-0.1.0.tar.gz
+cargo run -p vds-cli -- device-package unpack ./my-sensor-0.1.0.tar.gz --output ./unpacked-sensor
+
+# Push and pull to/from OCI registries (ghcr.io)
+cargo run -p vds-cli -- device-package push ./my-sensor --target ghcr.io/my-org/vds4e-devices/my-sensor:0.1.0
+cargo run -p vds-cli -- device-package install ghcr.io/my-org/vds4e-devices/my-sensor:0.1.0
 ```
 
 The versioned JSON contract is
@@ -120,6 +131,24 @@ authoritative check that a configured runtime driver is executable.
 3. Add an editable behavior flow and deterministic scenarios as needed.
 4. Run `vds-cli device-package validate <directory>`.
 5. Add the directory to `device_packages` in `config/vds-server.yaml`.
+6. Start the server and run package scenarios against the authoritative
+   runtime.
+
+The scaffold writes a starting model; the validator checks package integrity,
+while server startup also validates the runtime model contract.
+
+## Documenting a package
+
+The package `README.md` is its reference page. Start from
+[`tools/docs/templates/device-readme.md`](../../tools/docs/templates/device-readme.md),
+keep the `generated:device` markers, and regenerate the tables after changing
+YAML:
+
+```shell
+python3 tools/docs/device_docs.py path/to/package
+```
+
+See the [device model index](../device-models/README.md) for existing packages.
 
 ## Operating-system package store
 
@@ -132,12 +161,6 @@ Installed example copies contain a `.vds4e-managed-example` marker and are
 refreshed on subsequent loads. An existing unmarked directory with the same
 package ID is never overwritten. Set `VDS4E_DEVICE_STORE` to use a different
 store root in CI, containers, or development environments.
-6. Start the server and run package scenarios against the authoritative
-   runtime.
-
-The scaffold's non-SPI models are structural starting points until their
-runtime drivers land; the validator deliberately validates package integrity,
-while server startup additionally validates the runtime model contract.
 
 ## Portability and lifecycle
 
@@ -151,7 +174,7 @@ Package consumers must:
 
 - resolve only manifest-declared relative paths;
 - reject resources escaping the package root;
-- ignore no unknown top-level fields (schema upgrades must be explicit);
+- reject unknown top-level fields (schema upgrades must be explicit);
 - treat `api_version` as the compatibility boundary;
 - keep package contents read-only at runtime;
 - use semantic versions for package releases.

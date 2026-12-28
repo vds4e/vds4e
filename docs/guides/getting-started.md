@@ -1,5 +1,7 @@
 # Getting started
 
+[Documentation](../README.md) · [Adapters](adapters.md) · [Device models](../device-models/README.md) · [Troubleshooting](troubleshooting.md)
+
 This guide covers prerequisites, the development workspace, and the staged
 build. Return to the [README](../../README.md) for the project overview.
 
@@ -125,14 +127,8 @@ I²C CUSE helpers. It is not the staged production build.
 
 ## Install a release package
 
-GitHub Releases provide an `amd64` Debian package. After downloading the release
-asset, install it with:
-
-```shell
-sudo apt install ./vds4e_<version>_amd64.deb
-vds4e --check-config
-vds4e
-```
+[Installing a release](installation.md) covers the one-line installer, manual
+download and verification, supported systems, upgrades and removal.
 
 The package includes the server, CLI, host adapters, Web UI, schemas, bundled
 device models, and example tools. It does not automatically load `cuse` or
@@ -142,12 +138,6 @@ privileges described above.
 The packaged server serves the built Web UI at `http://127.0.0.1:8080/`.
 A systemd unit is also installed; enable it explicitly with
 `sudo systemctl enable --now vds4e` if a background service is preferred.
-
-Each release also publishes a matching `.deb.sha256` file. Verify it with:
-
-```shell
-sha256sum --check vds4e_<version>_amd64.deb.sha256
-```
 
 ## Staged build and installation
 
@@ -181,4 +171,5 @@ pipeline does not need to run after every isolated change.
 - [Build your first virtual I²C device](../tutorials/first-virtual-device.md).
 - [Use the control-plane API and WebSocket event stream](api.md).
 - Choose a host-interface guide: [SPI](spi.md), [I²C](i2c.md),
-  [GPIO](gpio.md) or [UART](uart.md).
+  [GPIO](gpio.md), [UART](uart.md) or [Ethernet](ethernet.md).
+- Look up a [device model](../device-models/README.md).
