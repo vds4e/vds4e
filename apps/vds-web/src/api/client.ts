@@ -16,6 +16,7 @@ import type {
   Health,
   ImportedDevicePackage,
   ImportDevicePackageFile,
+  RegistryPackage,
   RunRecord,
   ScenarioDocument,
   ScenarioResult,
@@ -96,11 +97,22 @@ export const api = {
     }),
   deviceTemplates: () => request<DeviceTemplate[]>('/device-models'),
   devicePackages: () => request<ImportedDevicePackage[]>('/device-packages'),
+  uninstallDevicePackage: (id: string) =>
+    request<void>(`/device-packages/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
   importDevicePackage: (files: ImportDevicePackageFile[]) =>
     request<ImportedDevicePackage>('/device-packages/import', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ files }),
+    }),
+  registryPackages: () => request<RegistryPackage[]>('/registry/packages'),
+  installRegistryPackage: (image: string) =>
+    request<ImportedDevicePackage>('/registry/install', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ image }),
     }),
   createDevice: (input: CreateDeviceInput) =>
     request<Device>('/devices', {

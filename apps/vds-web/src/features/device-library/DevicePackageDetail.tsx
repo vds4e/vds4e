@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
 import { useDeviceCommands, useDeviceTemplates, useRegisters } from '../../api/queries'
@@ -11,6 +11,8 @@ import type { PackageInstance } from './packageInstances'
 interface DevicePackageDetailProps {
   item: LibraryPackage
   instance?: PackageInstance
+  onUninstall?: (item: LibraryPackage) => void
+  uninstalling?: boolean
 }
 
 function countLabel(query: { data?: unknown[]; isPending: boolean; isError: boolean }) {
@@ -33,7 +35,7 @@ function RuntimeFacts({ instance }: { instance: PackageInstance & { device: NonN
   )
 }
 
-export function DevicePackageDetail({ item, instance }: DevicePackageDetailProps) {
+export function DevicePackageDetail({ item, instance, onUninstall, uninstalling }: DevicePackageDetailProps) {
   const templates = useDeviceTemplates()
   const template = templates.data?.find((candidate) => candidate.id === item.id)
 
@@ -45,16 +47,32 @@ export function DevicePackageDetail({ item, instance }: DevicePackageDetailProps
           <h2>{item.name}</h2>
           <span className="dl-detail-sub">
             <code>{item.id}</code>
-            <BusTag bus={item.bus} />
-            <code>v{item.version}</code>
+            {item.bus && <BusTag bus={item.bus} />}
+            {item.version && <code>v{item.version}</code>}
           </span>
         </div>
-        <Link className="button button-primary dl-detail-action" to="/devices?add=1">
-          <Plus aria-hidden="true" size={13} /> Add Device
-        </Link>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+          {onUninstall && (
+            <button
+              className="button button-danger"
+              disabled={uninstalling}
+              onClick={() => onUninstall(item)}
+              title="Uninstall package from device store"
+              type="button"
+            >
+              <Trash2 aria-hidden="true" size={13} /> {uninstalling ? 'Removing…' : 'Uninstall'}
+            </button>
+          )}
+          {!item.error && (
+            <Link className="button button-primary dl-detail-action" to="/devices?add=1">
+              <Plus aria-hidden="true" size={13} /> Add Device
+            </Link>
+          )}
+        </div>
       </header>
 
       <div className="dl-detail-body">
+        {item.error && <p className="inline-alert error" role="alert">This package cannot be used: {item.error}</p>}
         <section className="dl-section">
           <h3 className="panel-section-title">Package</h3>
           <dl className="kv-grid dl-kv">
@@ -62,9 +80,9 @@ export function DevicePackageDetail({ item, instance }: DevicePackageDetailProps
             <div><dt>Display name</dt><dd>{item.name}</dd></div>
             {template && template.name !== item.name && <div><dt>Model name</dt><dd>{template.name}</dd></div>}
             <div><dt>Version</dt><dd className="mono">{item.version}</dd></div>
-            <div><dt>Bus</dt><dd className="mono">{item.bus.toUpperCase()}</dd></div>
+            <div><dt>Bus</dt><dd className="mono">{item.bus.toUpperCase() || '—'}</dd></div>
             <div><dt>Runtime model</dt><dd className="mono">{template?.model ?? '—'}</dd></div>
-            <div><dt>Status</dt><dd className="package-install-state"><strong>Installed</strong></dd></div>
+            <div><dt>Status</dt><dd className="package-install-state"><strong>{item.error ? 'Invalid' : 'Installed'}</strong></dd></div>
             <div><dt>Image asset</dt><dd className="mono">{item.image ? 'yes' : 'none'}</dd></div>
             <div><dt>Store path</dt><dd className="mono" title="Default package store; VDS4E_DEVICE_STORE overrides it">{item.storePath}</dd></div>
           </dl>

@@ -6,8 +6,11 @@ mod runs;
 mod telemetry;
 
 mod packages;
+pub use packages::PackageEnvironment;
 use packages::{
-    IMPORT_BODY_LIMIT_BYTES, device_package_image, device_packages, import_device_package,
+    DeviceTemplate, IMPORT_BODY_LIMIT_BYTES, TemplateMap, delete_device_package,
+    device_package_image, device_packages, import_device_package, install_registry_package,
+    registry_packages, template_catalog,
 };
 mod adapter_routes;
 use adapter_routes::{
@@ -53,7 +56,7 @@ use vds_core::{
     clock::SimulatorClock,
     config::ServerConfig,
     device::Device,
-    device_package::{DevicePackage, install_device_package, installed_device_packages},
+    device_package::DevicePackage,
     registry::{DeviceRegistry, DeviceSnapshot},
 };
 use vds_device_model::DeviceModel;
@@ -74,10 +77,13 @@ pub struct ApiState {
     pub runs: Arc<RunManager>,
     pub adapters: Arc<AdapterManager>,
     pub config: ServerConfig,
-    device_templates: Arc<HashMap<String, DeviceModel>>,
-    device_template_images: Arc<HashMap<String, String>>,
-    device_flows: Arc<HashMap<String, serde_json::Value>>,
-    device_template_instances: Arc<RwLock<HashMap<String, String>>>,
+    /// Templates of the configured packages; installed ones are read on demand.
+    configured_templates: Arc<TemplateMap>,
+    /// Template each runtime device was created from, by device ID.
+    device_instances: Arc<RwLock<TemplateMap>>,
+    /// Keeps a package from being removed while a device is created from it.
+    package_lock: Arc<std::sync::Mutex<()>>,
+    packages: Arc<PackageEnvironment>,
     clock: Arc<dyn SimulatorClock>,
     host_telemetry: Arc<std::sync::Mutex<host_telemetry::HostTelemetrySampler>>,
     web_root: Option<PathBuf>,
@@ -123,47 +129,15 @@ impl ApiState {
                 return Err(format!("duplicate scenario id '{id}'"));
             }
         }
-        let mut device_templates = HashMap::new();
-        let mut device_template_images = HashMap::new();
-        let mut device_template_instances = HashMap::new();
-        let mut device_flows = HashMap::new();
+        let mut templates = TemplateMap::new();
         for package in config
             .resolved_device_packages()
             .map_err(|error| error.to_string())?
         {
-            let model_path = package.model_path();
-            let model = crate::load_package_runtime_model(&package).map_err(|error| {
-                format!(
-                    "invalid device package runtime '{}': {error}",
-                    model_path.display()
-                )
-            })?;
-            crate::validate_device_package_model(&package, &model)?;
-            let template_id = model.device.id.clone();
-            if packages::package_image(&package).is_some() {
-                let package_id = &package.manifest().metadata.id;
-                device_template_images.insert(
-                    template_id.clone(),
-                    format!("/api/v1/device-packages/{package_id}/image"),
-                );
-            }
-            device_templates
-                .entry(template_id.clone())
-                .or_insert_with(|| model.clone());
-            device_template_instances
-                .entry(template_id.clone())
-                .or_insert(template_id);
-            let Some(flow_path) = package.behavior_flow_path() else {
-                continue;
-            };
-            let yaml = fs::read_to_string(&flow_path).map_err(|error| {
-                format!("failed to read flow '{}': {error}", flow_path.display())
-            })?;
-            let yaml_value: serde_yaml::Value = serde_yaml::from_str(&yaml)
-                .map_err(|error| format!("invalid flow '{}': {error}", flow_path.display()))?;
-            let flow = serde_json::to_value(yaml_value)
-                .map_err(|error| format!("invalid flow '{}': {error}", flow_path.display()))?;
-            device_flows.insert(model.device.id, flow);
+            let template = DeviceTemplate::load(&package)?;
+            templates
+                .entry(template.id().to_owned())
+                .or_insert_with(|| Arc::new(template));
         }
         Ok(Self {
             registry,
@@ -172,16 +146,23 @@ impl ApiState {
             runs: Arc::new(RunManager::default()),
             adapters: Arc::new(AdapterManager::system_ephemeral(&config)),
             config,
-            device_templates: Arc::new(device_templates),
-            device_template_images: Arc::new(device_template_images),
-            device_flows: Arc::new(device_flows),
-            device_template_instances: Arc::new(RwLock::new(device_template_instances)),
+            device_instances: Arc::new(RwLock::new(templates.clone())),
+            configured_templates: Arc::new(templates),
+            package_lock: Arc::default(),
+            packages: Arc::new(PackageEnvironment::default()),
             clock,
             host_telemetry: Arc::new(std::sync::Mutex::new(
                 host_telemetry::HostTelemetrySampler::new(),
             )),
             web_root: discover_web_root(),
         })
+    }
+
+    /// Replaces where device packages are stored and fetched from.
+    #[must_use]
+    pub fn with_package_environment(mut self, environment: PackageEnvironment) -> Self {
+        self.packages = Arc::new(environment);
+        self
     }
 }
 
@@ -193,6 +174,10 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/v1/device-models", get(device_templates))
         .route("/api/v1/device-packages", get(device_packages))
         .route(
+            "/api/v1/device-packages/{id}",
+            delete(delete_device_package),
+        )
+        .route(
             "/api/v1/device-packages/{id}/image",
             get(device_package_image),
         )
@@ -200,6 +185,8 @@ pub fn router(state: ApiState) -> Router {
             "/api/v1/device-packages/import",
             post(import_device_package).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT_BYTES)),
         )
+        .route("/api/v1/registry/packages", get(registry_packages))
+        .route("/api/v1/registry/install", post(install_registry_package))
         .route("/api/v1/adapters", get(adapters).post(create_adapter))
         .route("/api/v1/adapters/{id}/load", post(load_adapter))
         .route("/api/v1/adapters/{id}/unload", post(unload_adapter))

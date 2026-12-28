@@ -2,6 +2,7 @@
 /.vds4e-build/
 /examples/micron-mt25ql256-embedded/mt25ql256_tool
 /examples/atmel-at24c256-embedded/at24c256_tool
+/examples/bosch-bme280-embedded/bme280_read
 *.db
 *.db-shm
 *.db-wal
@@ -11,6 +12,7 @@
 .vscode/
 node_modules/
 dist/
+__pycache__/
 device-models/**/runtime-data/*
 !device-models/**/runtime-data/README.md
 

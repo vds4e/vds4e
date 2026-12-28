@@ -66,7 +66,7 @@ pub fn load_registry_with_clock(
             "i2c" if model.device.model == "at24c-eeprom" => {
                 Arc::new(model.into_at24c_device_with_clock(Arc::clone(&clock))?)
             }
-            "i2c" => Arc::new(model.into_i2c_device()?),
+            "i2c" => Arc::new(model.into_i2c_device_with_clock(Arc::clone(&clock))?),
             "uart" => Arc::new(model.into_uart_device()?),
             _ => Arc::new(model.into_spi_device_with_clock(Arc::clone(&clock))?),
         };
@@ -852,8 +852,10 @@ fn handle_i2c_request(
         })
         .collect::<Vec<_>>();
     match registry.transfer_i2c(&i2c.device_id, &messages) {
-        Ok(reads) => {
-            let response = reads.iter().flatten().copied().collect::<Vec<_>>();
+        Ok(transfer) => {
+            let response = transfer.reads.concat();
+            log_device_events(&i2c.device_id, &transfer.events);
+            publish_device_events(events, &i2c.device_id, &transfer.events, virtual_time_ns);
             transaction.response.clone_from(&response);
             let _ = events.publish(EventDraft {
                 virtual_time_ns,
@@ -870,11 +872,12 @@ fn handle_i2c_request(
             ServerResponse {
                 request_id,
                 result: Some(server_response::Result::I2cTransfer(I2cTransferResponse {
-                    reads,
+                    reads: transfer.reads,
                 })),
             }
         }
         Err(error) => {
+            report_fault_failure(events, &i2c.device_id, &error);
             let (code, code_name) = protocol_error_code(&error);
             transaction.result = TransactionResult::Error {
                 code: code_name,
@@ -970,22 +973,7 @@ fn handle_spi_request(
                 code: code_name,
                 message: error.to_string(),
             };
-            if let DeviceError::Fault(failure) = &error {
-                log_fault_failure(&spi.device_id, failure);
-                let _ = events.publish(EventDraft {
-                    virtual_time_ns: failure.virtual_time_ns,
-                    device_id: Some(spi.device_id.clone()),
-                    scenario_run_id: None,
-                    payload: EventPayload::FaultTriggered {
-                        fault_id: failure.fault_id.clone(),
-                        command: failure.command.clone(),
-                        trigger: failure.trigger.to_owned(),
-                        trigger_count: failure.trigger_count,
-                        action: failure.action.to_owned(),
-                        result: "applied".to_owned(),
-                    },
-                });
-            }
+            report_fault_failure(events, &spi.device_id, &error);
             let _ = events.publish(EventDraft {
                 virtual_time_ns,
                 device_id: Some(spi.device_id.clone()),
@@ -1037,6 +1025,27 @@ fn decode_spi_wire(
             .map_err(|_| "SPI dummy-cycle count exceeds 16 bits".to_owned())?,
         lsb_first: wire.lsb_first,
     })
+}
+
+/// Logs and publishes the fault behind a failed transfer, if there is one.
+fn report_fault_failure(events: &EventBus, device_id: &str, error: &DeviceError) {
+    let DeviceError::Fault(failure) = error else {
+        return;
+    };
+    log_fault_failure(device_id, failure);
+    let _ = events.publish(EventDraft {
+        virtual_time_ns: failure.virtual_time_ns,
+        device_id: Some(device_id.to_owned()),
+        scenario_run_id: None,
+        payload: EventPayload::FaultTriggered {
+            fault_id: failure.fault_id.clone(),
+            command: failure.command.clone(),
+            trigger: failure.trigger.to_owned(),
+            trigger_count: failure.trigger_count,
+            action: failure.action.to_owned(),
+            result: "applied".to_owned(),
+        },
+    });
 }
 
 fn publish_device_events(

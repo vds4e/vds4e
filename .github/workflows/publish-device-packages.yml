@@ -1,0 +1,36 @@
+name: Publish Device Packages to GHCR
+
+on:
+  workflow_dispatch:
+  # Called by release.yml: a release created with GITHUB_TOKEN raises no
+  # `release` event. The trigger below covers releases published by a person.
+  workflow_call:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-device-packages
+  cancel-in-progress: false
+
+jobs:
+  publish-packages:
+    name: Publish Device Packages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.91.1
+
+      - name: Publish all example device packages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
+        run: scripts/publish-all-packages.sh "$REPOSITORY_OWNER"

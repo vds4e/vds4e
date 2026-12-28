@@ -833,3 +833,16 @@ async fn websocket_delivers_ordered_replay_after_event_id() {
     assert_eq!(event[0]["event_id"], third.event_id);
     server.abort();
 }
+
+#[tokio::test]
+async fn registry_packages_endpoint_lists_all_catalog_entries() {
+    let app = router(state());
+    let (status, packages) = json_request(app, "GET", "/api/v1/registry/packages").await;
+    assert_eq!(status, StatusCode::OK);
+    let array = packages.as_array().unwrap();
+    assert!(array.len() >= 10);
+    let ids: Vec<&str> = array.iter().filter_map(|p| p["id"].as_str()).collect();
+    assert!(ids.contains(&"atmel-at24c128"));
+    assert!(ids.contains(&"micron-mt25ql256aba8esf-0sit"));
+    assert!(ids.contains(&"ethernet-icmp-host"));
+}

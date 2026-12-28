@@ -16,6 +16,12 @@ describe('device library', () => {
           { id: 'atmel-at24c256', name: 'Atmel AT24C256', version: '1.0.0', bus: 'i2c' },
         ]), { status: 200, headers: { 'Content-Type': 'application/json' } })
       }
+      if (url.endsWith('/api/v1/registry/packages')) {
+        return new Response(JSON.stringify([
+          { id: 'atmel-at24c128', name: 'Atmel AT24C128', version: '1.0.0', bus: 'i2c', image: 'ghcr.io/vds4e/vds4e-atmel-at24c128:1.0.0' },
+          { id: 'ethernet-icmp-host', name: 'Ethernet ICMP Host', version: '0.1.0', bus: 'ethernet', image: 'ghcr.io/vds4e/vds4e-ethernet-icmp-host:0.1.0' },
+        ]), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
       if (url.endsWith('/api/v1/device-packages/import')) {
         return new Response(JSON.stringify({
           id: 'imported-sensor',
@@ -75,5 +81,56 @@ describe('device library', () => {
       '/api/v1/device-packages/import',
       expect.objectContaining({ method: 'POST' }),
     ))
+  })
+
+  it('switches to the registry tab, searches and views package details', async () => {
+    renderRoute(<DeviceLibraryPage />)
+
+    expect(await screen.findByRole('button', { name: /Installed/i })).toBeInTheDocument()
+    const registryTab = screen.getByRole('button', { name: /Registry/i })
+    await userEvent.click(registryTab)
+
+    expect(await screen.findByText('ghcr.io/vds4e/vds4e-atmel-at24c128:1.0.0')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Ethernet ICMP Host/i })).toBeInTheDocument()
+
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search device packages' }), 'icmp')
+    expect(screen.getByRole('button', { name: /Ethernet ICMP Host/i })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Atmel AT24C128/i })).not.toBeInTheDocument()
+  })
+
+  it('uninstalls a package and shows why the server refused', async () => {
+    const answers = [
+      new Response(JSON.stringify({ code: 'device_package_in_use', message: 'in use by device(s): sensor-a' }), { status: 409 }),
+      new Response(null, { status: 204 }),
+    ]
+    const catalogFetch = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (input, init) =>
+      init?.method === 'DELETE' ? answers.shift()! : catalogFetch(input, init))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    renderRoute(<DeviceLibraryPage />)
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Uninstall' }))
+    expect(await screen.findByText('in use by device(s): sensor-a')).toBeInTheDocument()
+    expect(screen.getByText('2 local packages')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Uninstall' }))
+    expect(await screen.findByText('1 local package')).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledWith(
+      '/api/v1/device-packages/micron-mt25ql256aba8esf-0sit',
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+  })
+
+  it('shows why an installed package cannot be used', async () => {
+    vi.mocked(fetch).mockImplementation(async (input) => new Response(JSON.stringify(
+      String(input).endsWith('/api/v1/device-packages')
+        ? [{ id: 'broken', name: 'broken', version: '', bus: '', error: 'manifest is not valid' }]
+        : [],
+    ), { status: 200 }))
+    renderRoute(<DeviceLibraryPage />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('manifest is not valid')
+    expect(screen.getByRole('button', { name: 'Uninstall' })).toBeEnabled()
+    expect(screen.queryByRole('link', { name: 'Add Device' })).not.toBeInTheDocument()
   })
 })

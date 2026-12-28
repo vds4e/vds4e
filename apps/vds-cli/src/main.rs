@@ -1,5 +1,10 @@
 use std::{env, fmt::Write as _, fs, path::PathBuf, process::ExitCode, sync::Arc};
 
+mod doctor;
+mod oci;
+mod package;
+mod sha256;
+
 use tokio::net::UnixStream;
 use vds_core::{
     clock::ManualClock,
@@ -18,20 +23,53 @@ use vds_scenario::{
     to_junit_xml,
 };
 
+#[derive(Debug)]
 enum Arguments {
+    Doctor(doctor::Arguments),
     SpiTransfer(SpiTransferArguments),
     ScenarioRun(ScenarioRunArguments),
     DevicePackageValidate(PathBuf),
     DevicePackageNew(DevicePackageNewArguments),
+    DevicePackagePack {
+        path: PathBuf,
+        output: Option<PathBuf>,
+    },
+    DevicePackageUnpack {
+        archive: PathBuf,
+        output: PathBuf,
+    },
+    DevicePackagePush {
+        path: PathBuf,
+        target: oci::OciReference,
+        token: Option<String>,
+    },
+    DevicePackagePull {
+        target: oci::OciReference,
+        output: PathBuf,
+        token: Option<String>,
+    },
+    DevicePackageInstall {
+        target: oci::OciReference,
+        output_dir: Option<PathBuf>,
+        config: Option<PathBuf>,
+        token: Option<String>,
+    },
+    DevicePackageList {
+        owner: String,
+        token: Option<String>,
+    },
+    DevicePackageUninstall(String),
     ImportDts(ImportDtsArguments),
 }
 
+#[derive(Debug)]
 struct ImportDtsArguments {
     source: PathBuf,
     output: PathBuf,
     include_disabled: bool,
 }
 
+#[derive(Debug)]
 struct SpiTransferArguments {
     socket: PathBuf,
     device_id: String,
@@ -40,6 +78,7 @@ struct SpiTransferArguments {
     wire: SpiWireConfig,
 }
 
+#[derive(Debug)]
 struct ScenarioRunArguments {
     scenario: PathBuf,
     config: PathBuf,
@@ -49,6 +88,7 @@ struct ScenarioRunArguments {
     revision: u64,
 }
 
+#[derive(Debug)]
 struct DevicePackageNewArguments {
     path: PathBuf,
     id: String,
@@ -60,17 +100,28 @@ impl Arguments {
     fn parse() -> Result<Self, String> {
         let mut args = env::args().skip(1);
         match args.next().as_deref() {
+            Some("doctor") => doctor::Arguments::parse(args).map(Self::Doctor),
             Some("spi-transfer") => Self::parse_spi_transfer(args).map(Self::SpiTransfer),
             Some("scenario") if args.next().as_deref() == Some("run") => {
                 Self::parse_scenario_run(args).map(Self::ScenarioRun)
             }
-            Some("device-package") => match args.next().as_deref() {
+            Some("device-package" | "package") => match args.next().as_deref() {
                 Some("validate") => args
                     .next()
                     .map(PathBuf::from)
                     .map(Self::DevicePackageValidate)
                     .ok_or_else(|| "package path is required".to_owned()),
                 Some("new") => Self::parse_device_package_new(args).map(Self::DevicePackageNew),
+                Some("pack") => Self::parse_device_package_pack(args),
+                Some("unpack") => Self::parse_device_package_unpack(args),
+                Some("push") => Self::parse_device_package_push(args),
+                Some("pull") => Self::parse_device_package_pull(args),
+                Some("install") => Self::parse_device_package_install(args),
+                Some("uninstall" | "remove") => args
+                    .next()
+                    .map(Self::DevicePackageUninstall)
+                    .ok_or_else(|| "package ID is required".to_owned()),
+                Some("list") => Self::parse_device_package_list(args),
                 Some(command) => Err(format!("unknown device-package command: {command}")),
                 None => Err("device-package command is required".to_owned()),
             },
@@ -256,6 +307,132 @@ impl Arguments {
             bus: bus.ok_or_else(|| "--bus is required".to_owned())?,
         })
     }
+
+    fn parse_device_package_pack(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
+        let path = args
+            .next()
+            .map(PathBuf::from)
+            .ok_or_else(|| "package path is required".to_owned())?;
+        let mut output = None;
+        while let Some(argument) = args.next() {
+            match argument.as_str() {
+                "--output" => output = Some(PathBuf::from(required_value(&mut args, "--output")?)),
+                unknown => return Err(format!("unknown argument: {unknown}")),
+            }
+        }
+        Ok(Self::DevicePackagePack { path, output })
+    }
+
+    fn parse_device_package_unpack(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
+        let archive = args
+            .next()
+            .map(PathBuf::from)
+            .ok_or_else(|| "archive path is required".to_owned())?;
+        let mut output = None;
+        while let Some(argument) = args.next() {
+            match argument.as_str() {
+                "--output" => output = Some(PathBuf::from(required_value(&mut args, "--output")?)),
+                unknown => return Err(format!("unknown argument: {unknown}")),
+            }
+        }
+        Ok(Self::DevicePackageUnpack {
+            archive,
+            output: output.ok_or_else(|| "--output directory is required".to_owned())?,
+        })
+    }
+
+    fn parse_device_package_push(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
+        let path = args
+            .next()
+            .map(PathBuf::from)
+            .ok_or_else(|| "package directory or archive path is required".to_owned())?;
+        let mut target = None;
+        let mut token = None;
+        while let Some(argument) = args.next() {
+            match argument.as_str() {
+                "--target" => {
+                    let val = required_value(&mut args, "--target")?;
+                    target = Some(oci::OciReference::parse(&val)?);
+                }
+                "--token" => token = Some(required_value(&mut args, "--token")?),
+                unknown => return Err(format!("unknown argument: {unknown}")),
+            }
+        }
+        Ok(Self::DevicePackagePush {
+            path,
+            target: target.ok_or_else(|| {
+                "--target reference is required (e.g. ghcr.io/org/repo:tag)".to_owned()
+            })?,
+            token,
+        })
+    }
+
+    fn parse_device_package_pull(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
+        let target_str = args
+            .next()
+            .ok_or_else(|| "OCI reference is required (e.g. ghcr.io/org/repo:tag)".to_owned())?;
+        let target = oci::OciReference::parse(&target_str)?;
+        let mut output = None;
+        let mut token = None;
+        while let Some(argument) = args.next() {
+            match argument.as_str() {
+                "--output" => output = Some(PathBuf::from(required_value(&mut args, "--output")?)),
+                "--token" => token = Some(required_value(&mut args, "--token")?),
+                unknown => return Err(format!("unknown argument: {unknown}")),
+            }
+        }
+        Ok(Self::DevicePackagePull {
+            target,
+            output: output.ok_or_else(|| "--output directory is required".to_owned())?,
+            token,
+        })
+    }
+
+    fn parse_device_package_install(
+        mut args: impl Iterator<Item = String>,
+    ) -> Result<Self, String> {
+        let target_str = args
+            .next()
+            .ok_or_else(|| "OCI reference is required (e.g. ghcr.io/org/repo:tag)".to_owned())?;
+        let target = oci::OciReference::parse(&target_str)?;
+        let mut output_dir = None;
+        let mut config = None;
+        let mut token = None;
+        while let Some(argument) = args.next() {
+            match argument.as_str() {
+                "--output" | "--output-dir" => {
+                    output_dir = Some(PathBuf::from(required_value(&mut args, argument.as_str())?));
+                }
+                "--config" => config = Some(PathBuf::from(required_value(&mut args, "--config")?)),
+                "--token" => token = Some(required_value(&mut args, "--token")?),
+                unknown => return Err(format!("unknown argument: {unknown}")),
+            }
+        }
+        Ok(Self::DevicePackageInstall {
+            target,
+            output_dir,
+            config,
+            token,
+        })
+    }
+
+    fn parse_device_package_list(mut args: impl Iterator<Item = String>) -> Result<Self, String> {
+        let mut owner = None;
+        let mut token = None;
+        while let Some(argument) = args.next() {
+            match argument.as_str() {
+                "--token" => token = Some(required_value(&mut args, "--token")?),
+                val if !val.starts_with("--") && owner.is_none() => {
+                    owner = Some(val.to_owned());
+                }
+                unknown => return Err(format!("unknown argument: {unknown}")),
+            }
+        }
+        Ok(Self::DevicePackageList {
+            owner: owner.unwrap_or_else(|| "vds4e".to_owned()),
+            token,
+        })
+    }
 }
 
 fn required_value(args: &mut impl Iterator<Item = String>, option: &str) -> Result<String, String> {
@@ -273,12 +450,20 @@ async fn main() -> ExitCode {
         }
         Err(message) => {
             eprintln!("error: {message}");
-            print_usage();
+            if env::args_os()
+                .nth(1)
+                .is_some_and(|command| command == "doctor")
+            {
+                eprintln!("Usage: vds-cli doctor [--json] [--config PATH]");
+            } else {
+                print_usage();
+            }
             return ExitCode::from(2);
         }
     };
 
     match arguments {
+        Arguments::Doctor(arguments) => doctor::run(&arguments),
         Arguments::SpiTransfer(arguments) => match transfer(arguments).await {
             Ok(rx) => {
                 println!("RX: {}", format_hex(&rx));
@@ -297,6 +482,19 @@ async fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Arguments::ImportDts(arguments) => match import_dts(&arguments) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("error: {error}");
+                ExitCode::FAILURE
+            }
+        },
+        pkg_args => execute_device_package(pkg_args),
+    }
+}
+
+fn execute_device_package(arguments: Arguments) -> ExitCode {
+    match arguments {
         Arguments::DevicePackageValidate(path) => match validate_device_package(&path) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
@@ -311,13 +509,85 @@ async fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Arguments::ImportDts(arguments) => match import_dts(&arguments) {
+        Arguments::DevicePackagePack { path, output } => {
+            match package::pack_device_package(&path, output.as_deref()) {
+                Ok(_) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Arguments::DevicePackageUnpack { archive, output } => {
+            match package::unpack_device_package(&archive, &output) {
+                Ok(_) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Arguments::DevicePackagePush {
+            path,
+            target,
+            token,
+        } => match oci::push_device_package(&target, &path, token.as_deref()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("error: {error}");
                 ExitCode::FAILURE
             }
         },
+        Arguments::DevicePackagePull {
+            target,
+            output,
+            token,
+        } => match oci::pull_device_package(&target, &output, token.as_deref()) {
+            Ok(_) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("error: {error}");
+                ExitCode::FAILURE
+            }
+        },
+        Arguments::DevicePackageInstall {
+            target,
+            output_dir,
+            config,
+            token,
+        } => match oci::install_device_package(
+            &target,
+            output_dir.as_deref(),
+            config.as_deref(),
+            token.as_deref(),
+        ) {
+            Ok(_) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("error: {error}");
+                ExitCode::FAILURE
+            }
+        },
+        Arguments::DevicePackageList { owner, token } => {
+            match oci::list_packages(&owner, token.as_deref()) {
+                Ok(_) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Arguments::DevicePackageUninstall(id) => {
+            match vds_core::device_package::uninstall_device_package(&id) {
+                Ok(path) => {
+                    println!("uninstalled device package '{id}' from {}", path.display());
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        _ => ExitCode::FAILURE,
     }
 }
 
@@ -1016,7 +1286,7 @@ fn parse_lane(value: &str) -> Result<i32, String> {
 
 fn print_usage() {
     println!(
-        "vds-cli\n\nUSAGE:\n    vds-cli spi-transfer --socket PATH --device ID --tx HEX [--rx-length N] [--mode 0..3] [--bits N] [--speed-hz HZ] [--command-width 1|2|4] [--address-width 1|2|4] [--data-width 1|2|4] [--rate str|dtr] [--dummy-cycles N] [--lsb-first]\n    vds-cli scenario run SCENARIO [--config PATH] [--json-output PATH] [--junit-output PATH] [--run-id ID] [--revision N]\n    vds-cli device-package validate PATH\n    vds-cli device-package new PATH --id ID --name NAME --bus BUS\n    vds-cli import dts SOURCE.dts --output DIR [--include-disabled]"
+        "vds-cli\n\nUSAGE:\n    vds-cli doctor [--json] [--config PATH]\n    vds-cli spi-transfer --socket PATH --device ID --tx HEX [--rx-length N] [--mode 0..3] [--bits N] [--speed-hz HZ] [--command-width 1|2|4] [--address-width 1|2|4] [--data-width 1|2|4] [--rate str|dtr] [--dummy-cycles N] [--lsb-first]\n    vds-cli scenario run SCENARIO [--config PATH] [--json-output PATH] [--junit-output PATH] [--run-id ID] [--revision N]\n    vds-cli device-package validate PATH\n    vds-cli device-package new PATH --id ID --name NAME --bus BUS\n    vds-cli package pack PATH [--output ARCHIVE.tar.gz]\n    vds-cli package unpack ARCHIVE.tar.gz --output DIR\n    vds-cli package push PATH --target REPO:TAG [--token TOKEN]\n    vds-cli package pull REPO:TAG --output DIR [--token TOKEN]\n    vds-cli package install REPO:TAG [--output DIR] [--config vds-server.yaml] [--token TOKEN]\n    vds-cli package uninstall ID\n    vds-cli package list [OWNER] [--token TOKEN]\n    vds-cli import dts SOURCE.dts --output DIR [--include-disabled]"
     );
 }
 
@@ -1025,7 +1295,7 @@ mod tests {
     use std::{fs, path::PathBuf};
 
     use super::{
-        DeviceBusKind, DevicePackage, DevicePackageNewArguments, ImportDtsArguments,
+        Arguments, DeviceBusKind, DevicePackage, DevicePackageNewArguments, ImportDtsArguments,
         ScenarioRunArguments, create_device_package, import_dts, package_id, parse_hex,
         run_scenario,
     };
@@ -1242,5 +1512,49 @@ gpio0: gpio@48000000 {
         assert_eq!(package_id("BME280_76"), "bme280-76");
         assert_eq!(package_id("--x..y--"), "x-y");
         assert_eq!(package_id("__"), "device");
+    }
+
+    #[test]
+    fn parses_device_package_commands() {
+        let default_list = Arguments::parse_device_package_list(Vec::new().into_iter()).unwrap();
+        match default_list {
+            Arguments::DevicePackageList { owner, token } => {
+                assert_eq!(owner, "vds4e");
+                assert_eq!(token, None);
+            }
+            _ => panic!("unexpected arguments variant"),
+        }
+
+        let list_args = vec!["custom-org".to_owned()];
+        let parsed = Arguments::parse_device_package_list(list_args.into_iter()).unwrap();
+        match parsed {
+            Arguments::DevicePackageList { owner, token } => {
+                assert_eq!(owner, "custom-org");
+                assert_eq!(token, None);
+            }
+            _ => panic!("unexpected arguments variant"),
+        }
+
+        let push_args = vec![
+            "my-device".to_owned(),
+            "--target".to_owned(),
+            "ghcr.io/haknkayaa/vds4e-my-device:1.0.0".to_owned(),
+            "--token".to_owned(),
+            "secret".to_owned(),
+        ];
+        let parsed_push = Arguments::parse_device_package_push(push_args.into_iter()).unwrap();
+        match parsed_push {
+            Arguments::DevicePackagePush {
+                path,
+                target,
+                token,
+            } => {
+                assert_eq!(path, PathBuf::from("my-device"));
+                assert_eq!(target.repository, "haknkayaa/vds4e-my-device");
+                assert_eq!(target.tag, "1.0.0");
+                assert_eq!(token.as_deref(), Some("secret"));
+            }
+            _ => panic!("unexpected arguments variant"),
+        }
     }
 }

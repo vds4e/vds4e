@@ -47,11 +47,22 @@ export interface ImportDevicePackageFile {
 }
 
 export interface ImportedDevicePackage {
+  /** Why the store entry cannot be used; absent for a usable package. */
+  error?: string
   id: string
   name: string
   version: string
   bus: string
   image_url?: string | null
+}
+
+export interface RegistryPackage {
+  id: string
+  name: string
+  version: string
+  bus: string
+  description?: string
+  image: string
 }
 
 export interface CreateDeviceInput {

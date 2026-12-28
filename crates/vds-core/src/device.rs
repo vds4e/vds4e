@@ -64,6 +64,16 @@ pub struct I2cMessage {
     pub read_length: usize,
 }
 
+/// Successful atomic I2C transfer.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct I2cTransfer {
+    /// One entry per read message, in request order.
+    pub reads: Vec<Vec<u8>>,
+    /// Addresses of declared registers the transfer read or wrote.
+    pub registers: Vec<u64>,
+    pub events: Vec<DeviceEvent>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct GpioLineSnapshot {
     pub offset: u16,
@@ -276,13 +286,12 @@ pub trait Device: Send + Sync {
 
     /// Executes an atomic sequence of addressed I2C messages.
     ///
-    /// Read messages use `read_length`; write messages use `data`. The returned
-    /// vector contains one entry per read message in request order.
+    /// Read messages use `read_length`; write messages use `data`.
     ///
     /// # Errors
     /// Returns a device error when the message sequence is malformed or the
     /// device rejects a register access.
-    fn transfer_i2c(&self, _messages: &[I2cMessage]) -> Result<Vec<Vec<u8>>, DeviceError> {
+    fn transfer_i2c(&self, _messages: &[I2cMessage]) -> Result<I2cTransfer, DeviceError> {
         Err(DeviceError::InvalidRequest(format!(
             "device '{}' does not support I2C transfers",
             self.id()

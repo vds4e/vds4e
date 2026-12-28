@@ -17,7 +17,7 @@ version = "0.1.2"
 edition = "2024"
 rust-version = "1.91.1"
 license = "Apache-2.0"
-repository = "https://github.com/haknkayaa/VirtualDeviceSimulatorForEmbedded"
+repository = "https://github.com/vds4e/vds4e"
 
 [workspace.dependencies]
 axum = { version = "0.8.9", features = ["ws"] }

@@ -37,10 +37,12 @@ const PackageRow = memo(function PackageRow({ item, instance, selected, onSelect
         <strong className="truncate">{item.name}</strong>
         <code className="truncate">{item.id}</code>
       </span>
-      <BusTag bus={item.bus} />
+      {item.bus ? <BusTag bus={item.bus} /> : <span />}
       <code className="dl-row-version">{item.version}</code>
       <span className="dl-row-node truncate">
-        {instance?.nodePath
+        {item.error
+          ? <span className="dl-node-down">invalid</span>
+          : instance?.nodePath
           ? <code className={instance.exposed ? '' : 'dl-node-down'}>{instance.nodePath}</code>
           : <span className="faint">{instance?.device ? 'unbound' : '—'}</span>}
       </span>

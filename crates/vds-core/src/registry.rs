@@ -172,7 +172,7 @@ impl DeviceRegistry {
         &self,
         device_id: &str,
         messages: &[I2cMessage],
-    ) -> Result<Vec<Vec<u8>>, DeviceError> {
+    ) -> Result<crate::device::I2cTransfer, DeviceError> {
         crate::device::validate_i2c_transfer_size(messages)?;
         let result = self.device(device_id)?.transfer_i2c(messages);
         self.after_transaction(result)

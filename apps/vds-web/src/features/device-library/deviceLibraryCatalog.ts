@@ -9,6 +9,7 @@ export interface LibraryPackage {
   /** Default package-store location; VDS4E_DEVICE_STORE overrides it on the server. */
   storePath: string
   image?: { alt: string; src: string }
+  error?: string
 }
 
 export function libraryPackageFromApi(devicePackage: ImportedDevicePackage): LibraryPackage {
@@ -21,6 +22,7 @@ export function libraryPackageFromApi(devicePackage: ImportedDevicePackage): Lib
     image: devicePackage.image_url
       ? { alt: `${devicePackage.name} package image`, src: devicePackage.image_url }
       : undefined,
+    error: devicePackage.error,
   }
 }
 

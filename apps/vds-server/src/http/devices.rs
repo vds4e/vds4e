@@ -1,8 +1,8 @@
 //! HTTP endpoints for device inspection and register operations.
 
 use super::{
-    ApiError, ApiResult, ApiState, Arc, Deserialize, Device, DeviceModel, DeviceSnapshot,
-    EventDraft, EventPayload, Json, Path, Serialize, State, StatusCode,
+    ApiError, ApiResult, ApiState, Arc, Deserialize, Device, DeviceSnapshot, DeviceTemplate,
+    EventDraft, EventPayload, Json, Path, Serialize, State, StatusCode, template_catalog,
 };
 
 #[derive(Serialize)]
@@ -25,38 +25,40 @@ pub(super) struct DeviceTemplateDto {
 pub(super) async fn device_templates(
     State(state): State<ApiState>,
 ) -> Json<Vec<DeviceTemplateDto>> {
-    let mut templates = state
-        .device_templates
-        .iter()
+    let mut templates = template_catalog(&state)
+        .into_iter()
         .map(|(id, template)| DeviceTemplateDto {
-            id: id.clone(),
-            name: template.device.name.clone(),
-            bus: template.device.bus.clone(),
-            model: template.device.model.clone(),
-            image_url: state.device_template_images.get(id).cloned(),
+            id,
+            name: template.model.device.name.clone(),
+            bus: template.model.device.bus.clone(),
+            model: template.model.device.model.clone(),
+            image_url: template.image_url(),
         })
         .collect::<Vec<_>>();
     templates.sort_by(|left, right| left.id.cmp(&right.id));
     Json(templates)
 }
 
+/// The template a runtime device was created from.
+fn instance_template(state: &ApiState, id: &str) -> ApiResult<Arc<DeviceTemplate>> {
+    state
+        .device_instances
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(id)
+        .cloned()
+        .ok_or_else(|| {
+            ApiError::not_found("device_not_found", format!("device '{id}' was not found"))
+        })
+}
+
 pub(super) async fn device_flow(
     State(state): State<ApiState>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<serde_json::Value>> {
-    let instances = state.device_template_instances.read().map_err(|_| {
-        ApiError::conflict(
-            "device_package_state_unavailable",
-            "device package state is unavailable".to_owned(),
-        )
-    })?;
-    let template_id = instances.get(&id).ok_or_else(|| {
-        ApiError::not_found("device_not_found", format!("device '{id}' was not found"))
-    })?;
-    let mut flow = state
-        .device_flows
-        .get(template_id)
-        .cloned()
+    let mut flow = instance_template(&state, &id)?
+        .flow
+        .clone()
         .ok_or_else(|| {
             ApiError::not_found(
                 "device_flow_not_found",
@@ -86,6 +88,10 @@ pub(super) async fn create_device(
             "device_id must be 1-64 ASCII letters, numbers, '.', '_' or '-', and start with a letter or number".to_owned(),
         ));
     }
+    let _packages = state
+        .package_lock
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if state
         .registry
         .snapshots()
@@ -98,16 +104,15 @@ pub(super) async fn create_device(
             format!("device '{}' already exists", request.device_id),
         ));
     }
-    let mut model = state
-        .device_templates
-        .get(&request.template_id)
-        .cloned()
+    let template = template_catalog(&state)
+        .remove(&request.template_id)
         .ok_or_else(|| {
             ApiError::not_found(
                 "device_template_not_found",
                 format!("device template '{}' was not found", request.template_id),
             )
         })?;
+    let mut model = template.model.clone();
     model.device.id.clone_from(&request.device_id);
     let bus = model.device.bus.clone();
     let driver = model.device.model.clone();
@@ -122,7 +127,7 @@ pub(super) async fn create_device(
             .into_at24c_device_with_clock(Arc::clone(&state.clock))
             .map(|device| Arc::new(device) as Arc<dyn Device>),
         ("i2c", _) => model
-            .into_i2c_device()
+            .into_i2c_device_with_clock(Arc::clone(&state.clock))
             .map(|device| Arc::new(device) as Arc<dyn Device>),
         ("uart", _) => model
             .into_uart_device()
@@ -141,10 +146,7 @@ pub(super) async fn create_device(
         id: device.id().to_owned(),
         bus: device.bus_type().to_string(),
         state: device.current_state().map_err(ApiError::device)?,
-        image_url: state
-            .device_template_images
-            .get(&request.template_id)
-            .cloned(),
+        image_url: template.image_url(),
     };
     state.registry.register(device).map_err(|error| {
         if error.to_string().contains("duplicate device id") {
@@ -154,15 +156,10 @@ pub(super) async fn create_device(
         }
     })?;
     state
-        .device_template_instances
+        .device_instances
         .write()
-        .map_err(|_| {
-            ApiError::conflict(
-                "device_package_state_unavailable",
-                "device package state is unavailable".to_owned(),
-            )
-        })?
-        .insert(request.device_id, request.template_id);
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(request.device_id, template);
     Ok((StatusCode::CREATED, Json(snapshot)))
 }
 
@@ -179,12 +176,9 @@ fn valid_device_id(value: &str) -> bool {
 }
 
 fn device_dto(state: &ApiState, value: DeviceSnapshot) -> DeviceDto {
-    let image_url = state
-        .device_template_instances
-        .read()
+    let image_url = instance_template(state, &value.id)
         .ok()
-        .and_then(|instances| instances.get(&value.id).cloned())
-        .and_then(|template_id| state.device_template_images.get(&template_id).cloned());
+        .and_then(|template| template.image_url());
     DeviceDto {
         id: value.id,
         bus: value.bus,
@@ -221,33 +215,12 @@ pub(super) async fn device(
     Ok(Json(device_dto(&state, found)))
 }
 
-fn device_template(state: &ApiState, id: &str) -> ApiResult<DeviceModel> {
-    let instances = state.device_template_instances.read().map_err(|_| {
-        ApiError::conflict(
-            "device_package_state_unavailable",
-            "device package state is unavailable".to_owned(),
-        )
-    })?;
-    let template_id = instances.get(id).ok_or_else(|| {
-        ApiError::not_found("device_not_found", format!("device '{id}' was not found"))
-    })?;
-    state
-        .device_templates
-        .get(template_id)
-        .cloned()
-        .ok_or_else(|| {
-            ApiError::not_found(
-                "device_template_not_found",
-                format!("template metadata for device '{id}' was not found"),
-            )
-        })
-}
-
 pub(super) async fn device_commands(
     State(state): State<ApiState>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Vec<vds_device_model::SpiCommandDefinition>>> {
-    Ok(Json(device_template(&state, &id)?.device.commands.clone()))
+    let template = instance_template(&state, &id)?;
+    Ok(Json(template.model.device.commands.clone()))
 }
 
 #[derive(Serialize)]

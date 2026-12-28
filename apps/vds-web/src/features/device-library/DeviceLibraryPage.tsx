@@ -1,12 +1,16 @@
-import { Download, Search, X } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
+import { Download, Globe, HardDrive, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 import { api } from '../../api/client'
-import { useAdapters, useDevices } from '../../api/queries'
+import { queryKeys, useAdapters, useDevices } from '../../api/queries'
 import { AsyncState } from '../../components/AsyncState'
 import { PageHeader } from '../../components/PageHeader'
+import type { RegistryPackage } from '../../types/api'
 import { DevicePackageDetail } from './DevicePackageDetail'
 import { DevicePackageList } from './DevicePackageList'
+import { RegistryPackageDetail } from './RegistryPackageDetail'
+import { RegistryPackageList } from './RegistryPackageList'
 import { libraryPackageFromApi, matchesPackage, type LibraryPackage } from './deviceLibraryCatalog'
 import { buildPackageInstances } from './packageInstances'
 import './device-library.css'
@@ -20,7 +24,7 @@ function readFileAsBase64(file: File) {
   })
 }
 
-const busFilters = ['all', 'spi', 'i2c', 'gpio', 'uart']
+const busFilters = ['all', 'spi', 'i2c', 'gpio', 'uart', 'ethernet']
 
 interface Notice {
   tone: 'ok' | 'error'
@@ -29,37 +33,90 @@ interface Notice {
 
 export function DeviceLibraryPage() {
   const importInput = useRef<HTMLInputElement>(null)
+  const [tab, setTab] = useState<'installed' | 'registry'>('installed')
   const [query, setQuery] = useState('')
   const [bus, setBus] = useState('all')
   const [selectedId, setSelectedId] = useState('')
+  const [selectedRegistryId, setSelectedRegistryId] = useState('')
   const [catalog, setCatalog] = useState<LibraryPackage[]>([])
+  const [registryCatalog, setRegistryCatalog] = useState<RegistryPackage[]>([])
   const [loading, setLoading] = useState(true)
   const [importing, setImporting] = useState(false)
+  const [installingId, setInstallingId] = useState<string | null>(null)
+  const [uninstallingId, setUninstallingId] = useState<string | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
+  const queryClient = useQueryClient()
   const devices = useDevices()
   const adapters = useAdapters()
 
   useEffect(() => {
-    void api.devicePackages()
-      .then((installed) => {
+    Promise.all([
+      api.devicePackages().catch(() => []),
+      api.registryPackages().catch(() => []),
+    ])
+      .then(([installed, registry]) => {
         const packages = installed.map(libraryPackageFromApi)
         setCatalog(packages)
         setSelectedId((current) => current || packages[0]?.id || '')
+        setRegistryCatalog(registry)
+        setSelectedRegistryId((current) => current || registry[0]?.id || '')
       })
       .catch(() => setNotice({ tone: 'error', text: 'Package service is unavailable' }))
       .finally(() => setLoading(false))
   }, [])
 
+  const installedIds = useMemo(() => new Set(catalog.map((item) => item.id)), [catalog])
+
   const packages = useMemo(() => {
     const needle = query.trim().toLowerCase()
     return catalog.filter((item) => matchesPackage(item, needle, bus))
   }, [bus, catalog, query])
+
+  const filteredRegistryPackages = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    return registryCatalog.filter((item) => {
+      if (bus !== 'all' && item.bus.toLowerCase() !== bus) return false
+      if (!needle) return true
+      return `${item.name} ${item.id} ${item.bus} ${item.description ?? ''} ${item.version}`
+        .toLowerCase()
+        .includes(needle)
+    })
+  }, [bus, query, registryCatalog])
+
   const instances = useMemo(
     () => buildPackageInstances(catalog.map((item) => item.id), devices.data, adapters.data),
     [adapters.data, catalog, devices.data],
   )
   const selected = catalog.find((item) => item.id === selectedId) ?? catalog[0]
-  const presentBuses = useMemo(() => new Set(catalog.map((item) => item.bus)), [catalog])
+  const selectedRegistry = registryCatalog.find((item) => item.id === selectedRegistryId) ?? filteredRegistryPackages[0]
+
+  const presentBuses = useMemo(() => {
+    const source = tab === 'installed' ? catalog.map((i) => i.bus) : registryCatalog.map((i) => i.bus.toLowerCase())
+    return new Set(source)
+  }, [catalog, registryCatalog, tab])
+
+  /** Lists a new package and lets the "Add Device" templates pick it up. */
+  const addToCatalog = (added: LibraryPackage) => {
+    setCatalog((current) => current.some((item) => item.id === added.id) ? current : [...current, added])
+    void queryClient.invalidateQueries({ queryKey: queryKeys.deviceTemplates })
+  }
+
+  const uninstallPackage = async (item: LibraryPackage) => {
+    if (!window.confirm(`Uninstall "${item.name}" and delete its files from the device store?`)) return
+    setUninstallingId(item.id)
+    setNotice(null)
+    try {
+      await api.uninstallDevicePackage(item.id)
+      setCatalog((current) => current.filter((other) => other.id !== item.id))
+      setSelectedId('')
+      void queryClient.invalidateQueries({ queryKey: queryKeys.deviceTemplates })
+      setNotice({ tone: 'ok', text: `${item.name} uninstalled` })
+    } catch (error) {
+      setNotice({ tone: 'error', text: error instanceof Error ? error.message : 'Uninstall failed' })
+    } finally {
+      setUninstallingId(null)
+    }
+  }
 
   const importPackage = async (files: FileList | null) => {
     if (!files?.length) return
@@ -73,7 +130,7 @@ export function DeviceLibraryPage() {
         return { path, content_base64: await readFileAsBase64(file) }
       }))
       const imported = libraryPackageFromApi(await api.importDevicePackage(entries))
-      setCatalog((current) => current.some((item) => item.id === imported.id) ? current : [...current, imported])
+      addToCatalog(imported)
       setSelectedId(imported.id)
       setNotice({ tone: 'ok', text: `${imported.name} installed` })
     } catch (error) {
@@ -84,36 +141,74 @@ export function DeviceLibraryPage() {
     }
   }
 
+  const installRegistryPackage = async (pkg: RegistryPackage) => {
+    setInstallingId(pkg.id)
+    setNotice(null)
+    try {
+      const imported = libraryPackageFromApi(await api.installRegistryPackage(pkg.image))
+      addToCatalog(imported)
+      setNotice({ tone: 'ok', text: `${pkg.name} installed successfully` })
+    } catch (error) {
+      setNotice({ tone: 'error', text: error instanceof Error ? error.message : 'Package installation failed' })
+    } finally {
+      setInstallingId(null)
+    }
+  }
+
   const countLabel = packages.length === catalog.length
     ? `${catalog.length} local package${catalog.length === 1 ? '' : 's'}`
     : `${packages.length} of ${catalog.length} local packages`
+
+  const registryCountLabel = filteredRegistryPackages.length === registryCatalog.length
+    ? `${registryCatalog.length} registry package${registryCatalog.length === 1 ? '' : 's'}`
+    : `${filteredRegistryPackages.length} of ${registryCatalog.length} registry packages`
 
   return (
     <div className="page device-library-page">
       <PageHeader
         actions={(
-          <>
-            <input
-              {...{ webkitdirectory: '' }}
-              aria-label="Choose device package directory"
-              hidden
-              multiple
-              onChange={(event) => void importPackage(event.target.files)}
-              ref={importInput}
-              type="file"
-            />
-            <button
-              className="button"
-              disabled={importing}
-              onClick={() => importInput.current?.click()}
-              title="Import a device package directory (device-package.yaml, model/, docs/, assets/)"
-              type="button"
-            >
-              <Download aria-hidden="true" size={13} /> {importing ? 'Importing…' : 'Import Package'}
-            </button>
-          </>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+            <div aria-label="Catalog source" className="segmented" role="group">
+              <button
+                aria-pressed={tab === 'installed'}
+                onClick={() => setTab('installed')}
+                type="button"
+              >
+                <HardDrive aria-hidden="true" size={12} /> Installed ({catalog.length})
+              </button>
+              <button
+                aria-pressed={tab === 'registry'}
+                onClick={() => setTab('registry')}
+                type="button"
+              >
+                <Globe aria-hidden="true" size={12} /> Registry ({registryCatalog.length})
+              </button>
+            </div>
+            {tab === 'installed' && (
+              <>
+                <input
+                  {...{ webkitdirectory: '' }}
+                  aria-label="Choose device package directory"
+                  hidden
+                  multiple
+                  onChange={(event) => void importPackage(event.target.files)}
+                  ref={importInput}
+                  type="file"
+                />
+                <button
+                  className="button"
+                  disabled={importing}
+                  onClick={() => importInput.current?.click()}
+                  title="Import a device package directory (device-package.yaml, model/, docs/, assets/)"
+                  type="button"
+                >
+                  <Download aria-hidden="true" size={13} /> {importing ? 'Importing…' : 'Import Package'}
+                </button>
+              </>
+            )}
+          </div>
         )}
-        context={<span className="mono">{countLabel}</span>}
+        context={<span className="mono">{tab === 'installed' ? countLabel : registryCountLabel}</span>}
         title="Device Library"
       >
         <label className="search-input dl-search">
@@ -149,8 +244,8 @@ export function DeviceLibraryPage() {
       )}
 
       <div className="page-body fill dl-body">
-        {loading && <AsyncState kind="loading" title="Loading installed packages" />}
-        {!loading && selected && (
+        {loading && <AsyncState kind="loading" title="Loading device catalog" />}
+        {!loading && tab === 'installed' && selected && (
           <div className="dl-layout">
             <DevicePackageList
               instances={instances}
@@ -158,15 +253,48 @@ export function DeviceLibraryPage() {
               packages={packages}
               selectedId={selected.id}
             />
-            <DevicePackageDetail instance={instances.get(selected.id)} item={selected} key={selected.id} />
+            <DevicePackageDetail
+              instance={instances.get(selected.id)}
+              item={selected}
+              key={selected.id}
+              onUninstall={(item) => void uninstallPackage(item)}
+              uninstalling={uninstallingId === selected.id}
+            />
           </div>
         )}
-        {!loading && !selected && (
+        {!loading && tab === 'installed' && !selected && (
           <AsyncState
             centered
-            detail="Import a package directory containing device-package.yaml to add a device model."
+            detail="Import a package directory containing device-package.yaml to add a device model, or explore the Registry."
             kind="empty"
             title="No device packages installed"
+          />
+        )}
+        {!loading && tab === 'registry' && selectedRegistry && (
+          <div className="dl-layout">
+            <RegistryPackageList
+              installedIds={installedIds}
+              installingId={installingId}
+              onInstall={(pkg) => void installRegistryPackage(pkg)}
+              onSelect={setSelectedRegistryId}
+              packages={filteredRegistryPackages}
+              selectedId={selectedRegistry.id}
+            />
+            <RegistryPackageDetail
+              installing={installingId === selectedRegistry.id}
+              isInstalled={installedIds.has(selectedRegistry.id)}
+              item={selectedRegistry}
+              key={selectedRegistry.id}
+              onInstall={(pkg) => void installRegistryPackage(pkg)}
+            />
+          </div>
+        )}
+        {!loading && tab === 'registry' && !selectedRegistry && (
+          <AsyncState
+            centered
+            detail="No packages found matching your search in the registry."
+            kind="empty"
+            title="No registry packages available"
           />
         )}
       </div>
