@@ -232,8 +232,12 @@ async fn serve(config: ServerConfig) -> Result<(), ServerError> {
     spawn_event_logger(Arc::clone(&events));
     if registry.has_topology() {
         publish_signal_events(&registry, Arc::clone(&events), None);
-        spawn_signal_pump(Arc::clone(&registry), Arc::clone(&clock));
     }
+    spawn_event_pump(
+        Arc::clone(&registry),
+        Arc::clone(&clock),
+        Arc::clone(&events),
+    );
     let api_state = http::ApiState::new_persistent(
         config.clone(),
         Arc::clone(&registry),
@@ -320,24 +324,24 @@ pub fn publish_signal_events(
 
 /// Longest the pump sleeps without a known deadline. Transactions wake the pump
 /// directly; this only bounds the delay if a schedule change were ever missed.
-const SIGNAL_PUMP_MAX_SLEEP: std::time::Duration = std::time::Duration::from_millis(50);
+const EVENT_PUMP_MAX_SLEEP: std::time::Duration = std::time::Duration::from_millis(50);
 /// Floor that keeps a persistently due deadline from spinning the pump.
-const SIGNAL_PUMP_MIN_SLEEP: std::time::Duration = std::time::Duration::from_millis(1);
+const EVENT_PUMP_MIN_SLEEP: std::time::Duration = std::time::Duration::from_millis(1);
 
 /// Time until the pump must run again: the earliest device or connection
-/// deadline, clamped to `[SIGNAL_PUMP_MIN_SLEEP, SIGNAL_PUMP_MAX_SLEEP]`.
+/// deadline, clamped to `[EVENT_PUMP_MIN_SLEEP, EVENT_PUMP_MAX_SLEEP]`.
 fn next_pump_delay(registry: &DeviceRegistry, now_ns: u64) -> std::time::Duration {
     match registry.next_event_deadline_ns() {
         Ok(Some(deadline_ns)) => {
             std::time::Duration::from_nanos(deadline_ns.saturating_sub(now_ns))
-                .clamp(SIGNAL_PUMP_MIN_SLEEP, SIGNAL_PUMP_MAX_SLEEP)
+                .clamp(EVENT_PUMP_MIN_SLEEP, EVENT_PUMP_MAX_SLEEP)
         }
-        _ => SIGNAL_PUMP_MAX_SLEEP,
+        _ => EVENT_PUMP_MAX_SLEEP,
     }
 }
 
-/// Applies due device events on the live server so timer-driven signals reach
-/// their connections without waiting for another bus transaction.
+/// Applies due device events on the live server so timers change states,
+/// registers and signals without waiting for another bus transaction.
 ///
 /// Device schedulers are evaluated lazily, only inside that device's own
 /// transactions. A sensor that raises DRDY when a timer expires would otherwise
@@ -345,11 +349,12 @@ fn next_pump_delay(registry: &DeviceRegistry, now_ns: u64) -> std::time::Duratio
 /// application waits for the edge. The pump sleeps until the earliest scheduled
 /// deadline and is woken by every transaction, which is the only way new
 /// deadlines appear, so an idle server does not wake at all beyond a 50 ms
-/// safety backstop. It runs only when a topology is attached. Events it applies
-/// are logged like transaction-path events.
-pub fn spawn_signal_pump(
+/// safety backstop. Events it applies are logged and published like
+/// transaction-path events.
+pub fn spawn_event_pump(
     registry: Arc<DeviceRegistry>,
     clock: Arc<dyn SimulatorClock>,
+    bus: Arc<EventBus>,
 ) -> tokio::task::JoinHandle<()> {
     let wake = Arc::new(tokio::sync::Notify::new());
     let listener_wake = Arc::clone(&wake);
@@ -366,13 +371,15 @@ pub fn spawn_signal_pump(
                 Ok(events) => {
                     failing = false;
                     for (device_id, event) in events {
-                        log_device_events(&device_id, std::slice::from_ref(&event));
+                        let event = std::slice::from_ref(&event);
+                        log_device_events(&device_id, event);
+                        publish_device_events(&bus, &device_id, event, 0);
                     }
                 }
                 Err(error) => {
                     // Report a persistent failure once instead of every wake-up.
                     if !failing {
-                        warn!(component = "signals", %error, "signal pump failed");
+                        warn!(component = "devices", %error, "scheduled device event failed");
                     }
                     failing = true;
                 }
@@ -1429,6 +1436,7 @@ pub enum ServerError {
 mod tests {
     use super::*;
     use vds_events::EventType;
+
     use vds_protocol::v1::{EthernetFrameRequest, GpioExchangeRequest};
 
     #[test]

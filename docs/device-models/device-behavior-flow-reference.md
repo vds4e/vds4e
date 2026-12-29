@@ -167,6 +167,32 @@ action. `reset_register` does not look up a reset value; authors must provide
 Values must fit safely in a JavaScript integer because the current compiler
 emits JSON numbers.
 
+## Supported runtimes
+
+| Runtime driver | Events that reach the state machine |
+| --- | --- |
+| `generic-spi-command` | command, operation-completed and scheduled events |
+| `generic-i2c-register` | scheduled events only |
+
+A package that declares a behavior flow for any other driver does not load.
+
+Scheduled work runs at its deadline, also while no application talks to the
+device. Leaving a state cancels the work it scheduled. When a guard rejects a
+scheduled event, the device stays in its state and the event is not repeated.
+In a scenario, one `advance_time` step runs a repeating event at most once, so
+advance in steps no longer than the shortest delay.
+
+To change a register periodically, connect states in a cycle and give each
+transition a delay, or put a Timer node between them:
+
+```text
+25 °C --1 s--> 26 °C --1 s--> 25 °C          delay on the transition
+25 °C --> Timer 1 s --> 26 °C --> Timer ...  timing nodes
+```
+
+Each state sets the register in its entry actions. Set
+`allow_read_only_internal: true` when an application cannot write the register.
+
 ## State transition edge
 
 Kind: `device_behavior.transition`
@@ -228,6 +254,18 @@ boolean signals, Delay forwards its input value, File Read emits `bytes`,
 Timing nodes use the simulator virtual clock. Pending Timer, Delay, Timeout, and
 Interval work is cancelled when the owning state exits. Interval reschedules
 deterministically at its configured virtual duration.
+
+A timing node can also start a state: connect its output to the state. When the
+node emits `true`, the device leaves the state that started the node and enters
+the connected one. The transition appears in the event log with the trigger
+`signal:<node-id>`.
+
+- One timing node starts at most one state; several states may share the node.
+- Timing nodes in a chain add up.
+- Logic and File nodes cannot start a state directly, because they emit at once.
+  Put a Timer or Delay behind them.
+- A `false` value forwarded by Delay starts nothing.
+- A register guard needs a transition edge.
 
 File paths are package-relative. Absolute paths, parent traversal, and symlink
 escapes are rejected. File Write targets must be under `runtime-data/`; File
@@ -297,15 +335,19 @@ A compilable behavior flow must satisfy all of the following:
 - every state has a non-empty, valid, unique `state_name`;
 - every behavior transition connects runtime state nodes;
 - every transition has a trigger and a valid trigger type;
-- terminal states have no outgoing transitions;
+- terminal states have no outgoing transitions and start no timing node that
+  leads to a state;
 - guarded transitions provide a valid register and non-negative integer values;
 - transition priority is a safe integer;
 - delayed events convert exactly to positive whole microseconds;
 - command transitions do not define delayed events;
+- only timing nodes start states, each at most one;
+- timing node durations are positive whole microseconds;
 - transitions with the same source, trigger, guard, and priority do not target
   different states.
 
-States with no incoming edge and states unreachable from the Initial State
+A timing node that leads to a state but is started by none, states with no
+incoming edge and states unreachable from the Initial State
 produce warnings. They do not by themselves prevent compilation.
 
 ## Deterministic compilation

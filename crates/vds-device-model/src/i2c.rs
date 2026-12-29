@@ -11,13 +11,15 @@ use vds_core::{
         BusType, Device, DeviceError, DeviceTransfer, FaultErrorCode, FaultFailure, I2cMessage,
         I2cTransfer, RegisterOperation, RegisterSnapshot, RegisterTrace,
     },
-    event::DeviceEvent,
+    event::{DeviceEvent, EventScheduler},
     fault::{FaultAction, FaultActivation, FaultContext, FaultDefinition, FaultEngine},
 };
-use vds_registers::{RegisterDefinition, RegisterEngine, RegisterError};
+use vds_registers::{RegisterEngine, RegisterError};
 
 use crate::{
-    I2cBusDefinition, ModelError, apply_stuck, map_access, map_register_error,
+    I2cBusDefinition, ModelError, apply_stuck,
+    behavior::{BehaviorEvent, BehaviorRuntime},
+    map_access, map_register_error,
     signals::SignalOutputs,
 };
 
@@ -36,6 +38,8 @@ struct StuckRegister {
 struct I2cState {
     pointer: u64,
     registers: RegisterEngine,
+    scheduler: EventScheduler<BehaviorEvent>,
+    behavior: BehaviorRuntime,
     unmodeled_bytes: BTreeMap<u64, u8>,
     fault_engine: FaultEngine,
     stuck: BTreeMap<u64, StuckRegister>,
@@ -53,6 +57,32 @@ impl I2cState {
             .map_err(|error| map_register_error(&error, RegisterOperation::Read, None))?
             .value;
         self.force(address, apply_stuck(current, stuck.value, stuck.mask))
+    }
+
+    /// Re-applies every stuck-at fault after the behavior wrote registers.
+    fn hold_all_stuck(&mut self) -> Result<(), DeviceError> {
+        let held = self.stuck.keys().copied().collect::<Vec<_>>();
+        held.into_iter()
+            .try_for_each(|address| self.hold_stuck(address))
+    }
+
+    /// Runs the scheduled behavior that is due at `now_ns`.
+    fn apply_due_events(&mut self, now_ns: u64) -> Result<Vec<DeviceEvent>, DeviceError> {
+        let mut emitted = Vec::new();
+        for event in self.scheduler.drain_due(now_ns) {
+            self.behavior.run_scheduled(
+                event.id,
+                event.payload,
+                &mut self.registers,
+                &mut self.scheduler,
+                now_ns,
+                &mut emitted,
+            )?;
+        }
+        if !emitted.is_empty() {
+            self.hold_all_stuck()?;
+        }
+        Ok(emitted)
     }
 
     fn force(&mut self, address: u64, value: u64) -> Result<(), DeviceError> {
@@ -76,11 +106,14 @@ impl GenericI2cDevice {
     pub(crate) fn new(
         id: String,
         definition: I2cBusDefinition,
-        registers: Vec<RegisterDefinition>,
+        mut registers: RegisterEngine,
+        mut behavior: BehaviorRuntime,
         signals: Option<SignalOutputs>,
         faults: Vec<FaultDefinition>,
         clock: Arc<dyn SimulatorClock>,
     ) -> Result<Self, ModelError> {
+        let mut scheduler = EventScheduler::new();
+        behavior.initialize(&mut registers, &mut scheduler, clock.now_ns())?;
         Ok(Self {
             id,
             definition,
@@ -88,7 +121,9 @@ impl GenericI2cDevice {
             clock,
             state: Mutex::new(I2cState {
                 pointer: 0,
-                registers: RegisterEngine::new(registers)?,
+                registers,
+                scheduler,
+                behavior,
                 unmodeled_bytes: BTreeMap::new(),
                 fault_engine: FaultEngine::new(faults),
                 stuck: BTreeMap::new(),
@@ -307,7 +342,10 @@ impl Device for GenericI2cDevice {
         }
         let address_bytes = usize::from(self.definition.register_address_bytes);
         let mut state = self.lock()?;
-        let mut transfer = I2cTransfer::default();
+        let mut transfer = I2cTransfer {
+            events: state.apply_due_events(self.clock.now_ns())?,
+            ..I2cTransfer::default()
+        };
         for message in messages {
             if message.read {
                 if !message.data.is_empty() {
@@ -347,21 +385,38 @@ impl Device for GenericI2cDevice {
         let Some(signals) = &self.signals else {
             return Ok(Vec::new());
         };
-        signals.evaluate(&self.lock()?.registers, None)
+        let state = self.lock()?;
+        signals.evaluate(&state.registers, state.behavior.current_state())
     }
 
-    fn reset(&self) -> Result<Vec<vds_core::event::DeviceEvent>, DeviceError> {
+    fn run_due_events(&self) -> Result<Vec<DeviceEvent>, DeviceError> {
+        self.lock()?.apply_due_events(self.clock.now_ns())
+    }
+
+    fn next_event_deadline_ns(&self) -> Result<Option<u64>, DeviceError> {
+        Ok(self.lock()?.scheduler.next_deadline_ns())
+    }
+
+    fn current_state(&self) -> Result<Option<String>, DeviceError> {
+        Ok(self.lock()?.behavior.current_state().map(str::to_owned))
+    }
+
+    fn reset(&self) -> Result<Vec<DeviceEvent>, DeviceError> {
         let mut state = self.lock()?;
+        let state = &mut *state;
         state.pointer = 0;
         state.registers.reset();
         state.unmodeled_bytes.clear();
         state.fault_engine.reset();
         state.stuck.retain(|_, stuck| stuck.persistent);
-        let held = state.stuck.keys().copied().collect::<Vec<_>>();
-        for address in held {
-            state.hold_stuck(address)?;
-        }
-        Ok(Vec::new())
+        state.scheduler.clear();
+        let events = state.behavior.reset(
+            &mut state.registers,
+            &mut state.scheduler,
+            self.clock.now_ns(),
+        )?;
+        state.hold_all_stuck()?;
+        Ok(events)
     }
 
     fn set_fault_enabled(&self, fault_id: &str, enabled: bool) -> Result<bool, DeviceError> {
@@ -439,7 +494,7 @@ impl Device for GenericI2cDevice {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vds_registers::AccessType;
+    use vds_registers::{AccessType, RegisterDefinition};
 
     #[test]
     fn supports_combined_register_write_and_read() {
@@ -451,7 +506,7 @@ mod tests {
                 write_cycle_us: None,
                 write_protect: false,
             },
-            vec![
+            RegisterEngine::new(vec![
                 RegisterDefinition {
                     name: "who_am_i".to_owned(),
                     address: 0x0f,
@@ -470,7 +525,9 @@ mod tests {
                     description: String::new(),
                     bitfields: Vec::new(),
                 },
-            ],
+            ])
+            .unwrap(),
+            BehaviorRuntime::default(),
             None,
             Vec::new(),
             Arc::new(vds_core::clock::ManualClock::default()),

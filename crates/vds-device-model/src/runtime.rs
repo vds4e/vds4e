@@ -2,16 +2,17 @@
 
 use super::{
     Arc, BusType, BusyDefinition, CommandTimingDefinition, Device, DeviceError, DeviceEvent,
-    DeviceTransfer, EventId, EventScheduler, FaultAction, FaultContext, FaultEngine,
-    FaultErrorCode, FaultFailure, HashMap, MemoryDefinition, Mutex, MutexGuard, RegisterEngine,
-    RegisterOperation, RegisterSnapshot, RegisterTrace, SignalExecution, SignalGraph, SignalValue,
-    SimulatorClock, SpiBusDefinition, SpiCommand, SpiCommandBehavior, SpiLaneWidth,
-    SpiRateDefinition, SpiTransferRate, SpiWidthDefinition, SpiWireConfig, StateErrorCode,
-    StateFailure, StateMachine, TransitionOutcome, apply_actions, apply_stuck, decode_unsigned,
-    encode_unsigned, evaluate_guard, map_access, map_register_error, map_state_machine_error,
-    ms_to_ns, schedule_state_events,
+    DeviceTransfer, EventScheduler, FaultAction, FaultContext, FaultEngine, FaultErrorCode,
+    FaultFailure, HashMap, MemoryDefinition, Mutex, MutexGuard, RegisterEngine, RegisterOperation,
+    RegisterSnapshot, RegisterTrace, SimulatorClock, SpiBusDefinition, SpiCommand,
+    SpiCommandBehavior, SpiLaneWidth, SpiRateDefinition, SpiTransferRate, SpiWidthDefinition,
+    SpiWireConfig, StateErrorCode, StateFailure, apply_stuck, decode_unsigned, encode_unsigned,
+    map_access, map_register_error, ms_to_ns,
 };
-use crate::signals::SignalOutputs;
+use crate::{
+    behavior::{BehaviorEvent, BehaviorRuntime},
+    signals::SignalOutputs,
+};
 
 /// Static generic SPI command implementation backed by declarative responses.
 pub struct GenericSpiDevice {
@@ -29,10 +30,7 @@ pub(super) struct DeviceState {
     pub(super) memory: Option<FlashMemory>,
     pub(super) scheduler: EventScheduler<PendingOperation>,
     pub(super) operation_busy: bool,
-    pub(super) state_machine: Option<StateMachine<DeviceAction, DeviceGuard>>,
-    pub(super) state_delayed_events: Vec<EventId>,
-    pub(super) signal_graph: Option<SignalGraph>,
-    pub(super) signal_events: Vec<EventId>,
+    pub(super) behavior: BehaviorRuntime,
     pub(super) fault_engine: FaultEngine,
     pub(super) stuck_registers: Vec<ActiveStuck>,
 }
@@ -59,15 +57,7 @@ pub(super) enum PendingOperation {
         scheduled_duration_ns: u64,
         busy_during_operation: bool,
     },
-    DelayedStateEvent {
-        event: String,
-    },
-    Signal {
-        node_id: String,
-        value: SignalValue,
-        delay_ns: u64,
-        repeat: bool,
-    },
+    Behavior(BehaviorEvent),
     FaultDelay {
         fault_id: String,
         command: String,
@@ -90,22 +80,10 @@ pub(super) enum PendingOperation {
     },
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) enum DeviceAction {
-    SetRegister {
-        address: u64,
-        value: u64,
-        mask: Option<u64>,
-    },
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) enum DeviceGuard {
-    RegisterEquals {
-        address: u64,
-        equals: u64,
-        mask: Option<u64>,
-    },
+impl From<BehaviorEvent> for PendingOperation {
+    fn from(event: BehaviorEvent) -> Self {
+        Self::Behavior(event)
+    }
 }
 
 impl Device for GenericSpiDevice {
@@ -127,11 +105,7 @@ impl Device for GenericSpiDevice {
         let mut state = self.lock_state()?;
         let mut events = self.apply_due_events(&mut state)?;
         let register = Self::command_register(&state, command, request);
-        let current_state = state
-            .state_machine
-            .as_ref()
-            .map(StateMachine::current_state)
-            .map(str::to_owned);
+        let current_state = state.behavior.current_state().map(str::to_owned);
         let activations = state.fault_engine.evaluate(FaultContext {
             device: &self.id,
             command: &command.name,
@@ -207,7 +181,7 @@ impl Device for GenericSpiDevice {
         if let Some(event) = &command.event {
             if event == "reset" {
                 state.scheduler.clear();
-                state.state_delayed_events.clear();
+                state.behavior.forget_scheduled();
                 self.set_busy(&mut state, false)?;
             }
             if let Some(delay_us) = command.event_delay_us {
@@ -321,22 +295,17 @@ impl Device for GenericSpiDevice {
 
     fn reset(&self) -> Result<Vec<DeviceEvent>, DeviceError> {
         let mut state = self.lock_state()?;
+        let state = &mut *state;
         state.scheduler.clear();
-        state.state_delayed_events.clear();
         state.registers.reset();
         state.fault_engine.reset();
         state.stuck_registers.retain(|stuck| stuck.persistent);
         state.operation_busy = false;
-        let Some(mut machine) = state.state_machine.take() else {
-            return Ok(Vec::new());
-        };
-        let outcome = machine
-            .reset()
-            .map_err(|error| map_state_machine_error(&error))?;
-        state.state_machine = Some(machine);
-        let mut events = Vec::new();
-        Self::apply_transition(&mut state, outcome, self.clock.now_ns(), &mut events)?;
-        Ok(events)
+        state.behavior.reset(
+            &mut state.registers,
+            &mut state.scheduler,
+            self.clock.now_ns(),
+        )
     }
 
     fn read_register(&self, name: &str) -> Result<u64, DeviceError> {
@@ -376,13 +345,7 @@ impl Device for GenericSpiDevice {
             return Ok(Vec::new());
         };
         let state = self.lock_state()?;
-        signals.evaluate(
-            &state.registers,
-            state
-                .state_machine
-                .as_ref()
-                .map(StateMachine::current_state),
-        )
+        signals.evaluate(&state.registers, state.behavior.current_state())
     }
 
     fn set_fault_enabled(&self, fault_id: &str, enabled: bool) -> Result<bool, DeviceError> {
@@ -657,10 +620,7 @@ impl GenericSpiDevice {
     /// Returns an error if the synchronized device state is unavailable.
     pub fn current_state(&self) -> Result<Option<String>, DeviceError> {
         let state = self.lock_state()?;
-        Ok(state
-            .state_machine
-            .as_ref()
-            .map(|machine| machine.current_state().to_owned()))
+        Ok(state.behavior.current_state().map(str::to_owned))
     }
 
     fn validate_command_state(
@@ -670,10 +630,7 @@ impl GenericSpiDevice {
         if command.allowed_states.is_empty() {
             return Ok(());
         }
-        let current = state
-            .state_machine
-            .as_ref()
-            .map_or("", StateMachine::current_state);
+        let current = state.behavior.current_state().unwrap_or_default();
         if command
             .allowed_states
             .iter()
@@ -858,47 +815,14 @@ impl GenericSpiDevice {
                     });
                     Self::dispatch_state_event(state, "operation_completed", now_ns, &mut emitted)?;
                 }
-                PendingOperation::DelayedStateEvent { event: state_event } => {
-                    state
-                        .state_delayed_events
-                        .retain(|event_id| *event_id != event.id);
-                    Self::dispatch_state_event(state, &state_event, now_ns, &mut emitted)?;
-                }
-                PendingOperation::Signal {
-                    node_id,
-                    value,
-                    delay_ns,
-                    repeat,
-                } => {
-                    state.signal_events.retain(|event_id| *event_id != event.id);
-                    let execution = state
-                        .signal_graph
-                        .as_mut()
-                        .ok_or_else(|| {
-                            DeviceError::InvalidRequest("signal graph is unavailable".to_owned())
-                        })?
-                        .resume(&node_id, value.clone())
-                        .map_err(DeviceError::InvalidRequest)?;
-                    Self::schedule_signal_execution(state, execution, now_ns)?;
-                    if repeat {
-                        let deadline = now_ns.checked_add(delay_ns).ok_or_else(|| {
-                            DeviceError::InvalidRequest("signal deadline overflow".to_owned())
-                        })?;
-                        let id = state
-                            .scheduler
-                            .schedule_at(
-                                deadline,
-                                PendingOperation::Signal {
-                                    node_id,
-                                    value,
-                                    delay_ns,
-                                    repeat,
-                                },
-                            )
-                            .map_err(|error| DeviceError::InvalidRequest(error.to_string()))?;
-                        state.signal_events.push(id);
-                    }
-                }
+                PendingOperation::Behavior(behavior_event) => state.behavior.run_scheduled(
+                    event.id,
+                    behavior_event,
+                    &mut state.registers,
+                    &mut state.scheduler,
+                    now_ns,
+                    &mut emitted,
+                )?,
                 PendingOperation::FaultDelay {
                     fault_id,
                     command,
@@ -973,86 +897,13 @@ impl GenericSpiDevice {
         now_ns: u64,
         emitted: &mut Vec<DeviceEvent>,
     ) -> Result<(), DeviceError> {
-        let Some(mut machine) = state.state_machine.take() else {
-            return Ok(());
-        };
-        let outcome = machine
-            .dispatch(event, |guard| evaluate_guard(&state.registers, guard))
-            .map_err(|error| map_state_machine_error(&error));
-        state.state_machine = Some(machine);
-        let outcome = outcome?;
-        Self::apply_transition(state, outcome, now_ns, emitted)
-    }
-
-    fn apply_transition(
-        state: &mut DeviceState,
-        outcome: TransitionOutcome<DeviceAction>,
-        now_ns: u64,
-        emitted: &mut Vec<DeviceEvent>,
-    ) -> Result<(), DeviceError> {
-        for event_id in state.state_delayed_events.drain(..) {
-            state.scheduler.cancel(event_id);
-        }
-        apply_actions(&mut state.registers, &outcome.exit_actions)?;
-        apply_actions(&mut state.registers, &outcome.entry_actions)?;
-        schedule_state_events(
+        state.behavior.dispatch(
+            event,
+            &mut state.registers,
             &mut state.scheduler,
-            &mut state.state_delayed_events,
-            &outcome.delayed_events,
             now_ns,
-        )?;
-        Self::activate_signal_graph(state, &outcome.to_state, now_ns)?;
-        emitted.push(DeviceEvent::StateTransition {
-            from_state: outcome.from_state,
-            to_state: outcome.to_state,
-            trigger: outcome.trigger,
-            virtual_time_ns: now_ns,
-            result: "success",
-        });
-        Ok(())
-    }
-
-    pub(super) fn activate_signal_graph(
-        state: &mut DeviceState,
-        state_name: &str,
-        now_ns: u64,
-    ) -> Result<(), DeviceError> {
-        for event_id in state.signal_events.drain(..) {
-            state.scheduler.cancel(event_id);
-        }
-        let Some(graph) = state.signal_graph.as_mut() else {
-            return Ok(());
-        };
-        let execution = graph
-            .activate_state(state_name)
-            .map_err(DeviceError::InvalidRequest)?;
-        Self::schedule_signal_execution(state, execution, now_ns)
-    }
-
-    fn schedule_signal_execution(
-        state: &mut DeviceState,
-        execution: SignalExecution,
-        now_ns: u64,
-    ) -> Result<(), DeviceError> {
-        for scheduled in execution.scheduled {
-            let deadline = now_ns.checked_add(scheduled.delay_ns).ok_or_else(|| {
-                DeviceError::InvalidRequest("signal deadline overflow".to_owned())
-            })?;
-            let event_id = state
-                .scheduler
-                .schedule_at(
-                    deadline,
-                    PendingOperation::Signal {
-                        node_id: scheduled.node_id,
-                        value: scheduled.value,
-                        delay_ns: scheduled.delay_ns,
-                        repeat: scheduled.repeat,
-                    },
-                )
-                .map_err(|error| DeviceError::InvalidRequest(error.to_string()))?;
-            state.signal_events.push(event_id);
-        }
-        Ok(())
+            emitted,
+        )
     }
 
     fn lock_state(&self) -> Result<MutexGuard<'_, DeviceState>, DeviceError> {

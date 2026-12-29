@@ -272,7 +272,13 @@ async fn pump_applies_a_real_time_deadline_without_further_traffic() {
     );
     let clock: Arc<dyn SimulatorClock> = Arc::new(RealTimeClock::new());
     let registry = Arc::new(load_registry_with_clock(&config(&path), Arc::clone(&clock)).unwrap());
-    let pump = vds_server::spawn_signal_pump(Arc::clone(&registry), Arc::clone(&clock));
+    let events = Arc::new(vds_events::EventBus::default());
+    let mut subscription = events.subscribe_from(0);
+    let pump = vds_server::spawn_event_pump(
+        Arc::clone(&registry),
+        Arc::clone(&clock),
+        Arc::clone(&events),
+    );
 
     // START begins a 1 ms conversion. No other bus access follows, so only the
     // pump can apply the timer and raise DRDY.
@@ -290,6 +296,11 @@ async fn pump_applies_a_real_time_deadline_without_further_traffic() {
     }
     pump.abort();
     let raised = raised.expect("DRDY must rise without another bus transaction");
+    let published = tokio::time::timeout(Duration::from_secs(1), subscription.recv())
+        .await
+        .expect("the pump publishes what it applies")
+        .unwrap();
+    assert_eq!(published.device_id.as_deref(), Some(SENSOR));
     assert!(
         raised >= Duration::from_millis(1),
         "the 1 ms conversion cannot finish early: {raised:?}"
@@ -405,7 +416,11 @@ async fn idle_pump_wakes_only_for_the_safety_backstop() {
         .register(Arc::new(Probe(Arc::clone(&passes), "probe")))
         .unwrap();
     let clock: Arc<dyn SimulatorClock> = Arc::new(RealTimeClock::new());
-    let pump = vds_server::spawn_signal_pump(Arc::clone(&registry), clock);
+    let pump = vds_server::spawn_event_pump(
+        Arc::clone(&registry),
+        clock,
+        Arc::new(vds_events::EventBus::default()),
+    );
 
     tokio::time::sleep(Duration::from_millis(500)).await;
     let idle = passes.load(Ordering::SeqCst);

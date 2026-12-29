@@ -1,6 +1,7 @@
 # 0014: Exercise I2C devices in scenarios with register faults
 
-- Status: Accepted
+- Status: Accepted; the statement that this runtime has no scheduler or state
+  machine is superseded by [0016](0016-run-behavior-flows-on-i2c-devices.md)
 - Date: 2026-12-28
 
 ## Context

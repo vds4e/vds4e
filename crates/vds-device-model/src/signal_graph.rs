@@ -108,6 +108,9 @@ pub struct SignalGraphDefinition {
     pub edges: Vec<SignalEdge>,
     #[serde(default)]
     pub state_roots: BTreeMap<String, Vec<StateSignalRoot>>,
+    /// State-machine event each timing node sends when it starts a state.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub state_events: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -139,6 +142,15 @@ impl SignalGraph {
             inputs: HashMap::new(),
             package_root,
         }
+    }
+
+    /// The state-machine event `node_id` sends when it emits `true`.
+    #[must_use]
+    pub fn state_event(&self, node_id: &str) -> Option<&str> {
+        self.definition
+            .state_events
+            .get(node_id)
+            .map(String::as_str)
     }
 
     /// Activates every signal root owned by a state.
@@ -418,6 +430,7 @@ mod tests {
                 target: "and".to_owned(),
                 target_port: "b".to_owned(),
             }],
+            state_events: BTreeMap::new(),
             state_roots: BTreeMap::from([(
                 "ready".to_owned(),
                 vec![
@@ -482,6 +495,7 @@ mod tests {
                 target: "write".to_owned(),
                 target_port: "b".to_owned(),
             }],
+            state_events: BTreeMap::new(),
             state_roots: BTreeMap::from([(
                 "ready".to_owned(),
                 vec![
@@ -516,6 +530,7 @@ mod tests {
                 },
             )]),
             edges: Vec::new(),
+            state_events: BTreeMap::new(),
             state_roots: BTreeMap::from([(
                 "ready".to_owned(),
                 vec![StateSignalRoot {

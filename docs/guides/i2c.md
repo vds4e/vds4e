@@ -60,7 +60,7 @@ A fault is evaluated once for every register byte transferred, so an
 | --- | --- |
 | `target.command` | `i2c_read` or `i2c_write` |
 | `target.register` | register name; required by `force_register_value` and `stuck_at` |
-| `target.state` | rejected: these devices have no states |
+| `target.state` | rejected |
 
 | Action | Effect |
 | --- | --- |
@@ -81,6 +81,14 @@ results.
 Enable a fault with `POST /api/v1/faults/{id}/enable` (see the
 [API](api.md#faults)) or the `enable_fault`
 [scenario action](../development/scenario-format.md#faults-and-time).
+
+A state action does not change a register held by `stuck_at`.
+
+## Behavior
+
+A [behavior flow](../device-models/device-behavior-flow-reference.md#supported-runtimes)
+can change registers over time on `generic-i2c-register` devices. Only scheduled
+events drive it; register reads and writes do not send events.
 
 ## Scenarios
 

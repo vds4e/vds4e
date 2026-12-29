@@ -11,6 +11,8 @@ use crate::{
     StateActionDefinition, StateGuardDefinition, StateSignalRoot, StateTransitionDefinition,
 };
 
+const SIGNAL_EDGE: &str = "device_behavior.signal";
+
 #[derive(Debug, Deserialize)]
 pub struct BehaviorFlow {
     pub flow: FlowMetadata,
@@ -118,6 +120,7 @@ pub fn compile_behavior_flow(
         );
     }
     let graph = compile_signal_graph(&flow, &names)?;
+    add_timed_transitions(&flow, &names, &graph, &mut states);
     Ok((
         DeviceStateMachineDefinition {
             initial_state: names[&initial[0].id].clone(),
@@ -153,6 +156,48 @@ fn compile_transition(
     })
 }
 
+/// Lets the states that start a timing node leave through it: the node sends an
+/// event that only these states accept.
+fn add_timed_transitions(
+    flow: &BehaviorFlow,
+    names: &BTreeMap<String, String>,
+    graph: &SignalGraphDefinition,
+    states: &mut BTreeMap<String, DeviceStateDefinition>,
+) {
+    for (node, event) in &graph.state_events {
+        let Some(target) = flow
+            .edges
+            .iter()
+            .filter(|edge| edge.kind == SIGNAL_EDGE && edge.source == *node)
+            .find_map(|edge| names.get(&edge.target))
+        else {
+            continue;
+        };
+        for (name, state) in &mut *states {
+            let reaches = graph
+                .state_roots
+                .get(name)
+                .is_some_and(|roots| roots.iter().any(|root| reaches(graph, &root.target, node)));
+            if reaches {
+                state.transitions.push(StateTransitionDefinition {
+                    event: event.clone(),
+                    target: target.clone(),
+                    guard: None,
+                });
+            }
+        }
+    }
+}
+
+/// Whether a signal from `from` can arrive at `node`; the graph has no cycles.
+fn reaches(graph: &SignalGraphDefinition, from: &str, node: &str) -> bool {
+    from == node
+        || graph
+            .edges
+            .iter()
+            .any(|edge| edge.source == from && reaches(graph, &edge.target, node))
+}
+
 fn compile_signal_graph(
     flow: &BehaviorFlow,
     state_names: &BTreeMap<String, String>,
@@ -166,8 +211,30 @@ fn compile_signal_graph(
     }
     let mut edges = Vec::new();
     let mut state_roots = BTreeMap::<String, Vec<StateSignalRoot>>::new();
+    let mut state_events = BTreeMap::new();
     for edge in &flow.edges {
-        if edge.kind != "device_behavior.signal" {
+        if edge.kind != SIGNAL_EDGE {
+            continue;
+        }
+        if state_names.contains_key(&edge.target) {
+            if !matches!(
+                nodes.get(&edge.source),
+                Some(
+                    SignalNode::Timer { .. }
+                        | SignalNode::Delay { .. }
+                        | SignalNode::Timeout { .. }
+                        | SignalNode::Interval { .. }
+                )
+            ) {
+                return Err(format!(
+                    "'{}' cannot start a state; only timing nodes can",
+                    edge.source
+                ));
+            }
+            let event = format!("signal:{}", edge.source);
+            if state_events.insert(edge.source.clone(), event).is_some() {
+                return Err(format!("'{}' starts more than one state", edge.source));
+            }
             continue;
         }
         if let Some(state) = state_names.get(&edge.source) {
@@ -196,6 +263,7 @@ fn compile_signal_graph(
         nodes,
         edges,
         state_roots,
+        state_events,
     };
     validate_signal_graph(&graph)?;
     Ok(graph)
@@ -255,6 +323,9 @@ fn compile_signal_node(node: &FlowNode) -> Result<Option<SignalNode>, String> {
         let value = number(&node.data, "duration")
             .ok_or_else(|| format!("node '{}' requires duration", node.id))?;
         let unit = string(&node.data, "unit").unwrap_or_else(|| "ms".to_owned());
+        if value == 0 {
+            return Err(format!("node '{}' requires a positive duration", node.id));
+        }
         duration_us(value, &unit)?
             .checked_mul(1_000)
             .ok_or_else(|| format!("node '{}' duration overflows nanoseconds", node.id))

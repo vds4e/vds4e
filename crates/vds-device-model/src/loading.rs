@@ -6,12 +6,35 @@ use super::{
     GenericSpiDevice, GenericUartDevice, HashMap, ModelError, Mutex, Path, RealTimeClock,
     RegisterEngine, SignalGraph, SimulatorClock, SpiBusDefinition, SpiCommand, SpiCommandBehavior,
     SpiCommandOperation, StateActionDefinition, StateGuardDefinition, StateMachine,
-    compile_state_machine, fs, initialize_state_machine, uncompiled_state_machine, validate_faults,
-    validate_i2c_faults, validate_register_reference,
+    compile_state_machine, fs, uncompiled_state_machine, validate_faults, validate_i2c_faults,
+    validate_register_reference,
 };
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, path::PathBuf};
 
-use crate::{DEVICE_MODEL_SCHEMA, SignalOutputs, behavior_flow};
+use crate::{
+    DEVICE_MODEL_SCHEMA, DeviceStateMachineDefinition, SignalGraphDefinition, SignalOutputs,
+    behavior::BehaviorRuntime, behavior_flow,
+};
+
+fn state_names(machine: Option<&DeviceStateMachineDefinition>) -> BTreeSet<String> {
+    machine
+        .map(|machine| machine.states.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
+fn compile_behavior(
+    machine: Option<&DeviceStateMachineDefinition>,
+    graph: Option<SignalGraphDefinition>,
+    package_root: Option<PathBuf>,
+    registers: &RegisterEngine,
+) -> Result<BehaviorRuntime, ModelError> {
+    let machine = machine
+        .map(|definition| compile_state_machine(definition, registers))
+        .transpose()?;
+    let graph =
+        graph.map(|definition| SignalGraph::new(definition, package_root.unwrap_or_default()));
+    Ok(BehaviorRuntime::new(machine, graph))
+}
 
 impl DeviceModel {
     /// Converts a validated Ethernet host model to the runtime device.
@@ -35,12 +58,22 @@ impl DeviceModel {
     /// Compiles an authoritative behavior flow into this runtime model.
     ///
     /// # Errors
-    /// Returns an error when the flow cannot be parsed or compiled.
+    /// Returns an error when the flow cannot be parsed or compiled, or when the
+    /// model's runtime does not execute behavior flows.
     pub fn apply_behavior_flow(
         &mut self,
         yaml: &str,
         package_root: impl AsRef<Path>,
     ) -> Result<(), ModelError> {
+        if !matches!(
+            self.device.model.as_str(),
+            "generic-spi-command" | "generic-i2c-register"
+        ) {
+            return Err(ModelError::BehaviorFlow(format!(
+                "runtime '{}' does not execute behavior flows; use generic-spi-command or generic-i2c-register",
+                self.device.model
+            )));
+        }
         let (state_machine, signal_graph) =
             behavior_flow::compile_behavior_flow(yaml).map_err(ModelError::BehaviorFlow)?;
         self.device.state_machine = Some(state_machine);
@@ -419,16 +452,24 @@ impl DeviceModel {
                 bus: "i2c".to_owned(),
                 model: "generic-i2c-register".to_owned(),
             })?;
+        let registers = RegisterEngine::new(self.device.registers)?;
         let signals = SignalOutputs::compile(
             self.device.signals.as_ref(),
             &self.device.signal_bindings,
-            &RegisterEngine::new(self.device.registers.clone())?,
-            Some(&BTreeSet::new()),
+            &registers,
+            Some(&state_names(self.device.state_machine.as_ref())),
+        )?;
+        let behavior = compile_behavior(
+            self.device.state_machine.as_ref(),
+            self.signal_graph,
+            self.package_root,
+            &registers,
         )?;
         GenericI2cDevice::new(
             self.device.id,
             definition,
-            self.device.registers,
+            registers,
+            behavior,
             signals,
             self.device.faults,
             clock,
@@ -590,28 +631,18 @@ impl DeviceModel {
                 });
             }
         }
-        let state_machine = self
-            .device
-            .state_machine
-            .as_ref()
-            .map(|definition| compile_state_machine(definition, &registers))
-            .transpose()?;
         let signals = SignalOutputs::compile(
             self.device.signals.as_ref(),
             &self.device.signal_bindings,
             &registers,
-            Some(
-                &self
-                    .device
-                    .state_machine
-                    .as_ref()
-                    .map(|machine| machine.states.keys().cloned().collect::<BTreeSet<_>>())
-                    .unwrap_or_default(),
-            ),
+            Some(&state_names(self.device.state_machine.as_ref())),
         )?;
-        let signal_graph = self
-            .signal_graph
-            .map(|definition| SignalGraph::new(definition, self.package_root.unwrap_or_default()));
+        let behavior = compile_behavior(
+            self.device.state_machine.as_ref(),
+            self.signal_graph,
+            self.package_root,
+            &registers,
+        )?;
         let mut state = DeviceState {
             registers,
             memory: self.device.memory.map(|definition| FlashMemory {
@@ -623,14 +654,13 @@ impl DeviceModel {
             }),
             scheduler: EventScheduler::new(),
             operation_busy: false,
-            state_machine,
-            state_delayed_events: Vec::new(),
-            signal_graph,
-            signal_events: Vec::new(),
+            behavior,
             fault_engine: FaultEngine::new(self.device.faults),
             stuck_registers: Vec::new(),
         };
-        initialize_state_machine(&mut state, clock.now_ns())?;
+        state
+            .behavior
+            .initialize(&mut state.registers, &mut state.scheduler, clock.now_ns())?;
         Ok(GenericSpiDevice {
             id: self.device.id,
             commands,

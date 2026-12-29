@@ -1,15 +1,17 @@
 //! Semantic validation and compilation helpers for device models.
 
-use crate::i2c::{I2C_READ_COMMAND, I2C_WRITE_COMMAND};
+use crate::{
+    behavior::{DeviceAction, DeviceGuard},
+    i2c::{I2C_READ_COMMAND, I2C_WRITE_COMMAND},
+};
 
 use super::{
-    AccessType, BTreeMap, DelayedEventDefinition, DeviceAction, DeviceError, DeviceGuard,
-    DeviceState, DeviceStateMachineDefinition, EventId, EventScheduler, FaultAction,
-    FaultDefinition, GenericSpiDevice, ModelError, PendingOperation, RegisterAccessType,
-    RegisterDefinition, RegisterEngine, RegisterError, RegisterErrorCode, RegisterFailure,
-    RegisterOperation, RegisterTrace, SchedulerError, StateActionDefinition, StateDefinition,
-    StateErrorCode, StateFailure, StateGuardDefinition, StateMachine, StateMachineDefinition,
-    StateMachineError, TimingErrorCode, TimingFailure, TransitionDefinition,
+    AccessType, BTreeMap, DelayedEventDefinition, DeviceError, DeviceStateMachineDefinition,
+    FaultAction, FaultDefinition, ModelError, RegisterAccessType, RegisterDefinition,
+    RegisterEngine, RegisterError, RegisterErrorCode, RegisterFailure, RegisterOperation,
+    RegisterTrace, SchedulerError, StateActionDefinition, StateDefinition, StateErrorCode,
+    StateFailure, StateGuardDefinition, StateMachine, StateMachineDefinition, StateMachineError,
+    TimingErrorCode, TimingFailure, TransitionDefinition,
 };
 
 pub(super) fn uncompiled_state_machine(
@@ -244,7 +246,7 @@ pub(super) fn validate_i2c_faults(faults: &[FaultDefinition]) -> Result<(), Mode
         {
             "I2C fault target.command must be 'i2c_read' or 'i2c_write'"
         } else if fault.target.state.is_some() {
-            "I2C register devices have no states to target"
+            "target.state is not supported on I2C devices"
         } else if matches!(fault.action, FaultAction::Delay { .. }) {
             "delay faults are not supported on I2C devices"
         } else if matches!(fault.action, FaultAction::CorruptResponse { .. })
@@ -260,27 +262,6 @@ pub(super) fn validate_i2c_faults(faults: &[FaultDefinition]) -> Result<(), Mode
         });
     }
     Ok(())
-}
-
-pub(super) fn initialize_state_machine(
-    state: &mut DeviceState,
-    now_ns: u64,
-) -> Result<(), ModelError> {
-    let Some(machine) = state.state_machine.as_ref() else {
-        return Ok(());
-    };
-    let activation = machine.current_activation()?;
-    apply_actions(&mut state.registers, &activation.entry_actions)
-        .map_err(|error| ModelError::StateInitialization(error.to_string()))?;
-    schedule_state_events(
-        &mut state.scheduler,
-        &mut state.state_delayed_events,
-        &activation.delayed_events,
-        now_ns,
-    )
-    .map_err(|error| ModelError::StateInitialization(error.to_string()))?;
-    GenericSpiDevice::activate_signal_graph(state, &activation.state, now_ns)
-        .map_err(|error| ModelError::StateInitialization(error.to_string()))
 }
 
 pub(super) fn apply_actions(
@@ -320,41 +301,6 @@ pub(super) fn evaluate_guard(registers: &RegisterEngine, guard: &DeviceGuard) ->
             })
         }),
     }
-}
-
-pub(super) fn schedule_state_events(
-    scheduler: &mut EventScheduler<PendingOperation>,
-    event_ids: &mut Vec<EventId>,
-    events: &[DelayedEventDefinition],
-    now_ns: u64,
-) -> Result<(), DeviceError> {
-    for event in events {
-        let deadline_ns = now_ns.checked_add(event.delay_ns).ok_or_else(|| {
-            state_failure(
-                StateErrorCode::ActionFailed,
-                "",
-                Some(&event.event),
-                "delayed state event deadline overflows virtual time",
-            )
-        })?;
-        let event_id = scheduler
-            .schedule_at(
-                deadline_ns,
-                PendingOperation::DelayedStateEvent {
-                    event: event.event.clone(),
-                },
-            )
-            .map_err(|error| {
-                state_failure(
-                    StateErrorCode::ActionFailed,
-                    "",
-                    Some(&event.event),
-                    &error.to_string(),
-                )
-            })?;
-        event_ids.push(event_id);
-    }
-    Ok(())
 }
 
 pub(super) fn map_state_machine_error(error: &StateMachineError) -> DeviceError {
