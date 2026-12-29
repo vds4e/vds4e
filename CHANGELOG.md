@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `GET /adapters` marks an adapter that still waits for its restore at startup with
   `restore_pending`; `vds-cli adapter list` shows it as `pending`.
 - The registers API returns the `write_event` of a register.
+- The event stream has a `stream_id`. A client that sends it with its cursor gets
+  `resync_required` whenever the event IDs have restarted, also when the new IDs
+  have already passed its cursor. The Web UI uses it. Clients that do not send it
+  see no change.
 - The Web UI shows adapters that still wait to load at startup and can cancel the
   loading. Its problems list reports events that could not be saved to disk.
 - The behavior editor suggests the events that I2C registers declare and warns
@@ -36,10 +40,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Help for every `vds-cli` subcommand, and `--option=value` syntax.
 - A register of a generic I2C device can declare `write_event`, so an application
   write can start a behavior flow, for example a forced measurement.
-- The Debian package creates a `vds4e` system group. Its members can open the
-  service's SPI, I2C, GPIO and UART devices without `sudo`:
-  `sudo usermod -aG vds4e "$USER"`. Removing or purging the package keeps the
-  group.
+- The user who installs the Debian package with `sudo` owns the service's SPI, I2C,
+  GPIO and UART devices and can open them without `sudo`. `/etc/default/vds4e`
+  stores the user. Members of the new `vds4e` system group can open them too;
+  removing or purging the package keeps the group.
+- An upgrade of the Debian package restarts a running service.
+- `run.sh` stops the packaged service while the workspace runs, uses its control
+  port and starts it again at the end.
 - The devices API returns the name, model and source package of each device.
 - The Debian package installs a desktop tray icon that starts at login, shows
   the system service status, and offers start, stop, restart, and quit controls.
@@ -106,6 +113,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   events after its cursor.
 - Resetting a device reports the events of an earlier failed transfer before the
   reset, not after it.
+- A fault that rejects a transfer creates a `fault_triggered` event in scenario
+  runs too, so `wait_for_event` can match it.
+- IDs of events that could not be written to the event store are no longer reused
+  after a normal restart.
 - After a server restart without the event store, the Web UI shows new events again
   without a page reload.
 - A scenario reports the device events of a step that fails, also when it is the
