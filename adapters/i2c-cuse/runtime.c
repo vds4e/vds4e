@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 
 #include "adapter_bridge.h"
+#include "device_access.h"
 #include "i2c_cuse.h"
 #include "runtime.h"
 
@@ -327,8 +328,17 @@ static void i2c_ioctl(fuse_req_t request, int command, void *argument,
   pthread_mutex_unlock(&handle->mutex);
 }
 
+/* The kernel has created the device node when this runs. */
+static void i2c_ready(void *user_data) {
+  const vds4e_i2c_config_t *config = user_data;
+  (void)vds_device_access_grant_cuse(config->device_name, config->parent_pid);
+}
+
 static const struct cuse_lowlevel_ops operations = {
-    .open = i2c_open, .release = i2c_release, .ioctl = i2c_ioctl};
+    .init_done = i2c_ready,
+    .open = i2c_open,
+    .release = i2c_release,
+    .ioctl = i2c_ioctl};
 
 int vds4e_i2c_cuse_serve(const char *program, vds4e_i2c_config_t *config) {
   char device_info[160];

@@ -52,8 +52,9 @@ sudo build/adapters/spi-cuse/vds4e-spi-cuse \
   --socket /tmp/vds4e.sock
 ```
 
-The node is removed when the process stops. Its permissions come from the host
-device manager; use a udev rule for persistent non-root access.
+The node is removed when the process stops. The adapter sets mode `0660` and an
+owner as described in
+[device-node permissions](../../docs/guides/spi.md#device-node-permissions).
 
 ## Standard tool usage
 

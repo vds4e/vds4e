@@ -6,7 +6,7 @@ CPPFLAGS ?= -I.
 BUILD_DIR ?= build
 LIBRARY := $(BUILD_DIR)/libvds4e_adapter_bridge.a
 SOURCES := adapter_bridge.c bridge_codec.c bridge_io.c spi_bridge.c \
-		i2c_bridge.c gpio_bridge.c uart_bridge.c ethernet_bridge.c
+		i2c_bridge.c gpio_bridge.c uart_bridge.c ethernet_bridge.c device_access.c
 OBJECTS := $(SOURCES:%.c=$(BUILD_DIR)/%.o)
 
 .PHONY: all clean
@@ -16,7 +16,7 @@ all: $(LIBRARY)
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
 
-$(BUILD_DIR)/%.o: %.c adapter_bridge.h adapter_bridge_internal.h | $(BUILD_DIR)
+$(BUILD_DIR)/%.o: %.c adapter_bridge.h adapter_bridge_internal.h device_access.h | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
 $(LIBRARY): $(OBJECTS)

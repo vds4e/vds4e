@@ -1,18 +1,23 @@
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/major.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/select.h>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
 
 #include "adapter_bridge.h"
+#include "device_access.h"
 
-#define BUFFER_SIZE 2048U
+#define BUFFER_SIZE          2048U
+#define PTY_SLAVES_PER_MAJOR 256U
 
 static volatile sig_atomic_t running = 1;
 static void stop(int signal_number) {
@@ -29,6 +34,17 @@ static int write_all(int fd, const uint8_t *data, size_t length) {
 		length -= (size_t) written;
 	}
 	return 0;
+}
+
+/* A slave created by root belongs to root and the host's terminal group. */
+static void share_slave(int master, const char *slave_path, pid_t parent_pid) {
+	unsigned int number = 0U;
+	if (ioctl(master, TIOCGPTN, &number) != 0) {
+		perror("identify PTY slave");
+		return;
+	}
+	const dev_t device = makedev(UNIX98_PTY_SLAVE_MAJOR + number / PTY_SLAVES_PER_MAJOR, number % PTY_SLAVES_PER_MAJOR);
+	(void) vds_device_access_grant(slave_path, device, parent_pid);
 }
 
 int main(int argc, char **argv) {
@@ -78,6 +94,7 @@ int main(int argc, char **argv) {
 	}
 	(void) signal(SIGINT, stop);
 	(void) signal(SIGTERM, stop);
+	share_slave(master, slave_path, parent_pid);
 	printf("%s\n", slave_path);
 	(void) fflush(stdout);
 

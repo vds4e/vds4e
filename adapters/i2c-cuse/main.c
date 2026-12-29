@@ -8,7 +8,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/prctl.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
 static void *watch_parent(void *argument) {
@@ -18,40 +17,6 @@ static void *watch_parent(void *argument) {
   }
   if (errno == ESRCH) {
     (void)kill(getpid(), SIGTERM);
-  }
-  return NULL;
-}
-
-static void *make_device_accessible(void *argument) {
-  const vds4e_i2c_config_t *config = argument;
-  char path[sizeof(config->device_name) + sizeof("/dev/")];
-  const int written =
-      snprintf(path, sizeof(path), "/dev/%s", config->device_name);
-  if (written < 0 || (size_t)written >= sizeof(path)) {
-    return NULL;
-  }
-  uid_t owner = getuid();
-  gid_t group = getgid();
-  if (config->parent_pid > 0) {
-    char parent_path[64];
-    const int parent_written = snprintf(parent_path, sizeof(parent_path),
-                                        "/proc/%ld", (long)config->parent_pid);
-    struct stat parent_status;
-    if (parent_written > 0 && (size_t)parent_written < sizeof(parent_path) &&
-        stat(parent_path, &parent_status) == 0) {
-      owner = parent_status.st_uid;
-      group = parent_status.st_gid;
-    }
-  }
-
-  for (unsigned int attempt = 0U; attempt < 12000U; ++attempt) {
-    if (chown(path, owner, group) == 0 && chmod(path, 0660) == 0) {
-      return NULL;
-    }
-    if (errno != ENOENT) {
-      return NULL;
-    }
-    usleep(10000U);
   }
   return NULL;
 }
@@ -70,13 +35,6 @@ static int configure_lifecycle(vds4e_i2c_config_t *config) {
     }
     (void)pthread_detach(watcher);
   }
-
-  pthread_t permissions;
-  if (pthread_create(&permissions, NULL, make_device_accessible, config) != 0) {
-    perror("failed to start permissions worker");
-    return -1;
-  }
-  (void)pthread_detach(permissions);
   return 0;
 }
 

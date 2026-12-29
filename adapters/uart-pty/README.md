@@ -19,6 +19,10 @@ the reply back. Request matching happens in the runtime.
 - Linux with UNIX 98 pseudoterminals
 - no elevated privileges
 
+When the helper runs as root, it sets mode `0660` and an owner on the slave as
+described in
+[device-node permissions](../../docs/guides/spi.md#device-node-permissions).
+
 ## Configuration
 
 ```sh

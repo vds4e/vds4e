@@ -19,3 +19,13 @@ enable_testing()
 add_test(NAME ethernet-tap-requires-arguments COMMAND vds4e-ethernet-tap)
 set_tests_properties(ethernet-tap-requires-arguments PROPERTIES
     PASS_REGULAR_EXPRESSION "usage:")
+
+add_executable(ethernet-tap-restart-test tests/restart_test.c)
+target_compile_features(ethernet-tap-restart-test PRIVATE c_std_11)
+target_compile_definitions(ethernet-tap-restart-test PRIVATE _DEFAULT_SOURCE)
+target_compile_options(ethernet-tap-restart-test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+target_link_options(ethernet-tap-restart-test PRIVATE
+    "LINKER:--wrap=if_nametoindex,--wrap=vds_adapter_bridge_connect")
+target_link_libraries(ethernet-tap-restart-test PRIVATE vds4e_adapter_bridge)
+add_test(NAME ethernet-tap-restart COMMAND ethernet-tap-restart-test)
+set_tests_properties(ethernet-tap-restart PROPERTIES TIMEOUT 30)

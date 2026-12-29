@@ -43,7 +43,8 @@ sudo build/adapters/ethernet-tap/vds4e-ethernet-tap \
 ```
 
 The first stdout line is the interface name. The interface disappears when the
-helper exits. The helper refuses to start if the name already exists.
+helper exits. If the name already exists, the helper waits about two seconds for
+a previous helper to end and then refuses to start.
 
 ## Standard tool usage
 

@@ -14,7 +14,7 @@ The messages of one ioctl reach the device as a single ordered request.
 
 | File | Responsibility |
 | --- | --- |
-| `main.c` | process lifecycle, device node ownership |
+| `main.c` | process lifecycle, parent watching |
 | `options.c` | command-line validation |
 | `runtime.c` | CUSE operations, `i2c-dev` and SMBus ioctls |
 | `transaction.c` | address lookup, error mapping, shared bridge |
@@ -49,8 +49,8 @@ sudo build/adapters/i2c-cuse/vds4e-i2c-cuse \
   --socket /tmp/vds4e.sock
 ```
 
-The adapter sets the node to mode `0660`, owned by the user and group of the
-parent process when `--parent-pid` is given.
+The adapter sets mode `0660` and an owner as described in
+[device-node permissions](../../docs/guides/spi.md#device-node-permissions).
 
 ## Standard tool usage
 

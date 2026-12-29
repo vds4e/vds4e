@@ -20,6 +20,7 @@ changed. A level change shorter than that interval can be missed.
 | `main.c` | lifecycle coordination |
 | `options.c` | command-line validation |
 | `configfs.c` | controller creation and removal |
+| `recovery.c` | directory lock, removal of a leftover controller |
 | `runtime.c` | line synchronization |
 
 ## Requirements
@@ -60,7 +61,9 @@ sudo build/adapters/gpio-sim/vds4e-gpio-sim \
 ```
 
 The first stdout line is the assigned `/dev/gpiochipX` path. `SIGINT` or
-`SIGTERM` removes the controller.
+`SIGTERM` removes the controller. The helper sets mode `0660` and an owner on the
+node as described in
+[device-node permissions](../../docs/guides/spi.md#device-node-permissions).
 
 ## Standard tool usage
 
@@ -85,12 +88,16 @@ output level for each line.
 ## Troubleshooting
 
 See [no `/dev/gpiochipX` appears](../../docs/guides/troubleshooting.md#no-devgpiochipx-appears).
-A helper killed with `SIGKILL` leaves its configfs directory behind, and the next
-start with the same name fails with `File exists`.
+A helper killed with `SIGKILL` leaves its configfs directory behind. The next
+start with the same name waits about two seconds for a helper that is just ending,
+then removes the directory if the name starts with `vds4e-`, no running
+helper holds the directory lock or uses the name, and the directory contains only
+`bank0` with its lines. Otherwise the helper changes nothing and exits.
 
 ## Validation
 
-- CTest: help output and rejection of an invalid line count
+- CTest: help output, rejection of an invalid line count, and recovery on an
+  ordinary directory tree
   (`ctest --test-dir build/adapters/gpio-sim`).
 - Real ABI: the signal scripts in [`tests/e2e/drdy/`](../../tests/e2e/drdy/README.md)
   use `gpiomon` and `gpioget`; `devices.sh` drives a line with `gpioset`. They are

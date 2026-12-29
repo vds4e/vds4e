@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 
 #include "adapter_bridge.h"
+#include "device_access.h"
 #include "runtime.h"
 #include "spi_cuse.h"
 
@@ -308,7 +309,14 @@ static void unsupported_write(fuse_req_t request, const char *buffer,
   fuse_reply_err(request, ENOTSUP);
 }
 
+/* The kernel has created the device node when this runs. */
+static void spi_ready(void *user_data) {
+  const vds4e_spi_config_t *config = user_data;
+  (void)vds_device_access_grant_cuse(config->device_name, config->parent_pid);
+}
+
 static const struct cuse_lowlevel_ops spi_operations = {
+    .init_done = spi_ready,
     .open = spi_open,
     .read = unsupported_read,
     .write = unsupported_write,
