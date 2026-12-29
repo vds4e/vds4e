@@ -50,7 +50,7 @@ describe('collectProblems', () => {
       reconnectAttempt: 2,
       adapters: [
         adapter({ state: 'unloaded' }),
-        adapter({ id: 'gpio0', bus_type: 'gpio', readiness: 'authorization_required', bindings: [] }),
+        adapter({ id: 'gpio0', bus_type: 'gpio', driver: 'gpio-sim', readiness: 'authorization_required', bindings: [] }),
       ],
       devices,
       faults: [fault],
@@ -77,5 +77,11 @@ describe('collectProblems', () => {
   it('flags an unreachable control API', () => {
     const [problem] = collectProblems({ controlApiError: true, connectionStatus: 'connected', events: [] })
     expect(problem).toMatchObject({ severity: 'error', source: 'vds-server' })
+  })
+
+  it('reports snapshots that could not be read, but only one problem for a dead server', () => {
+    const inputs = { connectionStatus: 'connected' as const, events: [], failedSnapshots: ['adapters', 'faults'] }
+    expect(collectProblems(inputs).map((problem) => problem.id)).toEqual(['snapshot-adapters', 'snapshot-faults'])
+    expect(collectProblems({ ...inputs, controlApiError: true }).map((problem) => problem.id)).toEqual(['control-api'])
   })
 })

@@ -71,7 +71,6 @@
 /* Toolbars: inline control rows inside bars and panels */
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); min-width: 0; }
 .toolbar-separator { width: 1px; height: 16px; margin: 0 var(--space-1); background: var(--border-strong); }
-.toolbar-label { color: var(--text-faint); font-size: var(--fs-xs); }
 .toolbar-spacer { flex: 1 1 auto; }
 
 /* ==========================================================================
@@ -92,7 +91,7 @@ input::placeholder, textarea::placeholder { color: var(--text-faint); }
 
 .field { display: grid; gap: 4px; min-width: 0; }
 .field > span, .field-label { color: var(--text-muted); font-size: var(--fs-xs); font-weight: 550; }
-.field > small, .field-hint { color: var(--text-faint); font-size: var(--fs-xs); }
+.field > small { color: var(--text-faint); font-size: var(--fs-xs); }
 .field-inline { display: inline-flex; align-items: center; gap: 6px; }
 .field-inline > span { color: var(--text-faint); font-size: var(--fs-xs); }
 .search-input { position: relative; display: inline-flex; align-items: center; min-width: 0; }
@@ -194,7 +193,7 @@ input::placeholder, textarea::placeholder { color: var(--text-faint); }
 .chip { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; color: var(--text-muted); background: var(--bg-3); border-radius: var(--radius-sm); font-size: var(--fs-xs); white-space: nowrap; }
 .chip.mono { font-family: var(--font-mono); }
 .count { color: var(--text-faint); font-family: var(--font-mono); font-size: var(--fs-xs); }
-.kbd, kbd { padding: 0 4px; color: var(--text-muted); background: var(--bg-3); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: var(--fs-2xs); }
+kbd { padding: 0 4px; color: var(--text-muted); background: var(--bg-3); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: var(--fs-2xs); }
 
 /* ==========================================================================
    Key/value inspector grids

@@ -1,58 +1,20 @@
-import { ArrowRight, CircleAlert, CircleCheck, CircleX, Copy, Info, TriangleAlert } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { ArrowRight, CircleAlert, CircleCheck, CircleX, Info, TriangleAlert } from 'lucide-react'
+import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 
-import { useAdapters, useLoadAdapter } from '../../api/queries'
+import { useAdapters } from '../../api/queries'
+import { CopyButton } from '../../components/CopyButton'
+import { LoadAdaptersButton } from '../../components/LoadAdaptersButton'
 import { Panel } from '../../components/Panel'
 import { useWorkspaceProblems } from '../../hooks/useWorkspaceProblems'
-import type { Adapter } from '../../types/api'
 import type { LiveTransaction } from '../transactions/transactionModel'
+import { adapterAccessHint } from '../../utils/adapterAccess'
 import { hostPrerequisites } from './overviewModel'
 
 const icons = { error: CircleX, warning: CircleAlert, info: Info }
 
 /** Problems already shown as prerequisites, failed transactions or in the device path. */
 const explainedElsewhere = /^(adapter-unavailable|adapter-auth|adapter-unloaded|adapter-empty|device-unbound|events)-/
-
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false)
-  return (
-    <button
-      className="button button-sm"
-      onClick={() => {
-        navigator.clipboard.writeText(text).then(() => {
-          setCopied(true)
-          window.setTimeout(() => setCopied(false), 1_600)
-        }).catch(() => setCopied(false))
-      }}
-      type="button"
-    >
-      <Copy aria-hidden="true" size={13} /> {copied ? 'Copied' : 'Copy'}
-    </button>
-  )
-}
-
-function LoadAdaptersButton({ adapters }: { adapters: Adapter[] }) {
-  const loadAdapter = useLoadAdapter()
-  const [state, setState] = useState<{ loading: boolean; error?: string }>({ loading: false })
-  const loadAll = async () => {
-    setState({ loading: true })
-    try {
-      for (const adapter of adapters) await loadAdapter.mutateAsync(adapter.id)
-      setState({ loading: false })
-    } catch (caught) {
-      setState({ loading: false, error: caught instanceof Error ? caught.message : 'Adapter load failed' })
-    }
-  }
-  return (
-    <>
-      <button className="button button-primary button-sm" disabled={state.loading} onClick={() => void loadAll()} type="button">
-        {state.loading ? 'Loading…' : 'Load'}
-      </button>
-      {state.error && <span className="att-error" role="alert">{state.error}</span>}
-    </>
-  )
-}
 
 /** What needs the developer's attention, host prerequisites first. */
 export function AttentionPanel({ transactions }: { transactions: LiveTransaction[] }) {
@@ -83,6 +45,19 @@ export function AttentionPanel({ transactions }: { transactions: LiveTransaction
             </li>
           )
         })}
+        {adapters.isError && !adapters.data && (
+          <li className="att-row">
+            <CircleX aria-hidden="true" className="att-icon err" size={18} />
+            <span className="att-text">Adapter state unavailable<small>{adapters.error.message}</small></span>
+          </li>
+        )}
+        {prerequisites.blockedAdapters.map((adapter) => (
+          <li className="att-row" key={adapter.id}>
+            <TriangleAlert aria-hidden="true" className="att-icon warn" size={18} />
+            <span className="att-text">{adapter.id} cannot load<small>{adapterAccessHint(adapter)}</small></span>
+            <Link className="att-link" to={`/adapters?adapter=${encodeURIComponent(adapter.id)}`}>Inspect <ArrowRight aria-hidden="true" size={14} /></Link>
+          </li>
+        ))}
         {prerequisites.missingModules.length > 0 ? (
           <li className="att-row">
             <TriangleAlert aria-hidden="true" className="att-icon warn" size={18} />
@@ -99,9 +74,9 @@ export function AttentionPanel({ transactions }: { transactions: LiveTransaction
               {prerequisites.loadableAdapters.length} adapter{prerequisites.loadableAdapters.length === 1 ? ' is' : 's are'} not loaded
               <small>{prerequisites.loadableAdapters.map((adapter) => adapter.id).join(', ')} · load to expose their device nodes</small>
             </span>
-            <LoadAdaptersButton adapters={prerequisites.loadableAdapters} />
+            <LoadAdaptersButton adapters={prerequisites.loadableAdapters} errorClassName="att-error" />
           </li>
-        ) : adapters.data && prerequisites.failedAdapters.length === 0 && (
+        ) : adapters.data && prerequisites.failedAdapters.length === 0 && prerequisites.blockedAdapters.length === 0 && (
           prerequisites.nodesTotal > 0 ? (
             <li className="att-row">
               <CircleCheck aria-hidden="true" className="att-icon ok" size={18} />

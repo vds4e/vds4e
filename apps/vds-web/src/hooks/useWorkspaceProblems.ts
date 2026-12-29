@@ -15,6 +15,12 @@ export function useWorkspaceProblems() {
   const reconnectAttempt = useEventStore((state) => state.reconnectAttempt)
   const events = useEventStore((state) => state.events)
   const controlApiError = health.isError
+  const failedSnapshots = [
+    adapters.isError && 'adapters',
+    devices.isError && 'devices',
+    faults.isError && 'faults',
+    telemetry.isError && 'bus telemetry',
+  ].filter((name) => name !== false).join(',')
   return useMemo(() => collectProblems({
     controlApiError,
     connectionStatus,
@@ -24,5 +30,6 @@ export function useWorkspaceProblems() {
     faults: faults.data,
     telemetry: telemetry.data?.buses,
     events,
-  }), [adapters.data, connectionStatus, controlApiError, devices.data, events, faults.data, reconnectAttempt, telemetry.data?.buses])
+    failedSnapshots: failedSnapshots ? failedSnapshots.split(',') : [],
+  }), [adapters.data, connectionStatus, controlApiError, devices.data, events, failedSnapshots, faults.data, reconnectAttempt, telemetry.data?.buses])
 }

@@ -129,22 +129,6 @@ export function AddDeviceDialog({
               : <small id="device-id-help">Must be unique in the current environment.</small>}
           </div>
 
-          {effectiveBusType === 'spi' && (
-            <div className="field dv-add-wide">
-              <label className="field-label" htmlFor="new-device-path">Suggested device path</label>
-              <input
-                aria-describedby="device-path-help"
-                className="mono"
-                disabled
-                id="new-device-path"
-                value="/dev/spidev0.0"
-              />
-              <small id="device-path-help">
-                Created by the SPI CUSE adapter for {deviceId || '<device-id>'}.
-              </small>
-            </div>
-          )}
-
           <p className="inline-alert info dv-add-wide">
             Creates an in-memory runtime instance. Attach it to an adapter in Configuration to expose a Linux device node.
           </p>

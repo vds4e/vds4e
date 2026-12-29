@@ -27,14 +27,15 @@ function adapterStatus(adapter: Adapter) {
   if (adapter.state === 'loaded') return { tone: 'ok', text: 'Loaded · Ready' }
   if (adapter.state === 'error') return { tone: 'err', text: 'Error' }
   if (adapter.state === 'loading' || adapter.state === 'unloading') return { tone: 'warn', text: humanize(adapter.state) }
-  if (adapter.readiness === 'unavailable') return { tone: 'warn', text: `Not loaded · ${adapter.driver} missing` }
+  if (adapter.readiness === 'unavailable') return { tone: 'warn', text: 'Not loaded · adapter program missing' }
   if (adapter.readiness === 'authorization_required') return { tone: 'warn', text: 'Not loaded · needs authorization' }
   return { tone: 'warn', text: 'Not loaded · ready to load' }
 }
 
-function deviceStatus(device: Device | undefined) {
+function deviceStatus(device: Device | undefined, known: boolean) {
+  if (!device && !known) return { tone: 'warn', text: 'Unknown' }
   if (!device) return { tone: 'err', text: 'Missing' }
-  if (!device.state) return { tone: 'ok', text: 'Ready' }
+  if (!device.state) return { tone: 'ok', text: 'No state machine' }
   if (device.state === 'ready' || device.state === 'idle') return { tone: 'ok', text: humanize(device.state) }
   if (/error|fault/.test(device.state)) return { tone: 'err', text: humanize(device.state) }
   return { tone: 'warn', text: humanize(device.state) }
@@ -169,7 +170,7 @@ export function LiveDevicePath({ transactions }: { transactions: LiveTransaction
                 </Link>,
                 ...group.links.map((link, index) => {
                   const activity = activities.get(`${group.adapter.id}:${link.binding.device_id}`)
-                  const status = deviceStatus(link.device)
+                  const status = deviceStatus(link.device, devices.data !== undefined)
                   const Icon = deviceIcons[group.adapter.bus_type.toLowerCase()] ?? Cpu
                   const gridRow = groupRow + index
                   return [

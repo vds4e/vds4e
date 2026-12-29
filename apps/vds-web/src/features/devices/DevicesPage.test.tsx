@@ -130,8 +130,6 @@ describe('devices page', () => {
     expect(screen.getByRole('option', { name: 'Reference Flash · SPI' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'Temperature Sensor · I2C' })).toBeInTheDocument()
     expect(screen.getByLabelText('Device instance ID')).toHaveValue('spi-flash-1')
-    expect(screen.getByLabelText('Suggested device path')).toHaveValue('/dev/spidev0.0')
-    expect(screen.getByText('Created by the SPI CUSE adapter for spi-flash-1.')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Open Device Library' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     await userEvent.click(screen.getByRole('tab', { name: 'Faults' }))
@@ -174,11 +172,9 @@ describe('devices page', () => {
 
     expect(screen.getByRole('combobox', { name: 'Device model' })).toHaveValue('i2c-sensor-0')
     expect(screen.getByRole('button', { name: 'Create Instance' })).toBeEnabled()
-    expect(screen.queryByLabelText('Suggested device path')).not.toBeInTheDocument()
 
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Device model' }), 'spi-flash-0')
     expect(screen.getByRole('combobox', { name: 'Bus type' })).toHaveValue('spi')
-    expect(screen.getByLabelText('Suggested device path')).toHaveValue('/dev/spidev0.0')
   })
 
   it('renders recent register events in the device footer without a separate transaction path', async () => {
@@ -287,6 +283,20 @@ describe('devices page', () => {
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'CPOL' }), '1')
     expect(save).toBeEnabled()
     expect(save).toHaveClass('configuration-save-dirty')
+  })
+
+  it('does not present an unattached SPI device as assigned', async () => {
+    installDeviceApi()
+    renderRoute(<DevicesPage />, '/devices/spi-flash-1', '/devices/:deviceId')
+
+    await screen.findAllByText('CONTROL')
+    await userEvent.click(screen.getByRole('tab', { name: 'Configuration' }))
+    const adapter = await screen.findByRole('combobox', { name: 'Adapter' })
+    expect(adapter).toHaveValue('')
+    expect(screen.getByText('No adapter assigned')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await userEvent.selectOptions(adapter, 'spi0')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
   })
 
   it('uses bus-native topology labels for non-SPI devices in Configuration Inspector', async () => {

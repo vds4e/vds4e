@@ -16,6 +16,7 @@ import {
   kernelModuleFor,
   parseEndpoint,
 } from './adapterModel'
+import { adapterAccessHint } from '../../utils/adapterAccess'
 import { formatEndpoint } from '../../utils/endpoints'
 
 export interface AttachDraft {
@@ -142,7 +143,9 @@ function ReadinessNotice({ adapter }: { adapter: Adapter }) {
         <CircleAlert aria-hidden="true" size={14} />
         <div className="adp-alert-text">
           <span><code>{adapter.driver}</code> needs operating-system authorization before this adapter can load.</span>
-          {module && <span>Authorize it in a terminal, then load again: <code className="adp-cmd">sudo modprobe {module}</code></span>}
+          {module
+            ? <span>Authorize it in a terminal, then load again: <code className="adp-cmd">sudo modprobe {module}</code></span>
+            : <span>{adapterAccessHint(adapter)}.</span>}
         </div>
       </div>
     )
@@ -151,10 +154,7 @@ function ReadinessNotice({ adapter }: { adapter: Adapter }) {
     <div className="inline-alert error">
       <CircleAlert aria-hidden="true" size={14} />
       <div className="adp-alert-text">
-        <span><code>{adapter.driver}</code> is unavailable on this host, so the adapter cannot load.</span>
-        {module
-          ? <span>Load the kernel module, then retry: <code className="adp-cmd">sudo modprobe {module}</code></span>
-          : <span>Check that the host provides the required driver.</span>}
+        <span>{adapterAccessHint(adapter)}, so the adapter cannot load.</span>
       </div>
     </div>
   )

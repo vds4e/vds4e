@@ -54,20 +54,19 @@ export function createEventStream(options: EventStreamOptions): EventStreamContr
       options.onStatus('connected', 0)
     }
     currentSocket.onmessage = (message: MessageEvent<string>) => {
+      let payload: DomainEvent | DomainEvent[] | { resync_required: unknown }
       try {
-        const payload = JSON.parse(message.data) as
-          | DomainEvent
-          | DomainEvent[]
-          | { resync_required: unknown }
-        // The server lost events to a slow consumer; notify listener so views can resync.
-        if (!Array.isArray(payload) && 'resync_required' in payload) {
-          options.onResyncRequired?.(payload.resync_required)
-          return
-        }
-        for (const event of Array.isArray(payload) ? payload : [payload]) options.onEvent(event)
-      } catch {
-        // Malformed events are isolated from the live stream.
+        payload = JSON.parse(message.data) as typeof payload
+      } catch (error) {
+        console.warn('Ignored a malformed event stream message', error)
+        return
       }
+      // The server lost events to a slow consumer; notify listener so views can resync.
+      if (!Array.isArray(payload) && 'resync_required' in payload) {
+        options.onResyncRequired?.(payload.resync_required)
+        return
+      }
+      for (const event of Array.isArray(payload) ? payload : [payload]) options.onEvent(event)
     }
     currentSocket.onerror = () => currentSocket.close()
     currentSocket.onclose = () => {

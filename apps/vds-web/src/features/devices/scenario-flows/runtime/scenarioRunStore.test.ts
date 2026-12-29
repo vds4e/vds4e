@@ -10,7 +10,7 @@ describe('scenario runtime mapping', () => {
   beforeEach(() => { useScenarioRunStore.getState().clear(); useFlowStore.getState().newDocument(createScenarioFlowDocument()) })
   it('maps replayed events without mutating authored history or dirty state', () => {
     const document = { schema_version: 1 as const, scenario: { id: 'x', name: 'X', timeout_ms: 1 }, steps: [{ id: 'step', action: 'reset_device', continue_on_failure: false, device: 'd' }] }
-    useFlowStore.getState().prepareLocalSave(); const history = useFlowStore.getState().past.length
+    useFlowStore.getState().saveLocally(() => undefined); const history = useFlowStore.getState().past.length
     useScenarioRunStore.getState().begin('run-1', document, { step: 'node' })
     useScenarioRunStore.getState().applyEvents([event(2), event(1), event(3, 'passed')])
     expect(useScenarioRunStore.getState().statuses.node).toBe('passed')

@@ -32,14 +32,15 @@ export function mapDeviceEvent(event: DomainEvent, map: BehaviorRuntimeMap): Beh
   if (event.payload.kind !== 'state_transition') return null
   const targetNodeId = map.stateNodeMap[event.payload.to_state]
   const edgeId = map.transitionEdgeMap[transitionRuntimeKey(event.payload.from_state, event.payload.trigger, event.payload.to_state)]
-  const status: FlowRuntimeStatus = event.payload.result === 'applied' ? 'transitioned' : 'rejected'
+  const succeeded = event.payload.result === 'success'
+  const status: FlowRuntimeStatus = succeeded ? 'transitioned' : 'rejected'
   return {
     currentState: event.payload.to_state,
     lastTransitionEdgeId: edgeId,
     statuses: {
-      ...(targetNodeId ? { [targetNodeId]: event.payload.result === 'applied' ? 'active' : 'error' } : {}),
+      ...(targetNodeId ? { [targetNodeId]: succeeded ? 'active' : 'error' } : {}),
       ...(edgeId ? { [edgeId]: status } : {}),
-      ...(event.payload.result === 'applied' ? Object.fromEntries((map.pendingEdgeMap?.[event.payload.to_state] ?? []).map((pendingEdgeId) => [pendingEdgeId, 'pending' as const])) : {}),
+      ...(succeeded ? Object.fromEntries((map.pendingEdgeMap?.[event.payload.to_state] ?? []).map((pendingEdgeId) => [pendingEdgeId, 'pending' as const])) : {}),
     },
   }
 }

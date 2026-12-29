@@ -28,11 +28,12 @@ const transaction = (id: number, overrides: Partial<LiveTransaction> = {}): Live
 })
 
 describe('host prerequisites', () => {
-  it('collects missing kernel modules from bound adapters only', () => {
+  it('separates missing kernel modules from adapters blocked for another reason', () => {
     const gpio = spiAdapter({ id: 'gpio0', bus_type: 'gpio', driver: 'gpio-sim', state: 'unloaded', readiness: 'authorization_required', bindings: [{ device_id: 'bank', endpoint: 0, device_path: '/dev/gpiochipX' }] })
     const idle = spiAdapter({ id: 'spi9', readiness: 'unavailable', bindings: [] })
     const state = hostPrerequisites([spiAdapter({ state: 'unloaded', readiness: 'unavailable' }), gpio, idle])
-    expect(state).toMatchObject({ missingModules: ['cuse', 'gpio-sim'], nodesOpen: 0, nodesTotal: 3 })
+    expect(state).toMatchObject({ missingModules: ['gpio-sim'], nodesOpen: 0, nodesTotal: 3 })
+    expect(state.blockedAdapters.map((adapter) => adapter.id)).toEqual(['spi0'])
   })
 
   it('lists ready adapters that only need loading', () => {

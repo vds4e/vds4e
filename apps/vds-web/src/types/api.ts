@@ -249,7 +249,6 @@ export interface ScenarioSummary {
   device_ids: string[]
 }
 
-export type ScenarioAction = Record<string, unknown> & { action: string }
 
 export interface ScenarioStep {
   id: string

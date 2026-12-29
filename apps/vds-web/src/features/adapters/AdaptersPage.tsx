@@ -16,6 +16,7 @@ import { AsyncState } from '../../components/AsyncState'
 import { PageHeader } from '../../components/PageHeader'
 import { Panel } from '../../components/Panel'
 import type { Adapter } from '../../types/api'
+import { adapterAccessHint } from '../../utils/adapterAccess'
 import { AdapterInspector, type AttachDraft } from './AdapterInspector'
 import { AdapterTree, type AdapterTreeSelection } from './AdapterTree'
 import { kernelModuleFor } from './adapterModel'
@@ -235,10 +236,11 @@ function AuthorizationDialog({ adapter, adapterId, onClose, onRetry }: {
         </header>
         <div className="dialog-body adp-auth-body">
           <p>
-            Loading <code>{adapterId}</code> needs a kernel module that only the operating system can authorize.
-            VDS4E never accepts or stores your sudo password: run the command in a terminal, then retry.
+            Loading <code>{adapterId}</code> needs access that only the operating system can authorize.
+            VDS4E never accepts or stores your sudo password{module ? ': run the command in a terminal, then retry.' : '.'}
           </p>
-          <table className="data-table adp-auth-commands">
+          {adapter && !module && <p>{adapterAccessHint(adapter)}.</p>}
+          {module && <table className="data-table adp-auth-commands">
             <tbody>
               {commands.map((command) => (
                 <tr className={command.module === module ? 'selected' : ''} key={command.module}>
@@ -248,7 +250,7 @@ function AuthorizationDialog({ adapter, adapterId, onClose, onRetry }: {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table>}
         </div>
         <footer>
           <button className="button" onClick={onClose} type="button">Close</button>

@@ -1,5 +1,6 @@
 import type { Adapter, AdapterBinding, Device, DeviceCommand } from '../../types/api'
 import type { DomainEvent } from '../../types/events'
+import { missingKernelModule } from '../../utils/adapterAccess'
 import { humanize } from '../../utils/format'
 import type { LiveTransaction } from '../transactions/transactionModel'
 
@@ -8,6 +9,8 @@ import type { LiveTransaction } from '../transactions/transactionModel'
 export interface HostPrerequisites {
   /** Kernel modules the bound adapters need but the host does not provide. */
   missingModules: string[]
+  /** Bound adapters that cannot load for another reason. */
+  blockedAdapters: Adapter[]
   /** Bound adapters that are ready to load but not loaded. */
   loadableAdapters: Adapter[]
   /** Bound adapters in the error state. */
@@ -16,23 +19,17 @@ export interface HostPrerequisites {
   nodesTotal: number
 }
 
-function kernelModule(adapter: Adapter): string | undefined {
-  const driver = adapter.driver.toLowerCase()
-  if (driver === 'cuse') return 'cuse'
-  if (driver === 'gpio-sim') return 'gpio-sim'
-  return undefined
-}
-
 /** What stands between the application and its device nodes, if anything. */
 export function hostPrerequisites(adapters: Adapter[] | undefined): HostPrerequisites {
   const used = (adapters ?? []).filter((adapter) => adapter.bindings.length > 0)
-  const missingModules = [...new Set(used
-    .filter((adapter) => adapter.readiness !== 'ready')
-    .map(kernelModule)
+  const blocked = used.filter((adapter) => adapter.readiness !== 'ready' && adapter.state !== 'loaded')
+  const missingModules = [...new Set(blocked
+    .map(missingKernelModule)
     .filter((module): module is string => Boolean(module)))].sort()
   const loaded = used.filter((adapter) => adapter.state === 'loaded')
   return {
     missingModules,
+    blockedAdapters: blocked.filter((adapter) => !missingKernelModule(adapter)),
     loadableAdapters: used.filter((adapter) => adapter.readiness === 'ready' && adapter.state === 'unloaded'),
     failedAdapters: used.filter((adapter) => adapter.state === 'error'),
     nodesOpen: loaded.reduce((total, adapter) => total + adapter.bindings.length, 0),

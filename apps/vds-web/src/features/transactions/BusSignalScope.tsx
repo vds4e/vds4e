@@ -634,11 +634,12 @@ function ProtocolTimingDiagram({
   </div>
 }
 
-function ScopeHeader({ title, detail, pins }: { title: string; detail: string; pins: string[] }) {
+function ScopeHeader({ title, detail, pins, synthesized = true }: { title: string; detail: string; pins: string[]; synthesized?: boolean }) {
   return (
     <header className="scope-head">
       <strong>{title}</strong>
       <small title={detail}>{detail}</small>
+      {synthesized && <span className="chip" title="Drawn from the transaction bytes; not captured signal timing.">Synthesized</span>}
       <div aria-label="Active pins" className="signal-pin-rail">{pins.map((pin) => <i key={pin}>{pin}</i>)}</div>
     </header>
   )
@@ -653,7 +654,7 @@ export function BusSignalScope({
   if (bus === 'spi') {
     return <section className="bus-signal-scope bus-spi">
       <ScopeHeader
-        detail="Mode 0 · CPOL=0 · CPHA=0 · /CS active low · 8 clocks/byte · 1-cycle gap"
+        detail="Drawn as mode 0 · /CS active low · 8 clocks/byte · 1-cycle gap"
         pins={['/CS', 'SCLK', 'MOSI', 'MISO']}
         title="SPI signal scope"
       />
@@ -687,6 +688,7 @@ export function BusSignalScope({
     <ScopeHeader
       detail={scopeCopy.detail}
       pins={scopeCopy.pins}
+      synthesized={bus !== 'gpio'}
       title={bus === 'gpio' ? 'GPIO Line State View' : scopeCopy.title}
     />
     <ProtocolTimingDiagram

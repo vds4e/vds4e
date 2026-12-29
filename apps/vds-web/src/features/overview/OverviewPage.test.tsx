@@ -94,13 +94,23 @@ describe('OverviewPage', () => {
   })
 
   it('names missing kernel modules with a copyable fix', async () => {
-    stubApi([{ ...loadedAdapter, state: 'unloaded', readiness: 'unavailable' }])
+    stubApi([{ ...loadedAdapter, state: 'unloaded', readiness: 'authorization_required' }])
     renderRoute(<OverviewPage />)
 
     const attention = await screen.findByRole('region', { name: 'Attention' })
     expect(await within(attention).findByText(/Kernel module missing: cuse/)).toBeInTheDocument()
     expect(within(attention).getByText('sudo modprobe cuse')).toBeInTheDocument()
-    expect(within(screen.getByRole('region', { name: 'Live device path' })).getByText('Not loaded · cuse missing')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Live device path' })).getByText('Not loaded · needs authorization')).toBeInTheDocument()
+  })
+
+  it('does not call the host ready when an adapter program is missing', async () => {
+    stubApi([{ ...loadedAdapter, state: 'unloaded', readiness: 'unavailable' }])
+    renderRoute(<OverviewPage />)
+
+    const attention = await screen.findByRole('region', { name: 'Attention' })
+    expect(await within(attention).findByText(/adapter program is not installed/)).toBeInTheDocument()
+    expect(within(attention).queryByText(/All host prerequisites available/)).not.toBeInTheDocument()
+    expect(within(attention).queryByText(/modprobe/)).not.toBeInTheDocument()
   })
 
   it('shows the finished run\'s coverage summary', async () => {

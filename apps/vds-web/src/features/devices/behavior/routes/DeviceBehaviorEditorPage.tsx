@@ -40,12 +40,19 @@ export function DeviceBehaviorEditorPage() {
       }
     }
     if (document?.flow.kind === 'device_behavior') useFlowStore.getState().loadDocument(document, { readOnly: false })
-    else useFlowStore.getState().loadDocument(createDeviceBehaviorFlowDocument({ id: flowId, name: 'Recovered Device Behavior' }), { readOnly: false })
-  }, [deviceId, flowId, packagedFlow.data, packagedFlow.isPending])
+    else {
+      useFlowStore.getState().loadDocument(createDeviceBehaviorFlowDocument({ id: flowId, name: 'Recovered Device Behavior' }), { readOnly: false })
+      const message = `${packagedFlow.error?.message ?? 'The behavior model was not found.'} Opened an empty draft; saving it hides the packaged model.`
+      queueMicrotask(() => setNotice({ message, error: true }))
+    }
+  }, [deviceId, flowId, packagedFlow.data, packagedFlow.error, packagedFlow.isPending])
   const save = useCallback(() => {
     const state = useFlowStore.getState()
     if (state.readOnly) { setNotice({ message: 'Read-only documents cannot be saved.', error: true }); return }
-    const document = state.prepareLocalSave(); localFlowRepository.save(document)
+    let document
+    try { document = state.saveLocally((next) => localFlowRepository.save(next)) } catch (error) {
+      setNotice({ message: `Not saved: ${error instanceof Error ? error.message : 'the browser refused the write.'}`, error: true }); return
+    }
     setNotice({ message: `Saved behavior model revision ${document.flow.revision} locally.`, error: false })
     if (!flowId && deviceId) {
       navigate(`/devices/${encodeURIComponent(deviceId)}/flows/${encodeURIComponent(document.flow.id)}`, { replace: true })

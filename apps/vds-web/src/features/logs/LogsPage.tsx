@@ -4,7 +4,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 
 import { AsyncState } from '../../components/AsyncState'
 import { PageHeader } from '../../components/PageHeader'
-import { useEventStore } from '../../stores/eventStore'
+import { isStreamDown, useEventStore } from '../../stores/eventStore'
 import { eventTypes, type DomainEvent } from '../../types/events'
 import { eventSource, eventSummary, formatWallTime, getEventSeverity, type EventSeverity } from '../../utils/events'
 import { formatVirtualTime, humanize } from '../../utils/format'
@@ -264,10 +264,10 @@ export function LogsPage() {
                 )
               })}
             </div>
-            {events.length === 0 && connectionStatus === 'disconnected' && (
+            {events.length === 0 && isStreamDown(connectionStatus) && (
               <AsyncState centered detail="History is restored from the server when the event stream connects." kind="disconnected" title="Event stream disconnected" />
             )}
-            {events.length === 0 && connectionStatus !== 'disconnected' && (
+            {events.length === 0 && !isStreamDown(connectionStatus) && (
               <AsyncState centered kind="empty" title="Waiting for domain events" />
             )}
             {events.length > 0 && filtered.length === 0 && (

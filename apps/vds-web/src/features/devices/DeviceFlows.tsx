@@ -1,6 +1,7 @@
 import { Orbit, Plus, Workflow } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
+import { ApiError } from '../../api/client'
 import { useDeviceFlow } from '../../api/queries'
 import { AsyncState } from '../../components/AsyncState'
 import { Panel } from '../../components/Panel'
@@ -29,6 +30,9 @@ export function DeviceFlows({ deviceId }: { deviceId: string }) {
     : null)
   const flowDocument = localFlow ? localFlowRepository.load(localFlow.id) : packagedFlow.data
 
+  const loadError = !item && packagedFlow.error && !(packagedFlow.error instanceof ApiError && packagedFlow.error.status === 404)
+    ? packagedFlow.error
+    : undefined
   const editorLink = item ? `${editorBase}/${encodeURIComponent(item.id)}` : `${editorBase}/new`
 
   return (
@@ -44,7 +48,8 @@ export function DeviceFlows({ deviceId }: { deviceId: string }) {
       title="Behavior Model"
     >
       {packagedFlow.isPending && !localFlow && <AsyncState kind="loading" title="Loading packaged behavior model" />}
-      {!packagedFlow.isPending && !item && (
+      {loadError && <AsyncState detail={loadError.message} kind="error" title="Behavior model unavailable" />}
+      {!packagedFlow.isPending && !item && !loadError && (
         <AsyncState
           detail={<>No behavior model is defined for <code>{deviceId}</code>. <Link className="inline-link" to={editorLink}>Create the runtime logic</Link> in the visual editor.</>}
           kind="empty"

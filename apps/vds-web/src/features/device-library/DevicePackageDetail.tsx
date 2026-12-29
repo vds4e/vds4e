@@ -112,7 +112,7 @@ export function DevicePackageDetail({ item, instance, onUninstall, uninstalling 
               </div>
             </dl>
           ) : (
-            <p className="dl-empty">No runtime device has been created from this package. Use <strong>Add Device</strong>, then attach it to an adapter to expose a Linux node.</p>
+            <p className="dl-empty">No runtime device has this package's ID. Use <strong>Add Device</strong>, then attach it to an adapter to expose a Linux node.</p>
           )}
         </section>
       </div>

@@ -53,7 +53,8 @@ interface FlowStoreState {
   loadDocument: (document: FlowDocument, options?: { readOnly?: boolean }) => void
   newDocument: (document?: FlowDocument) => void
   importJson: (input: string) => { ok: true; issues: ReturnType<typeof validateFlowDocument> } | { ok: false; error: string }
-  prepareLocalSave: () => FlowDocument
+  /** Writes the next revision through `persist`; if that throws, the document stays dirty. */
+  saveLocally: (persist: (document: FlowDocument) => void) => FlowDocument
   addNode: (kind: string, position: XYPosition, id?: string) => string | null
   addReusableNode: (reusableId: string, position: XYPosition, id?: string) => string | null
   setNodeReusable: (id: string, reusable: boolean) => void
@@ -143,7 +144,7 @@ export const useFlowStore = create<FlowStoreState>((set, get) => {
         return { ok: false, error: error instanceof Error ? error.message : 'Flow import failed.' }
       }
     },
-    prepareLocalSave: () => {
+    saveLocally: (persist) => {
       const state = get()
       if (state.readOnly) return structuredClone(state.document)
       const changed = state.isDirty
@@ -155,6 +156,8 @@ export const useFlowStore = create<FlowStoreState>((set, get) => {
           updated_at: changed ? new Date().toISOString() : state.document.flow.updated_at,
         },
       }
+      // A failed write throws here and leaves the document dirty.
+      persist(structuredClone(document))
       set({ document, savedDocument: structuredClone(document), isPersisted: true, isDirty: false })
       return structuredClone(document)
     },

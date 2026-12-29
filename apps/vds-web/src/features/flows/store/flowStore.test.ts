@@ -54,8 +54,14 @@ describe('flow store commands and history', () => {
     expect(useFlowStore.getState().isDirty).toBe(false)
     useFlowStore.getState().updateNodeData('action', { label: 'Changed' })
     expect(useFlowStore.getState().isDirty).toBe(true)
-    useFlowStore.getState().prepareLocalSave()
+    useFlowStore.getState().saveLocally(() => undefined)
     expect(useFlowStore.getState().isDirty).toBe(false)
+  })
+
+  it('stays dirty when the local write fails', () => {
+    useFlowStore.getState().updateNodeData('action', { label: 'Changed' })
+    expect(() => useFlowStore.getState().saveLocally(() => { throw new Error('quota exceeded') })).toThrow('quota exceeded')
+    expect(useFlowStore.getState().isDirty).toBe(true)
   })
 
   it('creates linked reusable instances and synchronizes their settings', () => {
@@ -88,9 +94,9 @@ describe('flow store commands and history', () => {
 
   it('keeps revision one on the first local save and increments later revisions', () => {
     useFlowStore.getState().newDocument(flowFixture())
-    expect(useFlowStore.getState().prepareLocalSave().flow.revision).toBe(1)
+    expect(useFlowStore.getState().saveLocally(() => undefined).flow.revision).toBe(1)
     useFlowStore.getState().updateFlowName('Revision two')
-    expect(useFlowStore.getState().prepareLocalSave().flow.revision).toBe(2)
+    expect(useFlowStore.getState().saveLocally(() => undefined).flow.revision).toBe(2)
   })
 
   it('reconnects an edge through the same port validation contract', () => {

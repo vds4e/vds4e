@@ -18,7 +18,7 @@ export const adapterBusSpecs: Record<AdapterBus, AdapterBusSpec> = {
   i2c: { bus: 'i2c', label: 'I2C', driver: 'CUSE', nodePattern: '/dev/i2c-N', kernelModule: 'cuse', defaultMaxFrequencyHz: 400_000 },
   gpio: { bus: 'gpio', label: 'GPIO', driver: 'gpio-sim', nodePattern: '/dev/gpiochipN', kernelModule: 'gpio-sim' },
   uart: { bus: 'uart', label: 'UART', driver: 'PTY', nodePattern: '/dev/pts/N' },
-  ethernet: { bus: 'ethernet', label: 'Ethernet', driver: 'TAP', nodePattern: 'vdsN', kernelModule: 'tun' },
+  ethernet: { bus: 'ethernet', label: 'Ethernet', driver: 'TAP', nodePattern: 'vdsN' },
 }
 
 export const adapterBuses = Object.keys(adapterBusSpecs) as AdapterBus[]

@@ -1,5 +1,6 @@
 import type { Adapter, BusTelemetry, Device, Fault } from '../types/api'
 import type { DomainEvent, EventConnectionStatus } from '../types/events'
+import { adapterAccessHint } from './adapterAccess'
 import { getEventSeverity } from './events'
 
 export type ProblemSeverity = 'error' | 'warning' | 'info'
@@ -24,6 +25,8 @@ export interface ProblemInputs {
   faults?: Fault[]
   telemetry?: BusTelemetry[]
   events: DomainEvent[]
+  /** Snapshots whose last request failed; their problems below may be missing or stale. */
+  failedSnapshots?: string[]
 }
 
 const severityRank: Record<ProblemSeverity, number> = { error: 0, warning: 1, info: 2 }
@@ -58,12 +61,17 @@ export function collectProblems(inputs: ProblemInputs): Problem[] {
     })
   }
 
+  // A dead server is one problem, not one per snapshot.
+  for (const name of inputs.controlApiError ? [] : inputs.failedSnapshots ?? []) {
+    problems.push({ id: `snapshot-${name}`, severity: 'warning', source: 'vds-server', message: `Could not read ${name}`, detail: 'Shown values may be missing or out of date.' })
+  }
+
   for (const adapter of inputs.adapters ?? []) {
     const to = adapterRoute(adapter.id)
     if (adapter.state === 'error') {
       problems.push({ id: `adapter-error-${adapter.id}`, severity: 'error', source: adapter.id, message: `Adapter failed: ${adapter.error ?? 'unknown error'}`, to })
     } else if (adapter.readiness === 'authorization_required') {
-      problems.push({ id: `adapter-auth-${adapter.id}`, severity: 'warning', source: adapter.id, message: 'Kernel adapter needs OS authorization', detail: adapter.bus_type === 'gpio' ? 'sudo modprobe gpio-sim' : 'sudo modprobe cuse', to })
+      problems.push({ id: `adapter-auth-${adapter.id}`, severity: 'warning', source: adapter.id, message: 'Kernel adapter needs OS authorization', detail: adapterAccessHint(adapter), to })
     } else if (adapter.readiness === 'unavailable') {
       problems.push({ id: `adapter-unavailable-${adapter.id}`, severity: 'warning', source: adapter.id, message: `${adapter.driver} driver unavailable on this host`, to })
     } else if (adapter.state === 'unloaded' && adapter.bindings.length > 0) {

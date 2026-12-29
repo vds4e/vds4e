@@ -1,6 +1,7 @@
 import { type ReactNode, useMemo, useState } from 'react'
-import { AlertCircle, AlertTriangle, CheckCircle2, ChevronDown, Copy, Trash2 } from 'lucide-react'
+import { AlertCircle, AlertTriangle, CheckCircle2, ChevronDown, Trash2 } from 'lucide-react'
 
+import { CopyButton } from '../../../components/CopyButton'
 import type { ValidationIssue } from '../types/flow'
 import { useFlowStore } from '../store/flowStore'
 import { flowDocumentName } from './flowLabels'
@@ -66,12 +67,9 @@ export function ValidationPanel({ issues, tabConfig }: ValidationPanelProps) {
   if (!visible) return null
   const errors = issues.filter((issue) => issue.severity === 'error').length
   const warnings = issues.length - errors
-  const copyIssues = () => {
-    const output = issues.length === 0
-      ? `${documentName} is valid. No validation issues.`
-      : issues.map((issue) => `[${issue.severity.toUpperCase()}] ${issue.ruleId}: ${issue.message}`).join('\n')
-    void navigator.clipboard.writeText(output)
-  }
+  const issuesText = issues.length === 0
+    ? `${documentName} is valid. No validation issues.`
+    : issues.map((issue) => `[${issue.severity.toUpperCase()}] ${issue.ruleId}: ${issue.message}`).join('\n')
   const problemsMeta = <span className="flow-tab-counts">
     {errors > 0 && <span className="text-err"><AlertCircle aria-hidden="true" size={11} />{errors}</span>}
     {warnings > 0 && <span className="text-warn"><AlertTriangle aria-hidden="true" size={11} />{warnings}</span>}
@@ -86,7 +84,7 @@ export function ValidationPanel({ issues, tabConfig }: ValidationPanelProps) {
         </div>
         <div className="flow-terminal-actions">
           {validationActive && <>
-            <button aria-label="Copy validation output" className="icon-button sm" onClick={copyIssues} title="Copy output" type="button"><Copy size={13} /></button>
+            <CopyButton compact label="Copy validation output" text={issuesText} />
             <button aria-label="Clear validation output" className="icon-button sm" disabled={cleared} onClick={() => setClearedSignature(signature)} title="Clear output" type="button"><Trash2 size={13} /></button>
           </>}
           <button aria-label="Hide bottom panel" className="icon-button sm" onClick={() => setVisible(false)} title="Hide panel" type="button"><ChevronDown size={14} /></button>

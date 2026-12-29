@@ -43,22 +43,3 @@ export interface WaveformChannel {
   samples: WaveformSample[]
   packets: ProtocolPacket[]
 }
-
-export interface TimingCursorState {
-  cursorANs: number | null
-  cursorBNs: number | null
-}
-
-export interface DeltaMeasurement {
-  timeANs: number | null
-  timeBNs: number | null
-  deltaNs: number | null
-  frequencyHz: number | null
-}
-
-export interface WaveformTimelineViewport {
-  startNs: number
-  endNs: number
-  totalDurationNs: number
-  zoomLevel: number // 1 = fit, >1 zoomed in
-}

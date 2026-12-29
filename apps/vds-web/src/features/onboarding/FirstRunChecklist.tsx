@@ -1,21 +1,19 @@
 import {
   ArrowRight,
-  Check,
   CircleAlert,
   CircleCheck,
   CircleDashed,
   CircleHelp,
-  Copy,
   ListChecks,
   X,
 } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
-import { useLoadAdapter } from '../../api/queries'
 import { BusTag } from '../../components/BusTag'
+import { CopyButton } from '../../components/CopyButton'
+import { LoadAdaptersButton } from '../../components/LoadAdaptersButton'
 import { Panel } from '../../components/Panel'
-import type { Adapter } from '../../types/api'
 import type {
   AdapterOverviewItem,
   ChecklistStep,
@@ -43,46 +41,6 @@ function adapterShortState(adapter: AdapterOverviewItem): string {
   if (adapter.readiness === 'unavailable') return `${adapter.driver} unavailable`
   if (adapter.readiness === 'authorization_required') return 'needs auth'
   return 'ready'
-}
-
-function CopyCommandButton({ text, label = 'Copy command' }: { text: string; label?: string }) {
-  const [copied, setCopied] = useState(false)
-  const copy = () => {
-    navigator.clipboard?.writeText(text).then(() => {
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1_600)
-    }).catch(() => setCopied(false))
-  }
-  return (
-    <button aria-label={copied ? 'Copied' : label} className="button button-sm" onClick={copy} type="button">
-      {copied ? <Check aria-hidden="true" size={13} /> : <Copy aria-hidden="true" size={13} />}
-      {copied ? 'Copied' : 'Copy'}
-    </button>
-  )
-}
-
-function LoadReadyAdaptersButton({ adapters }: { adapters: Adapter[] }) {
-  const loadAdapter = useLoadAdapter()
-  const [state, setState] = useState<{ loading: boolean; error?: string }>({ loading: false })
-
-  const loadAll = async () => {
-    setState({ loading: true })
-    try {
-      for (const adapter of adapters) await loadAdapter.mutateAsync(adapter.id)
-      setState({ loading: false })
-    } catch (caught) {
-      setState({ loading: false, error: caught instanceof Error ? caught.message : 'Adapter load failed' })
-    }
-  }
-
-  return (
-    <>
-      <button className="button button-primary button-sm" disabled={state.loading} onClick={() => void loadAll()} type="button">
-        {state.loading ? 'Loading…' : adapters.length === 1 ? `Load ${adapters[0].id}` : `Load ${adapters.length} adapters`}
-      </button>
-      {state.error && <span className="onboarding-error" role="alert">{state.error}</span>}
-    </>
-  )
 }
 
 export function FirstRunReopenButton({ summary, onReopen }: { summary: FirstRunSummary; onReopen: () => void }) {
@@ -137,12 +95,16 @@ function StepCard({ step, summary }: { step: ChecklistStep; summary: FirstRunSum
       {step.command && (
         <div className="onboarding-inline-cmd">
           <code>{step.command}</code>
-          <CopyCommandButton label={`Copy ${step.command}`} text={step.command} />
+          <CopyButton label={`Copy ${step.command}`} text={step.command} />
         </div>
       )}
       {(showLoadButton || step.action) && (
         <div className="onboarding-step-foot">
-          {showLoadButton && <LoadReadyAdaptersButton adapters={summary.loadableAdapters} />}
+          {showLoadButton && <LoadAdaptersButton
+              adapters={summary.loadableAdapters}
+              errorClassName="onboarding-error"
+              label={summary.loadableAdapters.length === 1 ? `Load ${summary.loadableAdapters[0].id}` : `Load ${summary.loadableAdapters.length} adapters`}
+            />}
           {step.action && (
             <Link className="onboarding-step-link" to={step.action.to}>
               {step.action.label} <ArrowRight aria-hidden="true" size={13} />
@@ -209,7 +171,7 @@ export function FirstRunChecklist({ summary, onDismiss }: { summary: FirstRunSum
               <>
                 <div className="onboarding-cmd-row">
                   <code>{activeTarget.command}</code>
-                  <CopyCommandButton label={`Copy example command for ${activeTarget.devicePath}`} text={activeTarget.command} />
+                  <CopyButton label={`Copy example command for ${activeTarget.devicePath}`} text={activeTarget.command} />
                 </div>
                 <p className="onboarding-example-note">
                   {activeTarget.note ? `${activeTarget.note} ` : ''}
@@ -220,7 +182,7 @@ export function FirstRunChecklist({ summary, onDismiss }: { summary: FirstRunSum
               <>
                 <div className="onboarding-cmd-row">
                   <code>{summary.fallbackExampleCommand}</code>
-                  <CopyCommandButton label={`Copy ${summary.fallbackExampleCommand}`} text={summary.fallbackExampleCommand} />
+                  <CopyButton label={`Copy ${summary.fallbackExampleCommand}`} text={summary.fallbackExampleCommand} />
                 </div>
                 <p className="onboarding-example-note">
                   Builds and probes active device nodes in <code>examples/</code> once an adapter with an attached device is loaded.

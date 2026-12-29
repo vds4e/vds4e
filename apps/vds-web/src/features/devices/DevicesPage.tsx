@@ -227,10 +227,12 @@ export function DevicesPage() {
     }
 
     if (activeTab === 'configuration') {
-      return device.data
+      const failure = device.error ?? adapters.error
+      if (failure && !(device.data && adapters.data)) return <AsyncState detail={failure.message} kind="error" title="Device configuration unavailable" />
+      return device.data && adapters.data
         ? (
           <>
-            <DeviceConfiguration adapter={adapterAssignment?.adapter} adapters={adapters.data ?? []} binding={adapterAssignment?.binding} device={device.data} onSaveStateChange={updateConfigurationAction} />
+            <DeviceConfiguration key={device.data.id} adapter={adapterAssignment?.adapter} adapters={adapters.data} binding={adapterAssignment?.binding} device={device.data} onSaveStateChange={updateConfigurationAction} />
             <SignalConnectionsPanel deviceId={device.data.id} />
           </>
         )
@@ -434,7 +436,7 @@ export function DevicesPage() {
       {addDialogOpen && (
         <AddDeviceDialog
           defaultDeviceId={nextDeviceId((devices.data ?? []).map((item) => item.id), deviceId)}
-          errorMessage={createDevice.error?.message}
+          errorMessage={createDevice.error?.message ?? deviceTemplates.error?.message}
           isCreating={createDevice.isPending}
           isLoadingTemplates={deviceTemplates.isPending}
           onClose={closeAddDevice}

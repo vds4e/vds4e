@@ -27,6 +27,7 @@ export function exportToVcd(
 
   let vcd = `$date\n  ${dateStr}\n$end\n`
   vcd += `$version\n  VDS4E Virtual Device Simulator Logic Analyzer\n$end\n`
+  vcd += `$comment\n  Synthesized from transaction bytes; not captured signal timing\n$end\n`
   vcd += `$timescale\n  ${timeScale}\n$end\n`
   vcd += `$scope module top $end\n`
 
@@ -154,6 +155,7 @@ export function exportToJson(
   const exportData = {
     generator: 'VDS4E Logic Analyzer Waveform Exporter',
     version: '1.0.0',
+    synthesized: true,
     exportedAt: new Date().toISOString(),
     metadata,
     channels: channels.map((c) => ({

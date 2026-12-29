@@ -31,6 +31,9 @@ const initialState = {
   resyncCount: 0,
 }
 
+/** No live stream right now; before the first event there is nothing to show either. */
+export const isStreamDown = (status: EventConnectionStatus) => status === 'disconnected' || status === 'reconnecting'
+
 export const useEventStore = create<EventState>((set) => ({
   ...initialState,
   acceptEvent: (event) => useEventStore.getState().acceptEvents([event]),

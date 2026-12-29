@@ -75,7 +75,6 @@
 }
 .statusbar-item { display: inline-flex; align-items: center; gap: 6px; padding: 0 var(--space-4); white-space: nowrap; border-right: 1px solid var(--divider); }
 .statusbar-item .mono { color: var(--text); font-size: var(--fs-xs); }
-.statusbar-dim { color: var(--text-faint); }
 .statusbar-spacer { flex: 1 1 auto; }
 .statusbar-link:hover, .statusbar-button:hover { color: var(--text-strong); background: var(--bg-2); }
 .statusbar-link.has-errors { color: var(--err); }

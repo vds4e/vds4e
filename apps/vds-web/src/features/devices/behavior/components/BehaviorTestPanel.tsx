@@ -39,6 +39,7 @@ export function BehaviorTestPanel({ deviceId, observing, onStart, onClose }: { d
           <div><dt>Event stream</dt><dd><StatusBadge status={connection} /></dd></div>
         </dl>
         <button className="button button-sm" disabled={reset.isPending} onClick={() => reset.mutate(deviceId)} type="button"><RotateCcw size={12} /> Reset device</button>
+        {reset.isError && <p className="flow-note text-err" role="alert">Reset failed: {reset.error.message}</p>}
         <p className="flow-note">Command execution and manual time/event dispatch are intentionally unavailable: the Control API exposes no safe data-plane adapter.</p>
       </section>
       <section className="behavior-runtime-registers">

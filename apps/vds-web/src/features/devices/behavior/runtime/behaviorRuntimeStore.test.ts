@@ -6,12 +6,12 @@ import { exampleDeviceBehaviorFlow } from '../serialization/deviceBehaviorFlowFi
 import { useBehaviorRuntimeStore } from './behaviorRuntimeStore'
 import { transitionRuntimeKey } from './deviceEventMapper'
 
-const event: DomainEvent = { event_id: 7, event_type: 'state_transition', timestamp_virtual_ns: 5000, timestamp_wall_ns: 10, device_id: 'device-0', payload: { kind: 'state_transition', from_state: 'resetting', to_state: 'ready', trigger: 'reset_complete', result: 'applied' } }
+const event: DomainEvent = { event_id: 7, event_type: 'state_transition', timestamp_virtual_ns: 5000, timestamp_wall_ns: 10, device_id: 'device-0', payload: { kind: 'state_transition', from_state: 'resetting', to_state: 'ready', trigger: 'reset_complete', result: 'success' } }
 
 describe('behavior runtime mapping', () => {
   beforeEach(() => { useBehaviorRuntimeStore.getState().clear(); useFlowStore.getState().newDocument(exampleDeviceBehaviorFlow) })
   it('hydrates REST state then applies ordered replay without dirtying authored history', () => {
-    useFlowStore.getState().prepareLocalSave()
+    useFlowStore.getState().saveLocally(() => undefined)
     const history = useFlowStore.getState().past.length
     useBehaviorRuntimeStore.getState().configure('device-0', { initialState: 'resetting', stateNodeMap: { resetting: 'initial-resetting', ready: 'state-ready' }, transitionEdgeMap: { [transitionRuntimeKey('resetting', 'reset_complete', 'ready')]: 'transition-reset-ready' } })
     useBehaviorRuntimeStore.getState().hydrate('resetting')

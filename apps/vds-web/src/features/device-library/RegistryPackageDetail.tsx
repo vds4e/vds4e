@@ -1,7 +1,7 @@
-import { Check, Copy, Cpu, Download } from 'lucide-react'
-import { useState } from 'react'
+import { Check, Cpu, Download } from 'lucide-react'
 
 import { BusTag } from '../../components/BusTag'
+import { CopyButton } from '../../components/CopyButton'
 import type { RegistryPackage } from '../../types/api'
 
 interface RegistryPackageDetailProps {
@@ -17,14 +17,7 @@ export function RegistryPackageDetail({
   onInstall,
   installing,
 }: RegistryPackageDetailProps) {
-  const [copied, setCopied] = useState(false)
   const cliCommand = `vds-cli package install ${item.image}`
-
-  const copyCli = () => {
-    void navigator.clipboard?.writeText(cliCommand)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
-  }
 
   return (
     <section aria-label={`${item.name} registry package details`} className="panel dl-detail">
@@ -85,9 +78,7 @@ export function RegistryPackageDetail({
             <code className="mono" style={{ flex: 1, fontSize: 'var(--fs-xs)', userSelect: 'all' }}>
               {cliCommand}
             </code>
-            <button className="icon-button sm" onClick={copyCli} title="Copy CLI Command" type="button">
-              {copied ? <Check color="var(--ok)" size={13} /> : <Copy size={13} />}
-            </button>
+            <CopyButton compact label="Copy CLI command" text={cliCommand} />
           </div>
         </section>
       </div>

@@ -32,9 +32,9 @@ export function DeviceConfiguration({ device, adapters, adapter, binding, onSave
   const detach = useDetachAdapterDevice()
   const initial = useMemo<Draft>(() => ({
     ...readSpiInterfaceConfiguration(device.id),
-    adapterId: adapter?.id ?? adapters.find((candidate) => candidate.bus_type === 'spi')?.id ?? '',
+    adapterId: adapter?.id ?? '',
     endpoint: binding?.endpoint ?? 0,
-  }), [adapter?.id, adapters, binding?.endpoint, device.id])
+  }), [adapter?.id, binding?.endpoint, device.id])
   const [saved, setSaved] = useState(initial)
   const [draft, setDraft] = useState(initial)
   const [error, setError] = useState<string>()
@@ -52,12 +52,20 @@ export function DeviceConfiguration({ device, adapters, adapter, binding, onSave
   const save = useCallback(async () => {
     setError(undefined)
     try {
-      const topologyChanged = draft.adapterId !== (adapter?.id ?? '') || draft.endpoint !== (binding?.endpoint ?? 0)
+      const topologyChanged = draft.adapterId !== '' && (draft.adapterId !== (adapter?.id ?? '') || draft.endpoint !== (binding?.endpoint ?? 0))
       if (topologyChanged && adapter && binding) {
         await detach.mutateAsync({ adapterId: adapter.id, deviceId: device.id })
       }
       if (topologyChanged) {
-        await attach.mutateAsync({ adapterId: draft.adapterId, device_id: device.id, endpoint: draft.endpoint })
+        try {
+          await attach.mutateAsync({ adapterId: draft.adapterId, device_id: device.id, endpoint: draft.endpoint })
+        } catch (cause) {
+          if (!adapter || !binding) throw cause
+          const reason = cause instanceof Error ? cause.message : 'the new assignment was rejected'
+          const restored = await attach.mutateAsync({ adapterId: adapter.id, device_id: device.id, endpoint: binding.endpoint })
+            .then(() => true, () => false)
+          throw new Error(`${reason} ${restored ? 'The previous assignment was restored.' : 'The device is now detached.'}`, { cause })
+        }
       }
       const interfaceConfig: SpiInterfaceConfiguration = {
         maxClockHz: draft.maxClockHz,
@@ -66,12 +74,18 @@ export function DeviceConfiguration({ device, adapters, adapter, binding, onSave
         bitsPerWord: draft.bitsPerWord,
         lsbFirst: draft.lsbFirst,
       }
-      localStorage.setItem(`vds4e.spi.${device.id}`, JSON.stringify(interfaceConfig))
+      try {
+        localStorage.setItem(`vds4e.spi.${device.id}`, JSON.stringify(interfaceConfig))
+      } catch {
+        setSaved({ ...saved, adapterId: draft.adapterId, endpoint: draft.endpoint })
+        setError('The browser refused to store the SPI interface defaults. The adapter assignment is saved.')
+        return
+      }
       setSaved(draft)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Failed to save SPI configuration.')
     }
-  }, [adapter, attach, binding, detach, device.id, draft])
+  }, [adapter, attach, binding, detach, device.id, draft, saved])
 
   useEffect(() => {
     onSaveStateChange?.({
@@ -139,6 +153,7 @@ export function DeviceConfiguration({ device, adapters, adapter, binding, onSave
         <legend>Host topology · Linux CUSE spidev adapter (persisted to server)</legend>
         <div className="dv-config-fields">
           <label className="field"><span>Adapter</span><select onChange={(event) => setDraft({ ...draft, adapterId: event.target.value })} value={draft.adapterId}>
+            {!adapter && <option value="">Select an adapter</option>}
             {spiAdapters.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name} ({candidate.id})</option>)}
           </select></label>
           <label className="field"><span>Chip select</span><select onChange={(event) => setDraft({ ...draft, endpoint: Number(event.target.value) })} value={draft.endpoint}>

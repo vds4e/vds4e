@@ -29,7 +29,7 @@ button { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
 code, pre, kbd, samp, .mono { font-family: var(--font-mono); font-size: .92em; }
 pre { margin: 0; }
-.num, time, .tabular { font-variant-numeric: tabular-nums; }
+.num, time { font-variant-numeric: tabular-nums; }
 
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 :focus:not(:focus-visible) { outline: none; }
@@ -48,7 +48,6 @@ pre { margin: 0; }
 .text-ok { color: var(--ok); }
 .text-warn { color: var(--warn); }
 .text-err { color: var(--err); }
-.text-info { color: var(--info); }
 .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .inline-link { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
 

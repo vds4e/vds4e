@@ -33,6 +33,7 @@ export function RunScenarioMenu() {
       {open && (
         <div className="run-menu-list" role="menu">
           {scenarios.isPending && <span className="run-menu-note">Loading scenarios…</span>}
+          {scenarios.isError && <span className="run-menu-note error" role="alert">{scenarios.error.message}</span>}
           {scenarios.data?.length === 0 && <span className="run-menu-note">No packaged scenarios installed.</span>}
           {scenarios.data?.map((scenario) => (
             <button
