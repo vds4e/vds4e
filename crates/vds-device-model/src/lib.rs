@@ -33,8 +33,9 @@ pub(crate) use signals::SignalOutputs;
 pub use uart::GenericUartDevice;
 use validation::{
     apply_stuck, compile_state_machine, decode_unsigned, encode_unsigned, map_access,
-    map_register_error, map_scheduler_error, ms_to_ns, timing_failure, uncompiled_state_machine,
-    validate_faults, validate_i2c_faults, validate_register_reference,
+    map_due_error, map_register_error, map_scheduler_error, ms_to_ns, timing_failure,
+    uncompiled_state_machine, validate_faults, validate_i2c_faults, validate_register_reference,
+    validate_write_events,
 };
 
 use std::{
@@ -53,7 +54,7 @@ use vds_core::device::{
 };
 use vds_core::{
     clock::{RealTimeClock, SimulatorClock},
-    event::{DeviceEvent, EventScheduler, SchedulerError},
+    event::{DeviceEvent, DueEvents, EventScheduler, SchedulerError},
     fault::{FaultAction, FaultContext, FaultDefinition, FaultEngine},
     state_machine::{
         DelayedEventDefinition, StateDefinition, StateMachine, StateMachineDefinition,

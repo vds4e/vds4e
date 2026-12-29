@@ -172,15 +172,20 @@ emits JSON numbers.
 | Runtime driver | Events that reach the state machine |
 | --- | --- |
 | `generic-spi-command` | command, operation-completed and scheduled events |
-| `generic-i2c-register` | scheduled events only |
+| `generic-i2c-register` | register-write (`write_event`) and scheduled events |
 
 A package that declares a behavior flow for any other driver does not load.
 
 Scheduled work runs at its deadline, also while no application talks to the
 device. Leaving a state cancels the work it scheduled. When a guard rejects a
 scheduled event, the device stays in its state and the event is not repeated.
-In a scenario, one `advance_time` step runs a repeating event at most once, so
-advance in steps no longer than the shortest delay.
+In a scenario, the size of the `advance_time` steps does not change the result.
+
+On I2C, a register that declares
+[`write_event`](../guides/i2c.md#behavior) sends that event after each accepted
+application write. Use its name as the trigger of a `command` transition and a
+guard on the register to select the written value. If no transition accepts the
+event, the write still succeeds.
 
 To change a register periodically, connect states in a cycle and give each
 transition a delay, or put a Timer node between them:
@@ -234,8 +239,8 @@ Example guarded transition:
   ui: {}
 ```
 
-Command triggers compile to the runtime event field. The command handler must
-already dispatch an event with the authored identifier. Delays are not
+Command triggers compile to the runtime event field. The SPI command or the I2C
+register must already send an event with the authored identifier. Delays are not
 supported on command triggers.
 
 A delay is stored in the source state's `delayed_events`. It must convert

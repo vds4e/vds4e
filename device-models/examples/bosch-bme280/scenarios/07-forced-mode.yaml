@@ -1,0 +1,39 @@
+schema_version: 1
+scenario: { id: bme280-forced-mode, name: BME280 forced measurements with status polling, timeout_ms: 60 }
+steps:
+  - { id: ctrl_hum, action: send_i2c, device: bosch-bme280, messages: [ { write: "F2 01" } ], save_as: ctrl_hum_data }
+  - { id: idle_status, action: send_i2c, device: bosch-bme280, messages: [ { write: "F3" }, { read: 1 } ], save_as: idle_status_data }
+  - { id: assert_idle_status, action: assert_response, source: idle_status_data, expected: "00" }
+  # First measurement, mode 01. The conversion ends after 9.3 ms.
+  - { id: start_first, action: send_i2c, device: bosch-bme280, messages: [ { write: "F4 25" } ], save_as: start_first_data }
+  - { id: first_running, action: assert_state, device: bosch-bme280, expected: measuring }
+  - { id: first_poll, action: send_i2c, device: bosch-bme280, messages: [ { write: "F3" }, { read: 1 } ], save_as: first_poll_data }
+  - { id: assert_first_poll, action: assert_response, source: first_poll_data, expected: "08" }
+  - { id: first_mode, action: send_i2c, device: bosch-bme280, messages: [ { write: "F4" }, { read: 1 } ], save_as: first_mode_data }
+  - { id: assert_first_mode, action: assert_response, source: first_mode_data, expected: "25" }
+  - { id: wait_9ms, action: advance_time, duration_ms: 9 }
+  - { id: second_poll, action: send_i2c, device: bosch-bme280, messages: [ { write: "F3" }, { read: 1 } ], save_as: second_poll_data }
+  - { id: assert_second_poll, action: assert_response, source: second_poll_data, expected: "08" }
+  - { id: wait_10ms, action: advance_time, duration_ms: 1 }
+  - { id: third_poll, action: send_i2c, device: bosch-bme280, messages: [ { write: "F3" }, { read: 1 } ], save_as: third_poll_data }
+  - { id: assert_third_poll, action: assert_response, source: third_poll_data, expected: "00" }
+  - { id: mode_after_first, action: send_i2c, device: bosch-bme280, messages: [ { write: "F4" }, { read: 1 } ], save_as: mode_after_first_data }
+  - { id: assert_mode_after_first, action: assert_response, source: mode_after_first_data, expected: "24" }
+  - { id: first_done, action: assert_state, device: bosch-bme280, expected: sleep }
+  - { id: first_sample, action: send_i2c, device: bosch-bme280, messages: [ { write: "F7" }, { read: 8 } ], save_as: first_sample_data }
+  - { id: assert_first_sample, action: assert_response, source: first_sample_data, expected: "65 5A C0 7E ED 00 75 30" }
+  # The sensor stays in sleep mode until forced mode is selected again.
+  - { id: wait_idle, action: advance_time, duration_ms: 10 }
+  - { id: still_idle, action: send_i2c, device: bosch-bme280, messages: [ { write: "F3" }, { read: 1 } ], save_as: still_idle_data }
+  - { id: assert_still_idle, action: assert_response, source: still_idle_data, expected: "00" }
+  # Second measurement, mode 10.
+  - { id: start_second, action: send_i2c, device: bosch-bme280, messages: [ { write: "F4 26" } ], save_as: start_second_data }
+  - { id: second_running, action: send_i2c, device: bosch-bme280, messages: [ { write: "F3" }, { read: 1 } ], save_as: second_running_data }
+  - { id: assert_second_running, action: assert_response, source: second_running_data, expected: "08" }
+  - { id: wait_second, action: advance_time, duration_ms: 10 }
+  - { id: second_done, action: send_i2c, device: bosch-bme280, messages: [ { write: "F3" }, { read: 1 } ], save_as: second_done_data }
+  - { id: assert_second_done, action: assert_response, source: second_done_data, expected: "00" }
+  - { id: mode_after_second, action: send_i2c, device: bosch-bme280, messages: [ { write: "F4" }, { read: 1 } ], save_as: mode_after_second_data }
+  - { id: assert_mode_after_second, action: assert_response, source: mode_after_second_data, expected: "24" }
+  - { id: second_sample, action: send_i2c, device: bosch-bme280, messages: [ { write: "F7" }, { read: 8 } ], save_as: second_sample_data }
+  - { id: assert_second_sample, action: assert_response, source: second_sample_data, expected: "65 5A C0 7E ED 00 75 30" }

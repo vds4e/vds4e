@@ -61,7 +61,7 @@ device:
       width_bits: 8
       reset_value: 0x00
       access: ro
-      description: "Device status. Static in this model."
+      description: "Device status."
       bitfields:
         - { name: measuring, lsb: 3, width: 1, access: ro, description: "Conversion running." }
         - { name: im_update, lsb: 0, width: 1, access: ro, description: "NVM data being copied to image registers." }
@@ -70,6 +70,7 @@ device:
       width_bits: 8
       reset_value: 0x00
       access: rw
+      write_event: measure
       description: "Temperature and pressure options and sensor mode."
       bitfields:
         - { name: osrs_t, lsb: 5, width: 3, access: rw, description: "Temperature oversampling." }

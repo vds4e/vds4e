@@ -295,7 +295,8 @@ impl GenericSpiDevice {
         });
 
         if deadline_ns <= now_ns {
-            events.extend(self.apply_due_events(state)?);
+            self.apply_due_events(state, now_ns)?;
+            events.append(&mut state.unreported);
         }
 
         Ok(DeviceTransfer {

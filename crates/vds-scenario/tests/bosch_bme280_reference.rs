@@ -9,6 +9,7 @@ use vds_scenario::{
 };
 
 const MODEL: &str = include_str!("../../../device-models/examples/bosch-bme280/model/device.yaml");
+const FLOW: &str = include_str!("../../../device-models/examples/bosch-bme280/flows/behavior.yaml");
 
 #[test]
 fn bme280_model_runs_every_package_scenario_and_covers_every_fault() {
@@ -19,9 +20,10 @@ fn bme280_model_runs_every_package_scenario_and_covers_every_fault() {
         .map(|entry| entry.unwrap().path())
         .collect::<Vec<_>>();
     paths.sort();
-    assert_eq!(paths.len(), 6);
+    assert_eq!(paths.len(), 8);
 
-    let model = DeviceModel::from_yaml(MODEL).unwrap();
+    let mut model = DeviceModel::from_yaml(MODEL).unwrap();
+    model.apply_behavior_flow(FLOW, ".").unwrap();
     let mut uncovered = model
         .device
         .faults

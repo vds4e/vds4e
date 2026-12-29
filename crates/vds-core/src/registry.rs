@@ -1,11 +1,16 @@
 //! Thread-safe registration and lookup of virtual-device instances.
 
 use std::{
-    collections::HashMap,
-    sync::{Arc, RwLock},
+    cmp::Reverse,
+    collections::{BinaryHeap, HashMap},
+    sync::{Arc, Mutex, RwLock},
 };
 
-use crate::device::{Device, DeviceError, DeviceTransfer, I2cMessage, SpiWireConfig};
+use crate::{
+    device::{Device, DeviceError, DeviceTransfer, I2cMessage, SpiWireConfig},
+    event::{DeviceEvent, MAX_CATCH_UP_INSTANTS},
+    topology::SignalRouter,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DeviceSnapshot {
@@ -24,8 +29,10 @@ pub struct DeviceFaultSnapshot {
 #[derive(Default)]
 pub struct DeviceRegistry {
     devices: RwLock<HashMap<String, Arc<dyn Device>>>,
-    router: RwLock<Option<Arc<crate::topology::SignalRouter>>>,
+    router: RwLock<Option<Arc<SignalRouter>>>,
     schedule_listener: RwLock<Option<ScheduleListener>>,
+    /// Events of a [`Self::run_due_events`] call that returned an error.
+    unreported: Mutex<Vec<(String, DeviceEvent)>>,
 }
 
 /// Called after a transaction that may have scheduled new device events.
@@ -93,8 +100,7 @@ impl DeviceRegistry {
         topology: &crate::topology::Topology,
         clock: Arc<dyn crate::clock::SimulatorClock>,
     ) -> Result<(), crate::topology::TopologyError> {
-        let router =
-            crate::topology::SignalRouter::new(topology, &|id| self.device(id).ok(), clock)?;
+        let router = SignalRouter::new(topology, &|id| self.device(id).ok(), clock)?;
         *self
             .router
             .write()
@@ -133,7 +139,7 @@ impl DeviceRegistry {
         self.router().map(|router| router.snapshot())
     }
 
-    fn router(&self) -> Option<Arc<crate::topology::SignalRouter>> {
+    fn router(&self) -> Option<Arc<SignalRouter>> {
         self.router
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -235,7 +241,7 @@ impl DeviceRegistry {
     ///
     /// # Errors
     /// Returns an error when the device is unknown or rejects reset.
-    pub fn reset(&self, device_id: &str) -> Result<Vec<crate::event::DeviceEvent>, DeviceError> {
+    pub fn reset(&self, device_id: &str) -> Result<Vec<DeviceEvent>, DeviceError> {
         let result = self.device(device_id)?.reset();
         self.after_transaction(result)
     }
@@ -283,27 +289,59 @@ impl DeviceRegistry {
         Ok(matched)
     }
 
-    /// Runs due events for every device in deterministic device-id order.
+    /// Runs everything that is due and returns the events in order, see
+    /// [`Self::run_due_events_with`].
     ///
     /// # Errors
-    /// Returns an error when a device cannot apply a due event.
-    pub fn run_due_events(&self) -> Result<Vec<(String, crate::event::DeviceEvent)>, DeviceError> {
-        let mut ids = self
-            .devices
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .keys()
-            .cloned()
-            .collect::<Vec<_>>();
-        ids.sort();
-        let mut events = Vec::new();
-        for id in ids {
-            for event in self.device(&id)?.run_due_events()? {
-                events.push((id.clone(), event));
-            }
+    /// Returns the first error of a device. The events that ran are returned by
+    /// the next call.
+    pub fn run_due_events(&self) -> Result<Vec<(String, DeviceEvent)>, DeviceError> {
+        let mut events = std::mem::take(
+            &mut *self
+                .unreported
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        let result = self.run_due_events_with(&mut |device_id, event| {
+            events.push((device_id.to_owned(), event));
+        });
+        if let Err(error) = result {
+            self.unreported
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .append(&mut events);
+            return Err(error);
         }
-        self.settle()?;
         Ok(events)
+    }
+
+    /// Runs everything that is due, in deadline order across all devices and
+    /// connections; devices with the same deadline run in device-id order.
+    ///
+    /// Each event runs at its own deadline, and signals are propagated after
+    /// every instant. One long clock step therefore has the same effect as many
+    /// short ones. When more than [`MAX_CATCH_UP_INSTANTS`] instants are
+    /// overdue, for example after the process was suspended, the rest of the
+    /// pause is skipped: work that is still late becomes due now.
+    ///
+    /// `report` receives each event before the signals that it changes are
+    /// propagated. No lock is held then or between two instants.
+    ///
+    /// # Errors
+    /// Returns the first error of a device. It does not keep the other devices
+    /// from running.
+    pub fn run_due_events_with(
+        &self,
+        report: &mut dyn FnMut(&str, DeviceEvent),
+    ) -> Result<(), DeviceError> {
+        let mut run = DueRun::new(self, report);
+        for _ in 0..MAX_CATCH_UP_INSTANTS {
+            let Some(instant) = run.earliest() else {
+                break;
+            };
+            run.run_instant(instant);
+        }
+        run.finish()
     }
 
     /// Returns the earliest pending device deadline.
@@ -417,6 +455,152 @@ impl DeviceRegistry {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .is_empty()
+    }
+}
+
+/// One run over the due work. The current time is read once, so that a run on a
+/// real-time clock has a fixed end.
+struct DueRun<'a> {
+    registry: &'a DeviceRegistry,
+    /// Devices in device-id order, with their current time.
+    devices: Vec<(Arc<dyn Device>, u64)>,
+    router: Option<(Arc<SignalRouter>, u64)>,
+    /// Due deadlines with the index of their device.
+    due: BinaryHeap<Reverse<(u64, usize)>>,
+    report: &'a mut dyn FnMut(&str, DeviceEvent),
+    error: Option<DeviceError>,
+}
+
+impl<'a> DueRun<'a> {
+    fn new(registry: &'a DeviceRegistry, report: &'a mut dyn FnMut(&str, DeviceEvent)) -> Self {
+        let mut devices = registry
+            .device_values()
+            .into_iter()
+            .map(|device| {
+                let now = device.virtual_time_ns();
+                (device, now)
+            })
+            .collect::<Vec<_>>();
+        devices.sort_by(|(left, _), (right, _)| left.id().cmp(right.id()));
+        let router = registry.router().map(|router| {
+            let now = router.now_ns();
+            (router, now)
+        });
+        let mut run = Self {
+            registry,
+            due: BinaryHeap::with_capacity(devices.len()),
+            devices,
+            router,
+            report,
+            error: None,
+        };
+        for index in 0..run.devices.len() {
+            run.enqueue(index);
+        }
+        run
+    }
+
+    /// Notes the device's next deadline if it is due.
+    fn enqueue(&mut self, index: usize) {
+        let (device, now) = &self.devices[index];
+        match device.next_event_deadline_ns() {
+            Ok(Some(deadline)) if deadline <= *now => self.due.push(Reverse((deadline, index))),
+            Ok(_) => {}
+            Err(error) => self.fail(error),
+        }
+    }
+
+    /// The earliest deadline that is due.
+    fn earliest(&self) -> Option<u64> {
+        let device = self.due.peek().map(|Reverse((deadline, _))| *deadline);
+        let router = self
+            .router
+            .as_ref()
+            .and_then(|(router, now)| router.next_deadline_ns().filter(|deadline| deadline <= now));
+        device.into_iter().chain(router).min()
+    }
+
+    fn run_instant(&mut self, instant: u64) {
+        let mut ran = Vec::new();
+        while let Some(Reverse((deadline, index))) = self.due.peek().copied() {
+            if deadline > instant {
+                break;
+            }
+            self.due.pop();
+            if ran.last() != Some(&index) {
+                ran.push(index);
+            }
+        }
+        ran.retain(|index| self.run_device(*index, instant));
+        let changed = ran
+            .iter()
+            .map(|index| Arc::clone(&self.devices[*index].0))
+            .collect::<Vec<_>>();
+        let changed = changed.iter().map(|device| device.id()).collect::<Vec<_>>();
+        self.settle(instant, Some(&changed), &mut ran);
+        for index in ran {
+            self.enqueue(index);
+        }
+    }
+
+    /// Runs one device; `false` when it keeps failing and is left out.
+    fn run_device(&mut self, index: usize, until_ns: u64) -> bool {
+        let device = Arc::clone(&self.devices[index].0);
+        // After an error, the second call returns the events that ran before it.
+        for _ in 0..2 {
+            match device.run_due_events_until(until_ns) {
+                Ok(events) => {
+                    for event in events {
+                        (self.report)(device.id(), event);
+                    }
+                    return true;
+                }
+                Err(error) => self.fail(error),
+            }
+        }
+        false
+    }
+
+    /// Propagates signals and adds the devices that this reaches to `reached`.
+    fn settle(&mut self, instant: u64, changed: Option<&[&str]>, reached: &mut Vec<usize>) {
+        let Some((router, now)) = self.router.clone() else {
+            return;
+        };
+        let registry = self.registry;
+        match router.settle_at(&|id| registry.device(id), instant.min(now), changed) {
+            Ok(driven) => reached.extend(driven.into_iter().filter_map(|id| {
+                self.devices
+                    .binary_search_by(|(device, _)| device.id().cmp(id))
+                    .ok()
+            })),
+            Err(error) => self.fail(error),
+        }
+    }
+
+    /// Skips the part of a long pause that was not replayed, and runs what is
+    /// due now.
+    fn finish(mut self) -> Result<(), DeviceError> {
+        if self.earliest().is_some() {
+            for Reverse((_, index)) in std::mem::take(&mut self.due) {
+                let (device, now) = &self.devices[index];
+                if let Err(error) = device.skip_overdue_events(*now) {
+                    self.fail(error);
+                }
+            }
+            if let Some((router, now)) = &self.router {
+                router.skip_overdue(*now);
+            }
+        }
+        for index in 0..self.devices.len() {
+            self.run_device(index, self.devices[index].1);
+        }
+        self.settle(u64::MAX, None, &mut Vec::new());
+        self.error.map_or(Ok(()), Err)
+    }
+
+    /// Keeps the first error.
+    fn fail(&mut self, error: DeviceError) {
+        self.error.get_or_insert(error);
     }
 }
 

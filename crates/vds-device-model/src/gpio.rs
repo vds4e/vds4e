@@ -289,6 +289,7 @@ mod tests {
                 access: AccessType::Rw,
                 description: String::new(),
                 bitfields: Vec::new(),
+                write_event: None,
             }],
         )
         .unwrap();

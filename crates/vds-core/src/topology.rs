@@ -212,7 +212,8 @@ struct RouterState {
 /// Deterministic zero-delay-by-default signal router.
 pub struct SignalRouter {
     edges: Vec<Edge>,
-    sources: Vec<String>,
+    /// Connections by the device that drives them.
+    sources: BTreeMap<String, Vec<usize>>,
     clock: Arc<dyn SimulatorClock>,
     state: Mutex<RouterState>,
     observer: Mutex<Option<SignalObserver>>,
@@ -280,12 +281,13 @@ impl SignalRouter {
             });
         }
         reject_cycles(&edges)?;
-        let sources = edges
-            .iter()
-            .map(|edge| edge.source_device.clone())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
+        let mut sources = BTreeMap::<String, Vec<usize>>::new();
+        for (index, edge) in edges.iter().enumerate() {
+            sources
+                .entry(edge.source_device.clone())
+                .or_default()
+                .push(index);
+        }
         let last = vec![None; edges.len()];
         Ok(Self {
             edges,
@@ -339,6 +341,25 @@ impl SignalRouter {
             .map(|(due, _)| *due)
     }
 
+    pub(crate) fn now_ns(&self) -> u64 {
+        self.clock.now_ns()
+    }
+
+    /// Skips a pause: deliveries due before `to_ns` become due then and keep
+    /// their order.
+    pub(crate) fn skip_overdue(&self, to_ns: u64) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let later = state.pending.split_off(&(to_ns.saturating_add(1), 0));
+        for delivery in std::mem::replace(&mut state.pending, later).into_values() {
+            let sequence = state.sequence;
+            state.sequence += 1;
+            state.pending.insert((to_ns, sequence), delivery);
+        }
+    }
+
     /// Propagates every signal change until the system is stable.
     ///
     /// Due delayed deliveries are applied first, in due-time and then insertion
@@ -349,14 +370,26 @@ impl SignalRouter {
     /// Returns an error when a device cannot be evaluated or driven, or when
     /// propagation does not stabilize within the pass limit.
     pub fn settle(&self, lookup: DeviceLookup<'_>) -> Result<(), DeviceError> {
+        self.settle_at(lookup, self.clock.now_ns(), None).map(drop)
+    }
+
+    /// Like [`Self::settle`], at virtual time `now`. With `changed`, only these
+    /// devices and those the propagation reaches are sampled. Returns the
+    /// devices whose lines were driven.
+    pub(crate) fn settle_at(
+        &self,
+        lookup: DeviceLookup<'_>,
+        now: u64,
+        changed: Option<&[&str]>,
+    ) -> Result<BTreeSet<&str>, DeviceError> {
+        let mut driven = BTreeSet::new();
         if self.edges.is_empty() {
-            return Ok(());
+            return Ok(driven);
         }
         let mut state = self
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let now = self.clock.now_ns();
         let mut ready: VecDeque<(usize, bool)> = VecDeque::new();
         while let Some(entry) = state.pending.first_entry() {
             if entry.key().0 > now {
@@ -364,11 +397,13 @@ impl SignalRouter {
             }
             ready.push_back(entry.remove());
         }
+        let all = || self.sources.keys().map(String::as_str).collect();
+        let mut sampled: Vec<&str> = changed.map_or_else(all, <[_]>::to_vec);
         let mut passes = 0;
         loop {
-            self.sample_sources(lookup, &mut state, now, &mut ready)?;
+            self.sample_sources(lookup, &mut state, now, &sampled, &mut ready)?;
             if ready.is_empty() {
-                return Ok(());
+                return Ok(driven);
             }
             passes += 1;
             if passes > MAX_SETTLE_PASSES {
@@ -376,11 +411,17 @@ impl SignalRouter {
                     "signal propagation did not stabilize within {MAX_SETTLE_PASSES} passes"
                 )));
             }
+            let mut targets = BTreeSet::new();
             while let Some((index, value)) = ready.pop_front() {
                 let edge = &self.edges[index];
                 lookup(&edge.target_device)?.drive_gpio_line(&edge.target_line, value)?;
                 self.notify(SignalPhase::Delivered, edge, value, now);
+                targets.insert(edge.target_device.as_str());
             }
+            if changed.is_some() {
+                sampled = targets.iter().copied().collect();
+            }
+            driven.append(&mut targets);
         }
     }
 
@@ -389,19 +430,26 @@ impl SignalRouter {
         lookup: DeviceLookup<'_>,
         state: &mut RouterState,
         now: u64,
+        devices: &[&str],
         ready: &mut VecDeque<(usize, bool)>,
     ) -> Result<(), DeviceError> {
-        let mut levels: HashMap<(&str, String), bool> = HashMap::new();
-        for device_id in &self.sources {
-            for level in lookup(device_id)?.signal_outputs()? {
-                levels.insert((device_id.as_str(), level.name), level.value);
-            }
-        }
-        for (index, edge) in self.edges.iter().enumerate() {
-            let Some(&value) = levels.get(&(edge.source_device.as_str(), edge.source_port.clone()))
-            else {
+        let mut levels = Vec::new();
+        for device_id in devices {
+            let Some(edges) = self.sources.get(*device_id) else {
                 continue;
             };
+            let outputs = lookup(device_id)?.signal_outputs()?;
+            for &index in edges {
+                let port = &self.edges[index].source_port;
+                if let Some(level) = outputs.iter().find(|level| level.name == *port) {
+                    levels.push((index, level.value));
+                }
+            }
+        }
+        // Declaration order of the connections.
+        levels.sort_unstable();
+        for (index, value) in levels {
+            let edge = &self.edges[index];
             // A signal propagates only when its value actually changes.
             if state.last[index] == Some(value) {
                 continue;

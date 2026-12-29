@@ -1,5 +1,7 @@
 //! State-machine and signal-graph execution shared by the device runtimes.
 
+use std::collections::BTreeMap;
+
 use vds_core::{
     device::{DeviceError, StateErrorCode},
     event::{DeviceEvent, EventId, EventScheduler},
@@ -51,6 +53,8 @@ pub(crate) struct BehaviorRuntime {
     graph: Option<SignalGraph>,
     /// Scheduled work owned by the current state; cancelled when it exits.
     pending: Vec<EventId>,
+    /// Event sent by an application write, by register address.
+    write_events: BTreeMap<u64, String>,
 }
 
 impl BehaviorRuntime {
@@ -62,7 +66,14 @@ impl BehaviorRuntime {
             machine,
             graph,
             pending: Vec::new(),
+            write_events: BTreeMap::new(),
         }
+    }
+
+    /// Lets writes of these register addresses send events.
+    pub(crate) fn with_write_events(mut self, write_events: BTreeMap<u64, String>) -> Self {
+        self.write_events = write_events;
+        self
     }
 
     pub(crate) fn current_state(&self) -> Option<&str> {
@@ -179,6 +190,33 @@ impl BehaviorRuntime {
             .dispatch(event, |guard| evaluate_guard(registers, guard))
             .map_err(|error| map_state_machine_error(&error))?;
         self.apply_transition(outcome, registers, scheduler, now_ns, emitted)
+    }
+
+    /// Sends the event declared for a register the application has written. The
+    /// write itself succeeded, so an event that the current state or a guard
+    /// does not accept has no effect.
+    pub(crate) fn register_written<P: From<BehaviorEvent>>(
+        &mut self,
+        address: u64,
+        registers: &mut RegisterEngine,
+        scheduler: &mut EventScheduler<P>,
+        now_ns: u64,
+        emitted: &mut Vec<DeviceEvent>,
+    ) -> Result<(), DeviceError> {
+        let Some(event) = self.write_events.get(&address).cloned() else {
+            return Ok(());
+        };
+        match self.dispatch(&event, registers, scheduler, now_ns, emitted) {
+            Err(DeviceError::State(failure))
+                if matches!(
+                    failure.code,
+                    StateErrorCode::InvalidEvent | StateErrorCode::GuardRejected
+                ) =>
+            {
+                Ok(())
+            }
+            result => result,
+        }
     }
 
     /// Returns to the initial state after the device cleared its scheduler.

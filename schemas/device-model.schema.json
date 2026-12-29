@@ -254,6 +254,11 @@
               "description": {
                 "type": "string"
               },
+              "write_event": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Behavior event sent to the state machine after an application write (generic-i2c-register only)."
+              },
               "bitfields": {
                 "type": "array",
                 "items": {

@@ -2,12 +2,12 @@
 
 use super::{
     Arc, BusType, BusyDefinition, CommandTimingDefinition, Device, DeviceError, DeviceEvent,
-    DeviceTransfer, EventScheduler, FaultAction, FaultContext, FaultEngine, FaultErrorCode,
-    FaultFailure, HashMap, MemoryDefinition, Mutex, MutexGuard, RegisterEngine, RegisterOperation,
-    RegisterSnapshot, RegisterTrace, SimulatorClock, SpiBusDefinition, SpiCommand,
-    SpiCommandBehavior, SpiLaneWidth, SpiRateDefinition, SpiTransferRate, SpiWidthDefinition,
-    SpiWireConfig, StateErrorCode, StateFailure, apply_stuck, decode_unsigned, encode_unsigned,
-    map_access, map_register_error, ms_to_ns,
+    DeviceTransfer, DueEvents, EventScheduler, FaultAction, FaultContext, FaultEngine,
+    FaultErrorCode, FaultFailure, HashMap, MemoryDefinition, Mutex, MutexGuard, RegisterEngine,
+    RegisterOperation, RegisterSnapshot, RegisterTrace, SimulatorClock, SpiBusDefinition,
+    SpiCommand, SpiCommandBehavior, SpiLaneWidth, SpiRateDefinition, SpiTransferRate,
+    SpiWidthDefinition, SpiWireConfig, StateErrorCode, StateFailure, apply_stuck, decode_unsigned,
+    encode_unsigned, map_access, map_due_error, map_register_error, ms_to_ns,
 };
 use crate::{
     behavior::{BehaviorEvent, BehaviorRuntime},
@@ -33,6 +33,8 @@ pub(super) struct DeviceState {
     pub(super) behavior: BehaviorRuntime,
     pub(super) fault_engine: FaultEngine,
     pub(super) stuck_registers: Vec<ActiveStuck>,
+    /// Events that ran but were not returned yet, also after an error.
+    pub(super) unreported: Vec<DeviceEvent>,
 }
 
 pub(super) struct FlashMemory {
@@ -95,7 +97,6 @@ impl Device for GenericSpiDevice {
         BusType::Spi
     }
 
-    #[allow(clippy::too_many_lines)]
     fn transfer(&self, request: &[u8]) -> Result<DeviceTransfer, DeviceError> {
         let opcode = request.first().copied().ok_or(DeviceError::EmptyRequest)?;
         let command = self
@@ -103,123 +104,19 @@ impl Device for GenericSpiDevice {
             .get(&opcode)
             .ok_or(DeviceError::UnknownOpcode(opcode))?;
         let mut state = self.lock_state()?;
-        let mut events = self.apply_due_events(&mut state)?;
-        let register = Self::command_register(&state, command, request);
-        let current_state = state.behavior.current_state().map(str::to_owned);
-        let activations = state.fault_engine.evaluate(FaultContext {
-            device: &self.id,
-            command: &command.name,
-            register: register.as_ref().map(|(_, name)| name.as_str()),
-            state: current_state.as_deref(),
-        });
-        self.apply_faults(
-            &mut state,
-            command,
-            register.as_ref().map(|(address, _)| *address),
-            &activations,
-            &mut events,
-        )?;
-        Self::validate_command_state(&state, command)?;
-        let mut transfer = match &command.behavior {
-            SpiCommandBehavior::FixedResponse(response) => Ok(DeviceTransfer {
-                response: response.clone(),
-                register: None,
-                events,
-            }),
-            SpiCommandBehavior::RegisterRead {
-                address_bytes,
-                register,
-            } => Self::read_register(
-                &mut state.registers,
-                request,
-                *address_bytes,
-                register.as_deref(),
-                events,
-            ),
-            SpiCommandBehavior::RegisterWrite {
-                address_bytes,
-                register,
-                timing,
-            } => self.write_register(
-                &mut state,
-                request,
-                &command.name,
-                *address_bytes,
-                register.as_deref(),
-                *timing,
-                &mut events,
-            ),
-            SpiCommandBehavior::MemoryRead { address_bytes } => {
-                Self::read_memory(&state, request, *address_bytes, events)
+        self.apply_due_events(&mut state, self.clock.now_ns())?;
+        let mut events = std::mem::take(&mut state.unreported);
+        match self.run_command(&mut state, command, request) {
+            Ok(mut transfer) => {
+                events.append(&mut transfer.events);
+                transfer.events = events;
+                Ok(transfer)
             }
-            SpiCommandBehavior::PageProgram {
-                address_bytes,
-                timing,
-            } => self.start_page_program(
-                &mut state,
-                request,
-                &command.name,
-                *address_bytes,
-                *timing,
-                &mut events,
-            ),
-            SpiCommandBehavior::SectorErase {
-                address_bytes,
-                timing,
-            } => self.start_sector_erase(
-                &mut state,
-                request,
-                &command.name,
-                *address_bytes,
-                *timing,
-                &mut events,
-            ),
-            SpiCommandBehavior::ChipErase { timing } => {
-                self.start_chip_erase(&mut state, request, &command.name, *timing, &mut events)
-            }
-        }?;
-        if let Some(event) = &command.event {
-            if event == "reset" {
-                state.scheduler.clear();
-                state.behavior.forget_scheduled();
-                self.set_busy(&mut state, false)?;
-            }
-            if let Some(delay_us) = command.event_delay_us {
-                let deadline = self
-                    .clock
-                    .now_ns()
-                    .checked_add(delay_us.saturating_mul(1_000))
-                    .ok_or_else(|| {
-                        DeviceError::InvalidRequest(
-                            "command event delay overflows virtual time".to_owned(),
-                        )
-                    })?;
-                state
-                    .scheduler
-                    .schedule_at(
-                        deadline,
-                        PendingOperation::CommandEvent {
-                            event: event.clone(),
-                        },
-                    )
-                    .map_err(|error| DeviceError::InvalidRequest(error.to_string()))?;
-            } else {
-                Self::dispatch_state_event(
-                    &mut state,
-                    event,
-                    self.clock.now_ns(),
-                    &mut transfer.events,
-                )?;
+            Err(error) => {
+                state.unreported = events;
+                Err(error)
             }
         }
-        for activation in &activations {
-            if let FaultAction::CorruptResponse { xor_mask } = activation.action {
-                for byte in &mut transfer.response {
-                    *byte ^= xor_mask;
-                }
-            }
-        }
-        Ok(transfer)
     }
 
     fn transfer_spi(
@@ -289,8 +186,18 @@ impl Device for GenericSpiDevice {
     }
 
     fn run_due_events(&self) -> Result<Vec<DeviceEvent>, DeviceError> {
+        self.run_due_events_until(self.clock.now_ns())
+    }
+
+    fn run_due_events_until(&self, until_ns: u64) -> Result<Vec<DeviceEvent>, DeviceError> {
         let mut state = self.lock_state()?;
-        self.apply_due_events(&mut state)
+        self.apply_due_events(&mut state, until_ns)?;
+        Ok(std::mem::take(&mut state.unreported))
+    }
+
+    fn skip_overdue_events(&self, to_ns: u64) -> Result<(), DeviceError> {
+        self.lock_state()?.scheduler.skip_overdue(to_ns);
+        Ok(())
     }
 
     fn reset(&self) -> Result<Vec<DeviceEvent>, DeviceError> {
@@ -399,6 +306,132 @@ impl Device for GenericSpiDevice {
 }
 
 impl GenericSpiDevice {
+    #[allow(clippy::too_many_lines)]
+    fn run_command(
+        &self,
+        state: &mut DeviceState,
+        command: &SpiCommand,
+        request: &[u8],
+    ) -> Result<DeviceTransfer, DeviceError> {
+        let mut events = Vec::new();
+        let register = Self::command_register(state, command, request);
+        let current_state = state.behavior.current_state().map(str::to_owned);
+        let activations = state.fault_engine.evaluate(FaultContext {
+            device: &self.id,
+            command: &command.name,
+            register: register.as_ref().map(|(_, name)| name.as_str()),
+            state: current_state.as_deref(),
+        });
+        self.apply_faults(
+            state,
+            command,
+            register.as_ref().map(|(address, _)| *address),
+            &activations,
+            &mut events,
+        )?;
+        Self::validate_command_state(state, command)?;
+        let mut transfer = match &command.behavior {
+            SpiCommandBehavior::FixedResponse(response) => Ok(DeviceTransfer {
+                response: response.clone(),
+                register: None,
+                events,
+            }),
+            SpiCommandBehavior::RegisterRead {
+                address_bytes,
+                register,
+            } => Self::read_register(
+                &mut state.registers,
+                request,
+                *address_bytes,
+                register.as_deref(),
+                events,
+            ),
+            SpiCommandBehavior::RegisterWrite {
+                address_bytes,
+                register,
+                timing,
+            } => self.write_register(
+                state,
+                request,
+                &command.name,
+                *address_bytes,
+                register.as_deref(),
+                *timing,
+                &mut events,
+            ),
+            SpiCommandBehavior::MemoryRead { address_bytes } => {
+                Self::read_memory(state, request, *address_bytes, events)
+            }
+            SpiCommandBehavior::PageProgram {
+                address_bytes,
+                timing,
+            } => self.start_page_program(
+                state,
+                request,
+                &command.name,
+                *address_bytes,
+                *timing,
+                &mut events,
+            ),
+            SpiCommandBehavior::SectorErase {
+                address_bytes,
+                timing,
+            } => self.start_sector_erase(
+                state,
+                request,
+                &command.name,
+                *address_bytes,
+                *timing,
+                &mut events,
+            ),
+            SpiCommandBehavior::ChipErase { timing } => {
+                self.start_chip_erase(state, request, &command.name, *timing, &mut events)
+            }
+        }?;
+        if let Some(event) = &command.event {
+            if event == "reset" {
+                state.scheduler.clear();
+                state.behavior.forget_scheduled();
+                self.set_busy(state, false)?;
+            }
+            if let Some(delay_us) = command.event_delay_us {
+                let deadline = self
+                    .clock
+                    .now_ns()
+                    .checked_add(delay_us.saturating_mul(1_000))
+                    .ok_or_else(|| {
+                        DeviceError::InvalidRequest(
+                            "command event delay overflows virtual time".to_owned(),
+                        )
+                    })?;
+                state
+                    .scheduler
+                    .schedule_at(
+                        deadline,
+                        PendingOperation::CommandEvent {
+                            event: event.clone(),
+                        },
+                    )
+                    .map_err(|error| DeviceError::InvalidRequest(error.to_string()))?;
+            } else {
+                Self::dispatch_state_event(
+                    state,
+                    event,
+                    self.clock.now_ns(),
+                    &mut transfer.events,
+                )?;
+            }
+        }
+        for activation in &activations {
+            if let FaultAction::CorruptResponse { xor_mask } = activation.action {
+                for byte in &mut transfer.response {
+                    *byte ^= xor_mask;
+                }
+            }
+        }
+        Ok(transfer)
+    }
+
     fn command_register(
         state: &DeviceState,
         command: &SpiCommand,
@@ -773,15 +806,34 @@ impl GenericSpiDevice {
         })
     }
 
-    #[allow(clippy::too_many_lines)]
+    /// Runs the scheduled work due by `until_ns`, each item at its own deadline,
+    /// and adds the result to `unreported`.
     pub(super) fn apply_due_events(
         &self,
         state: &mut DeviceState,
-    ) -> Result<Vec<DeviceEvent>, DeviceError> {
-        let now_ns = self.clock.now_ns();
-        let due = state.scheduler.drain_due(now_ns);
-        let mut emitted = Vec::with_capacity(due.len());
-        for event in due {
+        until_ns: u64,
+    ) -> Result<(), DeviceError> {
+        let mut emitted = std::mem::take(&mut state.unreported);
+        let result = self.run_due_work(state, until_ns, &mut emitted);
+        state.unreported = emitted;
+        result
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn run_due_work(
+        &self,
+        state: &mut DeviceState,
+        until_ns: u64,
+        emitted: &mut Vec<DeviceEvent>,
+    ) -> Result<(), DeviceError> {
+        let mut due = DueEvents::new(until_ns);
+        while let Some(event) = due
+            .pop(&mut state.scheduler, |work| {
+                matches!(work, PendingOperation::Behavior(_))
+            })
+            .map_err(|error| map_due_error(error, until_ns))?
+        {
+            let now_ns = event.deadline_ns;
             match event.payload {
                 PendingOperation::RegisterWrite {
                     command,
@@ -813,7 +865,7 @@ impl GenericSpiDevice {
                         },
                         result: "success",
                     });
-                    Self::dispatch_state_event(state, "operation_completed", now_ns, &mut emitted)?;
+                    Self::dispatch_state_event(state, "operation_completed", now_ns, emitted)?;
                 }
                 PendingOperation::Behavior(behavior_event) => state.behavior.run_scheduled(
                     event.id,
@@ -821,7 +873,7 @@ impl GenericSpiDevice {
                     &mut state.registers,
                     &mut state.scheduler,
                     now_ns,
-                    &mut emitted,
+                    emitted,
                 )?,
                 PendingOperation::FaultDelay {
                     fault_id,
@@ -845,7 +897,7 @@ impl GenericSpiDevice {
                     })?;
                     memory.bytes[offset..offset + bytes.len()].copy_from_slice(&bytes);
                     self.set_busy(state, false)?;
-                    Self::dispatch_state_event(state, &completion_event, now_ns, &mut emitted)?;
+                    Self::dispatch_state_event(state, &completion_event, now_ns, emitted)?;
                 }
                 PendingOperation::MemoryErase {
                     offset,
@@ -858,14 +910,14 @@ impl GenericSpiDevice {
                     })?;
                     memory.bytes[offset..offset + length].fill(erased_value);
                     self.set_busy(state, false)?;
-                    Self::dispatch_state_event(state, &completion_event, now_ns, &mut emitted)?;
+                    Self::dispatch_state_event(state, &completion_event, now_ns, emitted)?;
                 }
                 PendingOperation::CommandEvent { event } => {
-                    Self::dispatch_state_event(state, &event, now_ns, &mut emitted)?;
+                    Self::dispatch_state_event(state, &event, now_ns, emitted)?;
                 }
             }
         }
-        Ok(emitted)
+        Ok(())
     }
 
     pub(super) fn set_busy(&self, state: &mut DeviceState, busy: bool) -> Result<(), DeviceError> {

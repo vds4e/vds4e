@@ -4,7 +4,7 @@ kind: DevicePackage
 metadata:
   id: bosch-bme280
   display_name: Bosch BME280
-  version: 0.1.0
+  version: 0.2.0
   description: Datasheet-derived BME280 I2C register model with a deterministic measurement fixture.
   license: LicenseRef-Datasheet-Derived
   authors: [VDS4E Contributors]
@@ -24,6 +24,8 @@ spec:
   runtime:
     driver: generic-i2c-register
     model: model/device.yaml
+  authoring:
+    behavior_flow: flows/behavior.yaml
   validation:
     scenarios: scenarios
   documentation: docs

@@ -24,6 +24,8 @@ update `VDS4E_ARCHITECTURE.md` before implementing the change.
 - [0013: Measure scenario coverage against device models](0013-measure-scenario-coverage-against-device-models.md)
 - [0014: Exercise I2C devices in scenarios with register faults](0014-exercise-i2c-devices-in-scenarios-with-register-faults.md)
 - [0015: Distribute device packages as OCI artifacts](0015-distribute-device-packages-as-oci-artifacts.md)
-- [0016: Run behavior flows on I2C devices](0016-run-behavior-flows-on-i2c-devices.md)
+- [0016: Run behavior flows on I2C devices](0016-run-behavior-flows-on-i2c-devices.md) — decision 2 superseded by ADR 0020
 - [0017: Apply behavior flows to running devices](0017-apply-behavior-flows-to-running-devices.md)
 - [0018: Let timing nodes start states](0018-let-timing-nodes-start-states.md)
+- [0019: Run device events at their deadline](0019-run-device-events-at-their-deadline.md)
+- [0020: Send events on I2C register writes](0020-send-events-on-i2c-register-writes.md)

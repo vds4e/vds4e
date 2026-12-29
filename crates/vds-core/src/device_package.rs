@@ -364,36 +364,40 @@ fn stage_package(root: &Path, store: &Path, id: &str) -> crate::Result<PathBuf> 
 /// # Errors
 /// Returns an error when the package is not installed or cannot be removed.
 pub fn uninstall_device_package(id: &str) -> crate::Result<PathBuf> {
-    uninstall_device_package_from(&device_store_root()?, id)
+    Ok(remove_from_store(&device_store_root()?, id)?)
 }
 
 /// Removes an installed package from the given device store.
 ///
 /// # Errors
-/// Returns an error when the package is not installed or cannot be removed.
+/// Returns [`DevicePackageError::Uninstall`] when the package is not installed
+/// or cannot be removed; its I/O error kind tells the two apart.
 pub fn uninstall_device_package_from(store: &Path, id: &str) -> crate::Result<PathBuf> {
+    Ok(remove_from_store(store, id)?)
+}
+
+fn remove_from_store(store: &Path, id: &str) -> Result<PathBuf, DevicePackageError> {
     let target = store.join(id);
     // The ID can come from an HTTP path: only a direct child of the store that
     // holds a package manifest may ever be removed.
     let mut components = Path::new(id).components();
     let is_plain_name = matches!(components.next(), Some(Component::Normal(name)) if name == id)
         && components.next().is_none();
-    if !is_plain_name || !target.join("device-package.yaml").is_file() {
-        return Err(crate::Error::DevicePackageInstall {
-            source_path: target.clone(),
-            target_path: target,
-            source: std::io::Error::new(
-                std::io::ErrorKind::NotFound,
-                format!("device package '{id}' is not installed in the store"),
-            ),
-        });
+    let removed = if is_plain_name && target.join(MANIFEST_FILE).is_file() {
+        fs::remove_dir_all(&target)
+    } else {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("device package '{id}' is not installed in the store"),
+        ))
+    };
+    match removed {
+        Ok(()) => Ok(target),
+        Err(source) => Err(DevicePackageError::Uninstall {
+            path: target,
+            source,
+        }),
     }
-    fs::remove_dir_all(&target).map_err(|source| crate::Error::DevicePackageInstall {
-        source_path: target.clone(),
-        target_path: target.clone(),
-        source,
-    })?;
-    Ok(target)
 }
 
 /// A store entry that could not be loaded as a package.
@@ -687,7 +691,8 @@ fn copy_package_tree(
 #[cfg(test)]
 mod tests {
     use super::{
-        DeviceBusKind, DevicePackage, install_example_package_into, uninstall_device_package_from,
+        DeviceBusKind, DevicePackage, install_example_package_into, remove_from_store,
+        uninstall_device_package_from,
     };
 
     #[test]
@@ -909,6 +914,14 @@ spec:
         let absolute = outside.to_str().expect("UTF-8 path");
         assert!(uninstall_device_package_from(&store, absolute).is_err());
         assert!(outside.is_dir() && package.is_dir());
+        let error = remove_from_store(&store, "missing").expect_err("not installed");
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "failed to uninstall device package '{}': device package 'missing' is not installed in the store",
+                store.join("missing").display()
+            )
+        );
 
         uninstall_device_package_from(&store, "test-dummy-package").expect("uninstall");
         assert!(!package.exists());
@@ -918,6 +931,12 @@ spec:
 
 #[derive(Debug, thiserror::Error)]
 pub enum DevicePackageError {
+    #[error("failed to uninstall device package '{path}': {source}")]
+    Uninstall {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
     #[error("failed to read device package resource '{path}': {source}")]
     Read {
         path: PathBuf,

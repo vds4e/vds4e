@@ -7,7 +7,7 @@ use super::{
     RegisterEngine, SignalGraph, SimulatorClock, SpiBusDefinition, SpiCommand, SpiCommandBehavior,
     SpiCommandOperation, StateActionDefinition, StateGuardDefinition, StateMachine,
     compile_state_machine, fs, uncompiled_state_machine, validate_faults, validate_i2c_faults,
-    validate_register_reference,
+    validate_register_reference, validate_write_events,
 };
 use std::{collections::BTreeSet, path::PathBuf};
 
@@ -121,6 +121,7 @@ impl DeviceModel {
         }
 
         let model: Self = serde_json::from_value(instance)?;
+        validate_write_events(&model.device.model, &model.device.registers)?;
         if model.device.bus == "ethernet" {
             let ("generic-ethernet-host", Some(config)) =
                 (model.device.model.as_str(), model.device.ethernet.as_ref())
@@ -452,6 +453,12 @@ impl DeviceModel {
                 bus: "i2c".to_owned(),
                 model: "generic-i2c-register".to_owned(),
             })?;
+        let write_events = self
+            .device
+            .registers
+            .iter()
+            .filter_map(|register| Some((register.address, register.write_event.clone()?)))
+            .collect();
         let registers = RegisterEngine::new(self.device.registers)?;
         let signals = SignalOutputs::compile(
             self.device.signals.as_ref(),
@@ -464,7 +471,8 @@ impl DeviceModel {
             self.signal_graph,
             self.package_root,
             &registers,
-        )?;
+        )?
+        .with_write_events(write_events);
         GenericI2cDevice::new(
             self.device.id,
             definition,
@@ -657,6 +665,7 @@ impl DeviceModel {
             behavior,
             fault_engine: FaultEngine::new(self.device.faults),
             stuck_registers: Vec::new(),
+            unreported: Vec::new(),
         };
         state
             .behavior

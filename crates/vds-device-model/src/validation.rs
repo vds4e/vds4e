@@ -236,8 +236,33 @@ pub(super) fn validate_faults(
     Ok(())
 }
 
-/// I2C register devices have no commands, states or scheduler: their faults
-/// target single register byte accesses.
+/// Only the I2C register runtime sends events for register writes. SPI models
+/// name the event at the command that writes.
+pub(super) fn validate_write_events(
+    model: &str,
+    registers: &[RegisterDefinition],
+) -> Result<(), ModelError> {
+    for register in registers {
+        if register.write_event.is_none() {
+            continue;
+        }
+        let reason = if model != "generic-i2c-register" {
+            "write_event is supported only by generic-i2c-register"
+        } else if register.access == AccessType::Ro {
+            "write_event requires a writable register"
+        } else {
+            continue;
+        };
+        return Err(ModelError::Validation(format!(
+            "register '{}': {reason}",
+            register.name
+        )));
+    }
+    Ok(())
+}
+
+/// Faults of I2C register devices target single register byte accesses; these
+/// devices have no commands.
 pub(super) fn validate_i2c_faults(faults: &[FaultDefinition]) -> Result<(), ModelError> {
     for fault in faults {
         let command = fault.target.command.as_deref();
@@ -378,6 +403,10 @@ pub(super) fn map_scheduler_error(
         Some(deadline_ns),
         &error.to_string(),
     )
+}
+
+pub(super) fn map_due_error(error: SchedulerError, now_ns: u64) -> DeviceError {
+    map_scheduler_error(error, "scheduled_event", now_ns, now_ns)
 }
 
 pub(super) fn decode_unsigned(bytes: &[u8]) -> u64 {

@@ -491,7 +491,12 @@ sleep to model latency. Instead they:
 1. validate and accept an operation;
 2. update busy/status state;
 3. schedule a completion at a virtual deadline;
-4. apply due events on a later interaction or explicit clock advance.
+4. apply due events on a later interaction, from the server's event pump or on an
+   explicit clock advance.
+
+Each event runs at its own deadline, in deadline order over all devices, and
+events it schedules count from that deadline. The size of a clock step therefore
+does not change the result (ADR 0019).
 
 Wall-clock timestamps describe observation time. Virtual timestamps describe
 simulated ordering and duration. They must not be treated as interchangeable.
@@ -597,6 +602,9 @@ I²C adapter, not the device model.
 
 Faults target `i2c_read` or `i2c_write`, optionally for one named register, and
 are evaluated for each register byte a transfer touches (ADR 0014).
+
+A register can declare a `write_event` that an accepted application write sends to
+the device's state machine (ADR 0020).
 
 ### 9.3 Generic GPIO bank runtime
 
@@ -1017,8 +1025,16 @@ The current ADR set records:
 - managed host adapters;
 - behavior-flow compilation;
 - kernel gpio-sim integration;
+- UART through pseudoterminals;
 - public signal ports and board topology;
-- signal observability and deadline-driven timers.
+- signal observability and deadline-driven timers;
+- scenario coverage;
+- I2C scenarios and register faults;
+- device packages as OCI artifacts;
+- behavior flows on I2C devices and on running devices;
+- timing nodes that start states;
+- device events that run at their own deadline;
+- events on I2C register writes.
 
 ## 21. Final architectural constraint
 

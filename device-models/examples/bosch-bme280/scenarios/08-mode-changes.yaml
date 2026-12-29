@@ -1,0 +1,48 @@
+schema_version: 1
+scenario: { id: bme280-mode-changes, name: BME280 mode changes during and after a measurement, timeout_ms: 60 }
+steps:
+  # Normal mode written during a conversion takes effect when it ends.
+  - { id: forced, action: send_i2c, device: bosch-bme280, messages: [ { write: "F4 25" } ], save_as: forced_data }
+  - { id: wait_5ms, action: advance_time, duration_ms: 5 }
+  - { id: request_normal, action: send_i2c, device: bosch-bme280, messages: [ { write: "F4 27" } ], save_as: request_normal_data }
+  - { id: still_measuring, action: send_i2c, device: bosch-bme280, messages: [ { write: "F3" }, { read: 1 } ], save_as: still_measuring_data }
+  - { id: assert_still_measuring, action: assert_response, source: still_measuring_data, expected: "08" }
+  - { id: conversion_continues, action: assert_state, device: bosch-bme280, expected: measuring }
+  - { id: finish, action: advance_time, duration_ms: 5 }
+  - { id: now_normal, action: assert_state, device: bosch-bme280, expected: normal }
+  - { id: normal_status, action: send_i2c, device: bosch-bme280, messages: [ { write: "F3" }, { read: 1 } ], save_as: normal_status_data }
+  - { id: assert_normal_status, action: assert_response, source: normal_status_data, expected: "00" }
+  - { id: normal_mode, action: send_i2c, device: bosch-bme280, messages: [ { write: "F4" }, { read: 1 } ], save_as: normal_mode_data }
+  - { id: assert_normal_mode, action: assert_response, source: normal_mode_data, expected: "27" }
+  # Normal to forced, mode 01 and mode 10.
+  - { id: forced_from_normal, action: send_i2c, device: bosch-bme280, messages: [ { write: "F4 25" } ], save_as: forced_from_normal_data }
+  - { id: measuring_01, action: assert_state, device: bosch-bme280, expected: measuring }
+  - { id: finish_01, action: advance_time, duration_ms: 10 }
+  - { id: sleep_after_01, action: assert_state, device: bosch-bme280, expected: sleep }
+  - { id: normal_from_sleep, action: send_i2c, device: bosch-bme280, messages: [ { write: "F4 27" } ], save_as: normal_from_sleep_data }
+  - { id: normal_again, action: assert_state, device: bosch-bme280, expected: normal }
+  - { id: forced_10_from_normal, action: send_i2c, device: bosch-bme280, messages: [ { write: "F4 26" } ], save_as: forced_10_from_normal_data }
+  - { id: measuring_10, action: assert_state, device: bosch-bme280, expected: measuring }
+  - { id: finish_10, action: advance_time, duration_ms: 10 }
+  - { id: sleep_after_10, action: assert_state, device: bosch-bme280, expected: sleep }
+  # Normal to sleep.
+  - { id: normal_last, action: send_i2c, device: bosch-bme280, messages: [ { write: "F4 27" } ], save_as: normal_last_data }
+  - { id: sleep, action: send_i2c, device: bosch-bme280, messages: [ { write: "F4 24" } ], save_as: sleep_data }
+  - { id: sleep_from_normal, action: assert_state, device: bosch-bme280, expected: sleep }
+  # Forced mode written again during a conversion starts no second one.
+  - { id: forced_once, action: send_i2c, device: bosch-bme280, messages: [ { write: "F4 25" } ], save_as: forced_once_data }
+  - { id: wait_half, action: advance_time, duration_ms: 5 }
+  - { id: forced_twice, action: send_i2c, device: bosch-bme280, messages: [ { write: "F4 25" } ], save_as: forced_twice_data }
+  - { id: finish_once, action: advance_time, duration_ms: 5 }
+  - { id: done_once, action: send_i2c, device: bosch-bme280, messages: [ { write: "F3" }, { read: 1 } ], save_as: done_once_data }
+  - { id: assert_done_once, action: assert_response, source: done_once_data, expected: "00" }
+  - { id: mode_done_once, action: send_i2c, device: bosch-bme280, messages: [ { write: "F4" }, { read: 1 } ], save_as: mode_done_once_data }
+  - { id: assert_mode_done_once, action: assert_response, source: mode_done_once_data, expected: "24" }
+  # A device reset cancels a running conversion.
+  - { id: forced_reset, action: send_i2c, device: bosch-bme280, messages: [ { write: "F4 25" } ], save_as: forced_reset_data }
+  - { id: reset, action: reset_device, device: bosch-bme280 }
+  - { id: sleep_after_reset, action: assert_state, device: bosch-bme280, expected: sleep }
+  - { id: status_after_reset, action: send_i2c, device: bosch-bme280, messages: [ { write: "F3" }, { read: 1 } ], save_as: status_after_reset_data }
+  - { id: assert_status_after_reset, action: assert_response, source: status_after_reset_data, expected: "00" }
+  - { id: mode_after_reset, action: send_i2c, device: bosch-bme280, messages: [ { write: "F4" }, { read: 1 } ], save_as: mode_after_reset_data }
+  - { id: assert_mode_after_reset, action: assert_response, source: mode_after_reset_data, expected: "00" }

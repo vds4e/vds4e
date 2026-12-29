@@ -7,7 +7,7 @@ temperature sensor, derived from the Bosch Sensortec datasheet, revision 1.24
 (February 2024).
 
 Start with [`device-package.yaml`](device-package.yaml). The modelled scope,
-fixture values and unsupported behaviour are documented in
+fixture values, forced mode and unsupported behaviour are documented in
 [`docs/README.md`](docs/README.md). An ordinary Linux `i2c-dev` application for
 this sensor is in `examples/bosch-bme280-embedded/`.
 
@@ -23,7 +23,7 @@ endorsed by Bosch Sensortec.
 | --- | --- |
 | Package ID | `bosch-bme280` |
 | Name | Bosch BME280 |
-| Package version | 0.1.0 |
+| Package version | 0.2.0 |
 | License | LicenseRef-Datasheet-Derived |
 | Authors | VDS4E Contributors |
 | Bus | i2c |
@@ -38,7 +38,7 @@ endorsed by Bosch Sensortec.
 | Model setting `register_address_bytes` | 1 |
 | Model setting `auto_increment` | true |
 
-Source: [device-package.yaml](device-package.yaml), [model/device.yaml](model/device.yaml).
+Source: [device-package.yaml](device-package.yaml), [model/device.yaml](model/device.yaml), [flows/behavior.yaml](flows/behavior.yaml).
 
 ## Registers
 
@@ -60,6 +60,14 @@ Source: [device-package.yaml](device-package.yaml), [model/device.yaml](model/de
 | `hum_msb` | 0xFD | 8 | ro | 0x75 | Raw measurement uh[15:8]. |
 | `hum_lsb` | 0xFE | 8 | ro | 0x30 | Raw measurement uh[7:0]. |
 
+## States
+
+| State | Transitions (event -> target) |
+| --- | --- |
+| `sleep` (initial) | measure -> measuring; measure -> measuring; measure -> normal |
+| `measuring` | converted -> normal; converted -> sleep (after 9300 us) |
+| `normal` | measure -> sleep; measure -> measuring; measure -> measuring |
+
 ## Faults
 
 | Fault | Enabled by default | Target | Trigger | Action | Persistent |
@@ -78,5 +86,7 @@ Source: [device-package.yaml](device-package.yaml), [model/device.yaml](model/de
 | [04-wrong-chip-id.yaml](scenarios/04-wrong-chip-id.yaml) | `bme280-wrong-chip-id` | BME280 wrong chip identification | 7 |
 | [05-device-reset.yaml](scenarios/05-device-reset.yaml) | `bme280-device-reset` | BME280 device reset restores control registers | 12 |
 | [06-corrupted-data.yaml](scenarios/06-corrupted-data.yaml) | `bme280-corrupt-temperature-byte` | BME280 corrupted temperature byte | 6 |
+| [07-forced-mode.yaml](scenarios/07-forced-mode.yaml) | `bme280-forced-mode` | BME280 forced measurements with status polling | 33 |
+| [08-mode-changes.yaml](scenarios/08-mode-changes.yaml) | `bme280-mode-changes` | BME280 mode changes during and after a measurement | 40 |
 
 <!-- /generated:device -->

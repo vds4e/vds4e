@@ -17,7 +17,8 @@ pub struct ObservedEvent {
 
 pub trait ScenarioRuntime {
     fn now_ns(&self) -> u64;
-    /// Advances simulator time and returns newly due events.
+    /// Advances simulator time and returns newly due events. The executor stops
+    /// at every deadline that [`Self::next_event_deadline_ns`] reports.
     ///
     /// # Errors
     /// Returns an error on clock overflow or event application failure.

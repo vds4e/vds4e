@@ -11,7 +11,7 @@ use vds_core::{
         BusType, Device, DeviceError, DeviceTransfer, FaultErrorCode, FaultFailure, I2cMessage,
         I2cTransfer, RegisterOperation, RegisterSnapshot, RegisterTrace,
     },
-    event::{DeviceEvent, EventScheduler},
+    event::{DeviceEvent, DueEvents, EventScheduler},
     fault::{FaultAction, FaultActivation, FaultContext, FaultDefinition, FaultEngine},
 };
 use vds_registers::{RegisterEngine, RegisterError};
@@ -19,7 +19,7 @@ use vds_registers::{RegisterEngine, RegisterError};
 use crate::{
     I2cBusDefinition, ModelError, apply_stuck,
     behavior::{BehaviorEvent, BehaviorRuntime},
-    map_access, map_register_error,
+    map_access, map_due_error, map_register_error,
     signals::SignalOutputs,
 };
 
@@ -43,6 +43,8 @@ struct I2cState {
     unmodeled_bytes: BTreeMap<u64, u8>,
     fault_engine: FaultEngine,
     stuck: BTreeMap<u64, StuckRegister>,
+    /// Events that ran but were not returned yet, also after an error.
+    unreported: Vec<DeviceEvent>,
 }
 
 impl I2cState {
@@ -66,23 +68,28 @@ impl I2cState {
             .try_for_each(|address| self.hold_stuck(address))
     }
 
-    /// Runs the scheduled behavior that is due at `now_ns`.
-    fn apply_due_events(&mut self, now_ns: u64) -> Result<Vec<DeviceEvent>, DeviceError> {
-        let mut emitted = Vec::new();
-        for event in self.scheduler.drain_due(now_ns) {
+    /// Runs the scheduled behavior due by `until_ns`, each event at its
+    /// deadline, and adds the result to `unreported`.
+    fn apply_due_events(&mut self, until_ns: u64) -> Result<(), DeviceError> {
+        let mut due = DueEvents::new(until_ns);
+        while let Some(event) = due
+            .pop(&mut self.scheduler, |_| true)
+            .map_err(|error| map_due_error(error, until_ns))?
+        {
+            let before = self.unreported.len();
             self.behavior.run_scheduled(
                 event.id,
                 event.payload,
                 &mut self.registers,
                 &mut self.scheduler,
-                now_ns,
-                &mut emitted,
+                event.deadline_ns,
+                &mut self.unreported,
             )?;
+            if self.unreported.len() > before {
+                self.hold_all_stuck()?;
+            }
         }
-        if !emitted.is_empty() {
-            self.hold_all_stuck()?;
-        }
-        Ok(emitted)
+        Ok(())
     }
 
     fn force(&mut self, address: u64, value: u64) -> Result<(), DeviceError> {
@@ -127,6 +134,7 @@ impl GenericI2cDevice {
                 unmodeled_bytes: BTreeMap::new(),
                 fault_engine: FaultEngine::new(faults),
                 stuck: BTreeMap::new(),
+                unreported: Vec::new(),
             }),
         })
     }
@@ -253,6 +261,7 @@ impl GenericI2cDevice {
         &self,
         state: &mut I2cState,
         byte: u8,
+        now_ns: u64,
         transfer: &mut I2cTransfer,
     ) -> Result<(), DeviceError> {
         self.apply_faults(state, I2C_WRITE_COMMAND, &mut transfer.events)?;
@@ -261,6 +270,14 @@ impl GenericI2cDevice {
             Ok(_) => {
                 transfer.registers.push(pointer);
                 state.hold_stuck(pointer)?;
+                state.behavior.register_written(
+                    pointer,
+                    &mut state.registers,
+                    &mut state.scheduler,
+                    now_ns,
+                    &mut transfer.events,
+                )?;
+                state.hold_all_stuck()?;
             }
             Err(RegisterError::UnknownAddress { .. }) => {
                 state.unmodeled_bytes.insert(pointer, byte);
@@ -274,6 +291,49 @@ impl GenericI2cDevice {
             }
         }
         self.advance(&mut state.pointer);
+        Ok(())
+    }
+
+    fn run_messages(
+        &self,
+        state: &mut I2cState,
+        messages: &[I2cMessage],
+        now_ns: u64,
+        transfer: &mut I2cTransfer,
+    ) -> Result<(), DeviceError> {
+        let address_bytes = usize::from(self.definition.register_address_bytes);
+        for message in messages {
+            if message.read {
+                if !message.data.is_empty() {
+                    return Err(DeviceError::InvalidRequest(
+                        "I2C read message cannot contain write data".to_owned(),
+                    ));
+                }
+                let mut response = Vec::with_capacity(message.read_length);
+                for _ in 0..message.read_length {
+                    response.push(self.read_byte(state, transfer)?);
+                }
+                transfer.reads.push(response);
+                continue;
+            }
+            if message.read_length != 0 {
+                return Err(DeviceError::InvalidRequest(
+                    "I2C write message cannot request read bytes".to_owned(),
+                ));
+            }
+            if message.data.is_empty() {
+                continue;
+            }
+            if message.data.len() < address_bytes {
+                return Err(DeviceError::InvalidRequest(format!(
+                    "I2C write requires {address_bytes} register-address bytes"
+                )));
+            }
+            state.pointer = Self::pointer_from(&message.data[..address_bytes]);
+            for byte in &message.data[address_bytes..] {
+                self.write_byte(state, *byte, now_ns, transfer)?;
+            }
+        }
         Ok(())
     }
 
@@ -340,43 +400,16 @@ impl Device for GenericI2cDevice {
                 "I2C transfer requires at least one message".to_owned(),
             ));
         }
-        let address_bytes = usize::from(self.definition.register_address_bytes);
         let mut state = self.lock()?;
+        let now_ns = self.clock.now_ns();
+        state.apply_due_events(now_ns)?;
         let mut transfer = I2cTransfer {
-            events: state.apply_due_events(self.clock.now_ns())?,
+            events: std::mem::take(&mut state.unreported),
             ..I2cTransfer::default()
         };
-        for message in messages {
-            if message.read {
-                if !message.data.is_empty() {
-                    return Err(DeviceError::InvalidRequest(
-                        "I2C read message cannot contain write data".to_owned(),
-                    ));
-                }
-                let mut response = Vec::with_capacity(message.read_length);
-                for _ in 0..message.read_length {
-                    response.push(self.read_byte(&mut state, &mut transfer)?);
-                }
-                transfer.reads.push(response);
-                continue;
-            }
-            if message.read_length != 0 {
-                return Err(DeviceError::InvalidRequest(
-                    "I2C write message cannot request read bytes".to_owned(),
-                ));
-            }
-            if message.data.is_empty() {
-                continue;
-            }
-            if message.data.len() < address_bytes {
-                return Err(DeviceError::InvalidRequest(format!(
-                    "I2C write requires {address_bytes} register-address bytes"
-                )));
-            }
-            state.pointer = Self::pointer_from(&message.data[..address_bytes]);
-            for byte in &message.data[address_bytes..] {
-                self.write_byte(&mut state, *byte, &mut transfer)?;
-            }
+        if let Err(error) = self.run_messages(&mut state, messages, now_ns, &mut transfer) {
+            state.unreported = transfer.events;
+            return Err(error);
         }
         Ok(transfer)
     }
@@ -390,7 +423,18 @@ impl Device for GenericI2cDevice {
     }
 
     fn run_due_events(&self) -> Result<Vec<DeviceEvent>, DeviceError> {
-        self.lock()?.apply_due_events(self.clock.now_ns())
+        self.run_due_events_until(self.clock.now_ns())
+    }
+
+    fn run_due_events_until(&self, until_ns: u64) -> Result<Vec<DeviceEvent>, DeviceError> {
+        let mut state = self.lock()?;
+        state.apply_due_events(until_ns)?;
+        Ok(std::mem::take(&mut state.unreported))
+    }
+
+    fn skip_overdue_events(&self, to_ns: u64) -> Result<(), DeviceError> {
+        self.lock()?.scheduler.skip_overdue(to_ns);
+        Ok(())
     }
 
     fn next_event_deadline_ns(&self) -> Result<Option<u64>, DeviceError> {
@@ -515,6 +559,7 @@ mod tests {
                     access: AccessType::Ro,
                     description: String::new(),
                     bitfields: Vec::new(),
+                    write_event: None,
                 },
                 RegisterDefinition {
                     name: "control".to_owned(),
@@ -524,6 +569,7 @@ mod tests {
                     access: AccessType::Rw,
                     description: String::new(),
                     bitfields: Vec::new(),
+                    write_event: None,
                 },
             ])
             .unwrap(),

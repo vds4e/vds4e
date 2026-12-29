@@ -347,6 +347,7 @@ mod tests {
             access,
             description: String::new(),
             bitfields: Vec::new(),
+            write_event: None,
         }
     }
 

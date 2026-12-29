@@ -374,6 +374,29 @@ pub trait Device: Send + Sync {
         Ok(Vec::new())
     }
 
+    /// Applies the events due at or before `until_ns`, each at its own deadline.
+    ///
+    /// The registry uses this to run several devices in one common deadline
+    /// order. A device that schedules events should implement it; the default
+    /// applies everything that is due now. When a device fails after it applied
+    /// some events, it returns those with its next result.
+    ///
+    /// # Errors
+    ///
+    /// Returns a device error if pending effects cannot be applied.
+    fn run_due_events_until(&self, _until_ns: u64) -> Result<Vec<DeviceEvent>, DeviceError> {
+        self.run_due_events()
+    }
+
+    /// Skips a long pause: scheduled events due before `to_ns` become due then.
+    ///
+    /// # Errors
+    ///
+    /// Returns a device error if scheduler state is unavailable.
+    fn skip_overdue_events(&self, _to_ns: u64) -> Result<(), DeviceError> {
+        Ok(())
+    }
+
     /// Restores device runtime state and cancels pending operations.
     ///
     /// # Errors

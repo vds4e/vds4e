@@ -56,7 +56,8 @@ impl<R: ScenarioRuntime> ScenarioExecutor<R> {
         self
     }
 
-    /// Stops the run before the next step once the flag is set.
+    /// Stops the run once the flag is set: before the next step, or between two
+    /// deadlines of a step that advances time.
     #[must_use]
     pub fn with_cancellation(mut self, cancel: Arc<AtomicBool>) -> Self {
         self.cancel = Some(cancel);
@@ -95,11 +96,7 @@ impl<R: ScenarioRuntime> ScenarioExecutor<R> {
         let mut steps = Vec::with_capacity(document.steps.len());
         let mut stopped = false;
         for step in &document.steps {
-            if self
-                .cancel
-                .as_ref()
-                .is_some_and(|flag| flag.load(Ordering::Relaxed))
-            {
+            if self.is_cancelled() {
                 stopped = true;
             }
             if stopped {
@@ -131,6 +128,10 @@ impl<R: ScenarioRuntime> ScenarioExecutor<R> {
             let completed = self.runtime.now_ns();
             let (status, error, failure_kind) = match outcome {
                 Ok(()) => (ResultStatus::Passed, None, None),
+                Err(error) if error == SCENARIO_CANCELLED => {
+                    stopped = true;
+                    (ResultStatus::Skipped, None, None)
+                }
                 Err(error) => {
                     if !step.continue_on_failure {
                         stopped = true;
@@ -434,6 +435,20 @@ impl<R: ScenarioRuntime> ScenarioExecutor<R> {
         }
     }
 
+    fn is_cancelled(&self) -> bool {
+        self.cancel
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
+    }
+
+    /// Ends a long step of a cancelled run; the step counts as skipped.
+    fn check_cancelled(&self) -> Result<(), String> {
+        if self.is_cancelled() {
+            return Err(SCENARIO_CANCELLED.to_owned());
+        }
+        Ok(())
+    }
+
     fn advance_checked(&mut self, duration_ns: u64, deadline: u64) -> Result<(), String> {
         let target = self
             .runtime
@@ -443,9 +458,26 @@ impl<R: ScenarioRuntime> ScenarioExecutor<R> {
         if target > deadline {
             return Err(SCENARIO_TIMEOUT_WOULD_EXCEED.to_owned());
         }
-        let events = self.runtime.advance_time(duration_ns)?;
-        self.record_events(events);
-        Ok(())
+        // Stopping at every deadline records each event at its own time and in
+        // order, so the step size does not show in the run.
+        for _ in 0..MAX_DEADLINES_PER_STEP {
+            self.check_cancelled()?;
+            let next = self
+                .runtime
+                .next_event_deadline_ns()?
+                .filter(|next| *next < target);
+            let now = self.runtime.now_ns();
+            let events = self
+                .runtime
+                .advance_time(next.unwrap_or(target).saturating_sub(now))?;
+            self.record_events(events);
+            if next.is_none() {
+                return Ok(());
+            }
+        }
+        Err(format!(
+            "more than {MAX_DEADLINES_PER_STEP} scheduled deadlines in one advance_time step; use shorter steps or a longer device interval"
+        ))
     }
 
     fn wait_for_event(
@@ -461,6 +493,7 @@ impl<R: ScenarioRuntime> ScenarioExecutor<R> {
             .saturating_add(timeout_ns)
             .min(scenario_deadline);
         loop {
+            self.check_cancelled()?;
             if let Some(index) = self
                 .events
                 .iter()
@@ -514,6 +547,10 @@ impl<R: ScenarioRuntime> ScenarioExecutor<R> {
     }
 }
 
+/// Deadlines one `advance_time` step may pass before it fails instead of
+/// running for hours, for example on a microsecond interval over an hour.
+const MAX_DEADLINES_PER_STEP: usize = 1_000_000;
+const SCENARIO_CANCELLED: &str = "scenario cancelled";
 const SCENARIO_TIMEOUT_EXCEEDED: &str = "scenario timeout exceeded";
 const SCENARIO_TIMEOUT_WOULD_EXCEED: &str = "scenario timeout would be exceeded";
 

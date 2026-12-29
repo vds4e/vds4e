@@ -51,4 +51,7 @@ pub struct RegisterDefinition {
     pub description: String,
     #[serde(default)]
     pub bitfields: Vec<BitFieldDefinition>,
+    /// Behavior event sent when the application writes this register.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub write_event: Option<String>,
 }
