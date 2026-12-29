@@ -534,6 +534,11 @@ impl EventBus {
             .collect()
     }
 
+    /// Replays the retained events after `after_event_id`, then follows live ones.
+    ///
+    /// Zero stands for a new consumer. An ID that this bus has not assigned yet
+    /// comes from an earlier bus whose IDs were not stored: the subscription
+    /// reports a gap and starts at the oldest retained event.
     #[must_use]
     pub fn subscribe_from(&self, after_event_id: u64) -> EventSubscription {
         self.subscribe_filtered(after_event_id, EventFilter::default())
@@ -550,10 +555,23 @@ impl EventBus {
             .events
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let gap = gap_before_ring(&ring, after_event_id).filter(|_| after_event_id > 0);
+        // IDs are assigned while the ring is locked, so this one is not in use yet.
+        let next_id = self.next_id.load(Ordering::Relaxed);
+        // An empty ring can also mean that the store deleted all events.
+        let resume_event_id = ring.front().map_or(next_id, |event| event.event_id);
+        let (last_event_id, gap) = if after_event_id >= next_id {
+            let gap = (after_event_id > 0).then_some(EventGap {
+                after_event_id,
+                resume_event_id,
+            });
+            (resume_event_id.saturating_sub(1), gap)
+        } else {
+            let gap = gap_before(resume_event_id, after_event_id).filter(|_| after_event_id > 0);
+            (after_event_id, gap)
+        };
         let replay = ring
             .iter()
-            .filter(|event| event.event_id > after_event_id && filter.matches(event))
+            .filter(|event| event.event_id > last_event_id && filter.matches(event))
             .cloned()
             .collect();
         drop(ring);
@@ -561,7 +579,7 @@ impl EventBus {
             replay,
             receiver,
             ring: Arc::clone(&self.events),
-            last_event_id: after_event_id,
+            last_event_id,
             filter,
             gap,
         }
@@ -574,21 +592,21 @@ impl Default for EventBus {
     }
 }
 
-/// Events that were lost to a slow consumer and could not be replayed from the ring.
+/// A break in the event sequence of a consumer that the ring could not fill.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EventGap {
-    /// Last event ID the consumer saw before the loss.
+    /// Last event ID the consumer saw before the break.
     pub after_event_id: u64,
-    /// First event ID the consumer will receive next.
+    /// First event ID the consumer will receive next. Not above `after_event_id`
+    /// when the IDs have restarted.
     pub resume_event_id: u64,
 }
 
-/// The events after `after_event_id` that the ring no longer holds.
-fn gap_before_ring(ring: &VecDeque<Arc<DomainEvent>>, after_event_id: u64) -> Option<EventGap> {
-    let oldest = ring.front()?.event_id;
-    (oldest > after_event_id.saturating_add(1)).then_some(EventGap {
+/// The missing events between `after_event_id` and the oldest available event.
+fn gap_before(resume_event_id: u64, after_event_id: u64) -> Option<EventGap> {
+    (resume_event_id > after_event_id.saturating_add(1)).then_some(EventGap {
         after_event_id,
-        resume_event_id: oldest,
+        resume_event_id,
     })
 }
 
@@ -612,7 +630,10 @@ impl EventSubscription {
             .ring
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(gap) = gap_before_ring(&ring, self.last_event_id) {
+        if let Some(gap) = ring
+            .front()
+            .and_then(|oldest| gap_before(oldest.event_id, self.last_event_id))
+        {
             self.gap = Some(gap);
         }
         let missed = ring
@@ -791,6 +812,33 @@ mod tests {
     }
 
     #[test]
+    fn a_cursor_before_deleted_events_reports_a_gap_in_an_empty_store() {
+        let path = temporary_store("emptied");
+        {
+            let bus = EventBus::persistent(&path, 8, 8).expect("store should open");
+            for value in 1..=10 {
+                let _ = bus.publish(draft(value));
+            }
+        }
+        Connection::open(&path)
+            .and_then(|store| store.execute("DELETE FROM domain_events", []))
+            .expect("events should be deletable");
+        let restored = EventBus::persistent(&path, 8, 8).expect("store should reopen");
+        assert_eq!(
+            restored.subscribe_from(5).take_gap(),
+            Some(EventGap {
+                after_event_id: 5,
+                resume_event_id: 11
+            })
+        );
+        assert!(restored.subscribe_from(10).take_gap().is_none());
+        assert!(restored.subscribe_from(0).take_gap().is_none());
+        assert_eq!(restored.publish(draft(11)).event_id, 11);
+        drop(restored);
+        remove_temporary_store(&path);
+    }
+
+    #[test]
     fn cleanup_enforces_the_maximum_event_count() {
         let path = temporary_store("retention");
         let policy = EventPersistencePolicy {
@@ -870,6 +918,44 @@ mod tests {
         // The next event is still retained, and a new client missed nothing.
         assert!(bus.subscribe_from(5).take_gap().is_none());
         assert!(bus.subscribe_from(0).take_gap().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_cursor_beyond_the_newest_event_resumes_with_a_gap() {
+        // Nothing published yet: the next event is the first one.
+        let bus = EventBus::new(3, 8);
+        let mut early = bus.subscribe_from(100);
+        assert_eq!(
+            early.take_gap(),
+            Some(EventGap {
+                after_event_id: 100,
+                resume_event_id: 1
+            })
+        );
+        let _ = bus.publish(draft(0));
+        assert_eq!(early.replay.len(), 0);
+        assert_eq!(early.recv().await.unwrap().event_id, 1);
+
+        // The retained events are replayed, then live ones follow.
+        for value in 1..5 {
+            let _ = bus.publish(draft(value));
+        }
+        let mut late = bus.subscribe_from(6);
+        assert_eq!(
+            late.take_gap(),
+            Some(EventGap {
+                after_event_id: 6,
+                resume_event_id: 3
+            })
+        );
+        let _ = bus.publish(draft(5));
+        for expected in 3..=6 {
+            assert_eq!(late.recv().await.unwrap().event_id, expected);
+        }
+
+        // The newest event itself is a valid cursor.
+        assert!(bus.subscribe_from(6).take_gap().is_none());
+        assert!(EventBus::new(3, 8).subscribe_from(0).take_gap().is_none());
     }
 
     #[tokio::test]

@@ -259,11 +259,15 @@ fn describe(command: &Command, answer: &Value) -> String {
                         }
                     })
                     .collect::<Vec<_>>();
+                // Shorter than the API's wording, to keep one word per column.
+                let state = match field(adapter, "state") {
+                    "unloaded" if adapter["restore_pending"] == true => "pending",
+                    state => state,
+                };
                 let row = format!(
-                    "{:<20} {:<9} {number:>6} {:<9} {:<16} {}",
+                    "{:<20} {:<9} {number:>6} {state:<9} {:<16} {}",
                     field(adapter, "id"),
                     field(adapter, "bus_type"),
-                    field(adapter, "state"),
                     field(adapter, "device_path"),
                     devices.join(", ")
                 );
@@ -385,6 +389,30 @@ mod tests {
             .filter_map(|line| line.split_whitespace().last())
             .collect::<Vec<_>>();
         assert_eq!(devices, ["dev@0x48", "dev@1", "dev"]);
+    }
+
+    #[test]
+    fn the_list_marks_adapters_that_wait_for_their_restore() {
+        let adapter = |state: &str, restore_pending: Value| {
+            json!({
+                "id": "uart0", "bus_type": "uart", "bus_number": 0, "state": state,
+                "restore_pending": restore_pending, "device_path": null, "bindings": [],
+            })
+        };
+        // An older server does not send the field.
+        let answer = json!([
+            adapter("unloaded", json!(true)),
+            adapter("unloaded", json!(false)),
+            adapter("unloaded", Value::Null),
+            adapter("loaded", json!(false)),
+        ]);
+        let text = describe(&Command::List, &answer);
+        let states = text
+            .lines()
+            .skip(1)
+            .filter_map(|line| line.split_whitespace().nth(3))
+            .collect::<Vec<_>>();
+        assert_eq!(states, ["pending", "unloaded", "unloaded", "loaded"]);
     }
 
     #[test]

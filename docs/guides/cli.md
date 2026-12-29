@@ -51,6 +51,10 @@ vds-cli adapter bind i2c90 generic-i2c-register --endpoint 0x48
 vds-cli adapter load i2c90
 ```
 
+In the `STATE` column of `list`, `pending` marks an unloaded adapter that the
+server still loads as part of its startup. With `--json` it is `"unloaded"` with
+`"restore_pending": true`.
+
 `load` prints the Linux device it created. It may wait for the operating
 system's authorization prompt; UART adapters need no privileges. Undo the steps
 with `adapter unload i2c90` and `adapter unbind i2c90 generic-i2c-register`.

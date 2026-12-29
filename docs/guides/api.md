@@ -44,6 +44,30 @@ To use a DNS name or an HTTPS proxy, list it in `VDS4E_ALLOWED_ORIGINS`; see the
 | GET | `/health` | server health plus host CPU/memory/disk/network metrics |
 | GET | `/clock` | current simulator virtual time |
 
+`status` is `ok` whenever the server answers. `event_store` reports the
+[event history](#websocket-events) on disk:
+
+```json
+{
+  "status": "ok",
+  "system": { "...": "..." },
+  "event_store": {
+    "enabled": true,
+    "degraded": false,
+    "dropped_events": 0,
+    "failed_batches": 0
+  }
+}
+```
+
+`dropped_events` counts events that were not written, because the disk was too
+slow or a write failed, and `failed_batches` counts failed write and cleanup
+operations. Both start at zero with the server. `degraded` is `true` when either
+is above zero. Dropped events were still sent to connected clients, but are
+missing after a restart. Register reads left out by `register_read_sample_rate`
+are not counted. With the event store disabled, `enabled` is `false` and the
+counters stay at zero.
+
 ### Devices and models
 
 | Method | Path | Purpose |
@@ -99,6 +123,10 @@ Read registers:
 curl -sS \
   http://127.0.0.1:8080/api/v1/devices/generic-i2c-register/registers | jq
 ```
+
+A register whose model declares a [`write_event`](i2c.md#behavior) also has a
+`write_event` field with the name of the event that an application write sends,
+for example `"write_event": "measure"`. Other registers omit the field.
 
 Write register address `1`:
 
@@ -220,6 +248,9 @@ authorization. UART PTY adapters are unprivileged.
 Adapters that were loaded when the server stopped are loaded again at the next
 start. The API already answers during that time, so a script must wait until
 `GET /adapters` reports `"state": "loaded"` instead of relying on `/health`.
+Until its turn comes, such an adapter reports `"state": "unloaded"` with
+`"restore_pending": true`. The field is `false` in every other case, also while
+the adapter is loading. Unloading a waiting adapter cancels its restore.
 
 When the helper process of an adapter ends unexpectedly, the adapter reports
 `"state": "error"` with the reason in `error`. Load it again or unload it.
@@ -331,7 +362,8 @@ ws://127.0.0.1:8080/api/v1/events?after_event_id=1234
 The server sends JSON arrays containing up to 256 domain events, batching for
 up to roughly 20 ms. Each event contains:
 
-- `event_id`: monotonically increasing event ID;
+- `event_id`: increasing event ID; it starts at 1 again with the server when the
+  event store is disabled;
 - `event_type`;
 - `timestamp_virtual_ns`;
 - `timestamp_wall_ns`;
@@ -387,6 +419,14 @@ first sends a resynchronization notice:
 The next messages resume from the oldest event still available. Clients that
 need a complete current view should refresh relevant REST snapshots after a
 resync notice.
+
+The server sends the same notice when the cursor is newer than its newest event,
+for example after a restart with the event store disabled. `resume_event_id` is
+then not greater than `after_event_id`: the IDs have restarted. The client must
+drop its cursor and the IDs it remembers, and continue with
+`resume_event_id - 1` as its cursor. Otherwise it takes the new events for old
+ones. A restart cannot be detected this way once the new IDs have reached the
+cursor.
 
 The socket responds to WebSocket Ping frames with Pong. Other incoming payloads
 are ignored; the stream is server-to-client observability, not a transaction

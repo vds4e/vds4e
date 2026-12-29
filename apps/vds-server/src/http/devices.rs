@@ -203,6 +203,8 @@ pub(super) struct RegisterDto {
     value: u64,
     reset_value: u64,
     description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    write_event: Option<String>,
     bitfields: Vec<RegisterBitFieldDto>,
 }
 #[derive(Serialize)]
@@ -222,6 +224,7 @@ fn register_dto(register: vds_core::device::RegisterSnapshot) -> RegisterDto {
         value: register.value,
         reset_value: register.reset_value,
         description: register.description,
+        write_event: register.write_event,
         bitfields: register
             .bitfields
             .into_iter()
@@ -313,6 +316,10 @@ pub(super) async fn reset_device(
     State(state): State<ApiState>,
     Path(id): Path<String>,
 ) -> ApiResult<Json<StateDto>> {
+    // Events of an earlier failed transfer happened before the reset.
+    for (device_id, event) in state.registry.take_unreported_events() {
+        crate::publish_device_events(&state.events, &device_id, &[event]);
+    }
     let events = state.registry.reset(&id).map_err(ApiError::device)?;
     let now = state
         .registry

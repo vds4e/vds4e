@@ -65,7 +65,7 @@ use vds_core::{
     registry::{DeviceRegistry, DeviceSnapshot},
 };
 use vds_device_model::{DeviceModel, ModelError};
-use vds_events::{EventBus, EventDraft, EventPayload};
+use vds_events::{EventBus, EventDraft, EventPayload, PersistenceStatus};
 use vds_scenario::{JUnitReportMetadata, ScenarioDocument, ScenarioResult, to_junit_xml};
 
 pub use adapters::{
@@ -354,7 +354,30 @@ fn web_content_type(path: &FsPath) -> &'static str {
 struct Health {
     status: &'static str,
     system: host_telemetry::SystemMetrics,
+    event_store: EventStoreHealth,
 }
+
+/// Counters since the server started. Lost writes do not change `status`,
+/// because the simulator and the live event stream keep working.
+#[derive(Serialize)]
+struct EventStoreHealth {
+    enabled: bool,
+    degraded: bool,
+    dropped_events: u64,
+    failed_batches: u64,
+}
+
+impl From<PersistenceStatus> for EventStoreHealth {
+    fn from(status: PersistenceStatus) -> Self {
+        Self {
+            enabled: status.enabled,
+            degraded: status.degraded(),
+            dropped_events: status.dropped_events,
+            failed_batches: status.failed_batches,
+        }
+    }
+}
+
 async fn health(State(state): State<ApiState>) -> Json<Health> {
     let system = state
         .host_telemetry
@@ -364,6 +387,7 @@ async fn health(State(state): State<ApiState>) -> Json<Health> {
     Json(Health {
         status: "ok",
         system,
+        event_store: state.events.persistence_status().into(),
     })
 }
 

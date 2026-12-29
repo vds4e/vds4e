@@ -54,6 +54,8 @@ pub struct AdapterSnapshot {
     pub bus_type: String,
     pub driver: String,
     pub state: AdapterState,
+    /// Unloaded for now; the server still loads it as part of its startup.
+    pub restore_pending: bool,
     pub readiness: DriverReadiness,
     pub bus_number: u16,
     pub line_count: Option<u16>,
@@ -72,6 +74,7 @@ impl AdapterSnapshot {
             bus_type: "spi".to_owned(),
             driver: "cuse".to_owned(),
             state: AdapterState::Unloaded,
+            restore_pending: false,
             readiness: DriverReadiness::Unavailable,
             bus_number,
             line_count: None,
@@ -90,6 +93,7 @@ impl AdapterSnapshot {
             bus_type: "gpio".to_owned(),
             driver: "gpio-sim".to_owned(),
             state: AdapterState::Unloaded,
+            restore_pending: false,
             readiness: DriverReadiness::Unavailable,
             bus_number: 0,
             line_count: Some(line_count),
@@ -108,6 +112,7 @@ impl AdapterSnapshot {
             bus_type: "i2c".to_owned(),
             driver: "cuse".to_owned(),
             state: AdapterState::Unloaded,
+            restore_pending: false,
             readiness: DriverReadiness::Unavailable,
             bus_number,
             line_count: None,
@@ -126,6 +131,7 @@ impl AdapterSnapshot {
             bus_type: "uart".to_owned(),
             driver: "pty".to_owned(),
             state: AdapterState::Unloaded,
+            restore_pending: false,
             readiness: DriverReadiness::Unavailable,
             bus_number: port_number,
             line_count: None,
@@ -143,6 +149,7 @@ impl AdapterSnapshot {
             bus_type: "ethernet".to_owned(),
             driver: "tap".to_owned(),
             state: AdapterState::Unloaded,
+            restore_pending: false,
             readiness: DriverReadiness::Unavailable,
             bus_number: number,
             line_count: None,
@@ -2074,6 +2081,14 @@ impl AdapterManager {
                 .is_ok_and(|adapters| adapters.contains(&adapter.id))
     }
 
+    /// The adapter as clients see it. Callers hold the adapter lock.
+    fn snapshot(&self, adapter: &AdapterSnapshot) -> AdapterSnapshot {
+        AdapterSnapshot {
+            restore_pending: self.waits_for_restore(adapter),
+            ..adapter.clone()
+        }
+    }
+
     /// Reloads adapters that were loaded when the previous server stopped.
     ///
     /// Requests are served meanwhile. An adapter that a request loaded, failed to
@@ -2138,7 +2153,7 @@ impl AdapterManager {
             .values_mut()
             .map(|adapter| {
                 self.refresh(adapter);
-                adapter.clone()
+                self.snapshot(adapter)
             })
             .collect::<Vec<_>>();
         for adapter in &mut snapshots {
@@ -2480,7 +2495,7 @@ impl AdapterManager {
             if adapter.state != AdapterState::Error {
                 adapter.error = None;
             }
-            adapter.clone()
+            self.snapshot(adapter)
         };
         self.persist()?;
         Ok(adapter)
@@ -2562,7 +2577,7 @@ impl AdapterManager {
             if adapter.bindings.is_empty() {
                 self.set_load_on_startup(adapter_id, false)?;
             }
-            adapter.clone()
+            self.snapshot(adapter)
         };
         self.persist()?;
         Ok(adapter)
@@ -2606,6 +2621,10 @@ impl AdapterManager {
                 require_unloaded(adapter)?;
             }
             if adapter.bus_type != "gpio" && adapter.bindings.is_empty() {
+                // Its turn has passed, so it does not wait any more.
+                if restoring {
+                    self.set_load_on_startup(adapter_id, false)?;
+                }
                 return Err(AdapterError::Conflict(
                     "attach at least one device before loading the adapter".to_owned(),
                 ));
@@ -3315,6 +3334,43 @@ mod tests {
         fs::remove_file(state_path).unwrap();
         let loads = driver.loads.lock().unwrap();
         loads.iter().filter(|id| *id == "uart1").count()
+    }
+
+    #[test]
+    fn a_waiting_adapter_is_reported_until_its_restore_is_settled() {
+        let json = |adapter: &AdapterSnapshot| serde_json::to_value(adapter).unwrap();
+        act_during_restore(|manager| {
+            let waiting = json(&find(manager, "uart1"));
+            assert_eq!(waiting["state"], "unloaded");
+            assert_eq!(waiting["restore_pending"], true);
+            let loading = json(&find(manager, "uart0"));
+            assert_eq!(loading["state"], "loading");
+            assert_eq!(loading["restore_pending"], false);
+
+            let cancelled = json(&manager.unload("uart1").unwrap());
+            assert_eq!(cancelled["restore_pending"], false);
+            assert_eq!(json(&find(manager, "uart1"))["restore_pending"], false);
+        });
+    }
+
+    #[test]
+    fn an_adapter_that_cannot_be_restored_does_not_wait_forever() {
+        let state_path = temporary_state_path();
+        fs::write(
+            &state_path,
+            r#"{"version": 1, "adapters": [{
+                "id": "uart0", "name": "UART", "bus_type": "uart", "bus_number": 0,
+                "line_count": null, "load_on_startup": true, "bindings": []
+            }]}"#,
+        )
+        .unwrap();
+        let manager = AdapterManager::persistent(Arc::new(FakeDriver), state_path.clone()).unwrap();
+        assert!(find(&manager, "uart0").restore_pending);
+        assert!(manager.restore_loaded()[0].1.is_err());
+        assert!(!find(&manager, "uart0").restore_pending);
+        let attached = manager.attach("uart0", "device".to_owned(), 0).unwrap();
+        assert!(!attached.restore_pending);
+        fs::remove_file(state_path).unwrap();
     }
 
     #[test]

@@ -280,11 +280,53 @@ async fn register_write_endpoint_updates_runtime_state() {
 }
 
 #[tokio::test]
+async fn registers_name_the_event_that_a_write_sends() {
+    let package =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../device-models/examples/bosch-bme280");
+    let config = package_config(&package);
+    let clock = Arc::new(ManualClock::default());
+    let registry = load_registry_with_clock(&config, clock.clone()).unwrap();
+    let app = router(
+        ApiState::new(
+            config,
+            Arc::new(registry),
+            Arc::new(EventBus::default()),
+            clock,
+        )
+        .unwrap(),
+    );
+    let (status, registers) =
+        json_request(app, "GET", "/api/v1/devices/bosch-bme280/registers").await;
+    assert_eq!(status, StatusCode::OK);
+    let register = |name: &str| {
+        registers
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|register| register["name"] == name)
+            .unwrap()
+    };
+    assert_eq!(register("ctrl_meas")["write_event"], "measure");
+    // A register without an event has no such field.
+    assert!(register("ctrl_hum").get("write_event").is_none());
+}
+
+#[tokio::test]
 async fn health_device_register_state_reset_and_fault_endpoints_work() {
     let app = router(state());
     let (status, health) = json_request(app.clone(), "GET", "/api/v1/health").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(health["status"], "ok");
+    assert!(health["system"].is_object());
+    assert_eq!(
+        health["event_store"],
+        serde_json::json!({
+            "enabled": false,
+            "degraded": false,
+            "dropped_events": 0,
+            "failed_batches": 0,
+        })
+    );
 
     let (status, devices) = json_request(app.clone(), "GET", "/api/v1/devices").await;
     assert_eq!(status, StatusCode::OK);
@@ -841,6 +883,167 @@ async fn websocket_delivers_ordered_replay_after_event_id() {
     let event: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert_eq!(event[0]["event_id"], third.event_id);
     server.abort();
+}
+
+fn reset_event(result: &str) -> EventDraft {
+    EventDraft {
+        virtual_time_ns: 1,
+        device_id: None,
+        scenario_run_id: None,
+        payload: EventPayload::DeviceReset {
+            result: result.into(),
+        },
+    }
+}
+
+#[tokio::test]
+async fn health_reports_events_that_the_store_dropped() {
+    let directory = std::env::temp_dir().join(format!("vds4e-health-{}", std::process::id()));
+    fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("events.sqlite3");
+    // Both buses assign ID 1, so the store refuses the second write.
+    let other = EventBus::persistent(&path, 8, 8).unwrap();
+    let mut state = state();
+    state.events = Arc::new(EventBus::persistent(&path, 8, 8).unwrap());
+    let _ = other.publish(reset_event("first"));
+    drop(other);
+    let events = Arc::clone(&state.events);
+    let app = router(state);
+    let (_, health) = json_request(app.clone(), "GET", "/api/v1/health").await;
+    assert_eq!(health["event_store"]["enabled"], true);
+    assert_eq!(health["event_store"]["degraded"], false);
+
+    let _ = events.publish(reset_event("second"));
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while events.persistence_status().dropped_events == 0 {
+        assert!(std::time::Instant::now() < deadline, "write did not fail");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let (status, health) = json_request(app, "GET", "/api/v1/health").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(health["status"], "ok");
+    assert_eq!(
+        health["event_store"],
+        serde_json::json!({
+            "enabled": true,
+            "degraded": true,
+            "dropped_events": 1,
+            "failed_batches": 1,
+        })
+    );
+    drop(events);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[tokio::test]
+async fn websocket_resyncs_a_cursor_from_an_earlier_server_run() {
+    let state = state();
+    let events = Arc::clone(&state.events);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, router(state)).await.unwrap();
+    });
+    let (mut socket, _) = tokio_tungstenite::connect_async(format!(
+        "ws://{address}/api/v1/events?after_event_id=5000"
+    ))
+    .await
+    .unwrap();
+    let mut next = async || {
+        let message = tokio::time::timeout(Duration::from_secs(5), socket.next())
+            .await
+            .expect("the server sends a message")
+            .unwrap()
+            .unwrap();
+        let Message::Text(text) = message else {
+            panic!("expected a text message");
+        };
+        serde_json::from_str::<serde_json::Value>(&text).unwrap()
+    };
+    // The notice does not wait for the first event.
+    assert_eq!(
+        next().await,
+        serde_json::json!({
+            "resync_required": { "after_event_id": 5000, "resume_event_id": 1 }
+        })
+    );
+    let live = events.publish(reset_event("live"));
+    assert_eq!(next().await[0]["event_id"], live.event_id);
+    server.abort();
+}
+
+#[tokio::test]
+async fn websocket_reports_a_gap_between_the_events_around_it() {
+    let mut state = state();
+    state.events = Arc::new(EventBus::new(4, 2));
+    let events = Arc::clone(&state.events);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, router(state)).await.unwrap();
+    });
+    // The replayed first event opens a batch, which the burst then overruns.
+    let _ = events.publish(reset_event("first"));
+    let (mut socket, _) = tokio_tungstenite::connect_async(format!("ws://{address}/api/v1/events"))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    for _ in 0..50 {
+        let _ = events.publish(reset_event("burst"));
+    }
+    let mut received = Vec::new();
+    while received.last() != Some(&serde_json::json!(51)) {
+        let message = tokio::time::timeout(Duration::from_secs(5), socket.next())
+            .await
+            .expect("the server sends a message")
+            .unwrap()
+            .unwrap();
+        let Message::Text(text) = message else {
+            panic!("expected a text message");
+        };
+        match serde_json::from_str(&text).unwrap() {
+            serde_json::Value::Array(batch) => {
+                received.extend(batch.iter().map(|event| event["event_id"].clone()));
+            }
+            notice => received.push(notice["resync_required"].clone()),
+        }
+    }
+    assert_eq!(
+        serde_json::Value::Array(received),
+        serde_json::json!([1, { "after_event_id": 1, "resume_event_id": 48 }, 48, 49, 50, 51])
+    );
+    server.abort();
+}
+
+#[tokio::test]
+async fn a_reset_follows_the_events_of_an_earlier_failed_transfer() {
+    let package =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../device-models/examples/bosch-bme280");
+    let config = package_config(&package);
+    let clock = Arc::new(ManualClock::default());
+    let registry = Arc::new(load_registry_with_clock(&config, clock.clone()).unwrap());
+    let events = Arc::new(EventBus::default());
+    let app =
+        router(ApiState::new(config, Arc::clone(&registry), Arc::clone(&events), clock).unwrap());
+    // The burst starts a measurement and then reaches a read-only register.
+    let burst = vds_core::device::I2cMessage {
+        read: false,
+        data: vec![0xF4, 0x25, 0x00, 0x00, 0x00],
+        read_length: 0,
+    };
+    assert!(registry.transfer_i2c("bosch-bme280", &[burst]).is_err());
+    let (status, _) = json_request(app, "POST", "/api/v1/devices/bosch-bme280/reset").await;
+    assert_eq!(status, StatusCode::OK);
+    let kinds = events
+        .events_after(0)
+        .iter()
+        .map(|event| event.event_type.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        kinds,
+        ["state_transition", "device_reset", "state_transition"]
+    );
+    assert!(registry.take_unreported_events().is_empty());
 }
 
 #[tokio::test]
