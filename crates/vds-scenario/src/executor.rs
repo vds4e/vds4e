@@ -189,10 +189,13 @@ impl<R: ScenarioRuntime> ScenarioExecutor<R> {
             .iter()
             .filter(|step| step.status == ResultStatus::Skipped)
             .count();
-        let status = if failed == 0 {
-            ResultStatus::Passed
-        } else {
+        // Steps are skipped after a failure or a cancellation; a cancelled run did not pass.
+        let status = if failed > 0 {
             ResultStatus::Failed
+        } else if skipped > 0 {
+            ResultStatus::Skipped
+        } else {
+            ResultStatus::Passed
         };
         info!(component = "scenario", event = "scenario_completed", scenario_id = %document.scenario.id, status = ?status, virtual_time_ns = completed, "scenario completed");
         self.publish(

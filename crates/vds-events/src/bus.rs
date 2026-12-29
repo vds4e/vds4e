@@ -21,7 +21,6 @@ pub const DEFAULT_RING_CAPACITY: usize = 10_000;
 const DEFAULT_SUBSCRIBER_CAPACITY: usize = 1_024;
 const PERSISTENCE_QUEUE_CAPACITY: usize = 65_536;
 const PERSISTENCE_BATCH_SIZE: usize = 512;
-const PERSISTENCE_BATCH_WAIT: Duration = Duration::from_millis(10);
 const CLEANUP_BATCH_SIZE: u64 = 10_000;
 const MAX_CLEANUP_CHUNKS: usize = 8;
 
@@ -133,15 +132,10 @@ impl PersistenceWorker {
                 let mut pending = Vec::with_capacity(PERSISTENCE_BATCH_SIZE);
                 let mut last_cleanup = std::time::Instant::now();
                 loop {
-                    let message = if pending.is_empty() {
-                        receiver.recv().ok()
-                    } else {
-                        receiver.recv_timeout(PERSISTENCE_BATCH_WAIT).ok()
-                    };
                     let mut shutdown = false;
-                    match message {
-                        Some(PersistenceMessage::Event(event)) => pending.push(event),
-                        Some(PersistenceMessage::Shutdown) | None => shutdown = true,
+                    match receiver.recv() {
+                        Ok(PersistenceMessage::Event(event)) => pending.push(event),
+                        Ok(PersistenceMessage::Shutdown) | Err(_) => shutdown = true,
                     }
                     while pending.len() < PERSISTENCE_BATCH_SIZE {
                         match receiver.try_recv() {
@@ -552,18 +546,24 @@ impl EventBus {
         filter: EventFilter,
     ) -> EventSubscription {
         let receiver = self.sender.subscribe();
-        let replay = self
-            .events_after(after_event_id)
-            .into_iter()
-            .filter(|event| filter.matches(event))
+        let ring = self
+            .events
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let gap = gap_before_ring(&ring, after_event_id).filter(|_| after_event_id > 0);
+        let replay = ring
+            .iter()
+            .filter(|event| event.event_id > after_event_id && filter.matches(event))
+            .cloned()
             .collect();
+        drop(ring);
         EventSubscription {
             replay,
             receiver,
             ring: Arc::clone(&self.events),
             last_event_id: after_event_id,
             filter,
-            gap: None,
+            gap,
         }
     }
 }
@@ -581,6 +581,15 @@ pub struct EventGap {
     pub after_event_id: u64,
     /// First event ID the consumer will receive next.
     pub resume_event_id: u64,
+}
+
+/// The events after `after_event_id` that the ring no longer holds.
+fn gap_before_ring(ring: &VecDeque<Arc<DomainEvent>>, after_event_id: u64) -> Option<EventGap> {
+    let oldest = ring.front()?.event_id;
+    (oldest > after_event_id.saturating_add(1)).then_some(EventGap {
+        after_event_id,
+        resume_event_id: oldest,
+    })
 }
 
 pub struct EventSubscription {
@@ -603,14 +612,8 @@ impl EventSubscription {
             .ring
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let oldest = ring.front().map(|event| event.event_id);
-        if let Some(oldest) = oldest
-            && oldest > self.last_event_id.saturating_add(1)
-        {
-            self.gap = Some(EventGap {
-                after_event_id: self.last_event_id,
-                resume_event_id: oldest,
-            });
+        if let Some(gap) = gap_before_ring(&ring, self.last_event_id) {
+            self.gap = Some(gap);
         }
         let missed = ring
             .iter()
@@ -849,6 +852,24 @@ mod tests {
         }
         assert!(slow.take_gap().is_none());
         assert_eq!(bus.events_after(0).len(), 6);
+    }
+
+    #[test]
+    fn resuming_before_the_ring_reports_a_gap() {
+        let bus = EventBus::new(3, 8);
+        for value in 0..8 {
+            let _ = bus.publish(draft(value));
+        }
+        assert_eq!(
+            bus.subscribe_from(2).take_gap(),
+            Some(EventGap {
+                after_event_id: 2,
+                resume_event_id: 6
+            })
+        );
+        // The next event is still retained, and a new client missed nothing.
+        assert!(bus.subscribe_from(5).take_gap().is_none());
+        assert!(bus.subscribe_from(0).take_gap().is_none());
     }
 
     #[tokio::test]

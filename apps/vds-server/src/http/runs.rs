@@ -34,7 +34,7 @@ pub enum RunStatus {
 }
 
 impl RunStatus {
-    const fn is_finished(self) -> bool {
+    pub(super) const fn is_finished(self) -> bool {
         !matches!(self, Self::Queued | Self::Running)
     }
 }

@@ -54,7 +54,7 @@ For a completed run:
 GET /api/v1/runs/{run_id}/result/junit
 ```
 
-The response uses `application/xml; charset=utf-8`, an attachment filename, and `Cache-Control: no-store`. A run that has not completed returns the existing structured `run_not_complete` conflict response.
+The response uses `application/xml; charset=utf-8`, an attachment filename, and `Cache-Control: no-store`. A run that has not completed returns the existing structured `run_not_complete` conflict response. A run that ended without a result, for example because the scenario could not be loaded, returns `run_without_result` with the reason.
 
 The Visual Scenario Editor downloads this artifact from the API. React components do not create or transform XML.
 

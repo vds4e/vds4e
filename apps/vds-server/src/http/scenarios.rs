@@ -100,6 +100,25 @@ pub(super) async fn cancel_run(
         ApiError::not_found("run_not_found", format!("run '{run_id}' was not found"))
     })
 }
+/// A run without a result is either still going or ended before producing one.
+fn missing_result(record: &RunRecord) -> ApiError {
+    let run_id = &record.run_id;
+    if record.status.is_finished() {
+        ApiError::conflict(
+            "run_without_result",
+            format!(
+                "run '{run_id}' ended without a result: {}",
+                record.error.as_deref().unwrap_or("it was cancelled")
+            ),
+        )
+    } else {
+        ApiError::conflict(
+            "run_not_complete",
+            format!("run '{run_id}' is not complete"),
+        )
+    }
+}
+
 pub(super) async fn run_result(
     State(state): State<ApiState>,
     Path(run_id): Path<String>,
@@ -107,12 +126,10 @@ pub(super) async fn run_result(
     let record = state.runs.get(&run_id).ok_or_else(|| {
         ApiError::not_found("run_not_found", format!("run '{run_id}' was not found"))
     })?;
-    record.result.map(Json).ok_or_else(|| {
-        ApiError::conflict(
-            "run_not_complete",
-            format!("run '{run_id}' is not complete"),
-        )
-    })
+    match record.result {
+        Some(result) => Ok(Json(result)),
+        None => Err(missing_result(&record)),
+    }
 }
 
 pub(super) async fn run_result_junit(
@@ -122,12 +139,10 @@ pub(super) async fn run_result_junit(
     let record = state.runs.get(&run_id).ok_or_else(|| {
         ApiError::not_found("run_not_found", format!("run '{run_id}' was not found"))
     })?;
-    let result = record.result.as_ref().ok_or_else(|| {
-        ApiError::conflict(
-            "run_not_complete",
-            format!("run '{run_id}' is not complete"),
-        )
-    })?;
+    let result = record
+        .result
+        .as_ref()
+        .ok_or_else(|| missing_result(&record))?;
     let xml = to_junit_xml(
         result,
         JUnitReportMetadata {

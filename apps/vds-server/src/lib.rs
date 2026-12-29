@@ -907,6 +907,10 @@ fn handle_spi_request(
     transaction_ids: &AtomicU64,
     events: &EventBus,
 ) -> ServerResponse {
+    let wire = match decode_spi_wire(spi.wire.as_ref()) {
+        Ok(wire) => wire,
+        Err(message) => return error_response(request_id, ErrorCode::InvalidRequest, message),
+    };
     let transaction_id = transaction_ids.fetch_add(1, Ordering::Relaxed);
     let mut transaction = Transaction::now(
         transaction_id,
@@ -926,10 +930,6 @@ fn handle_spi_request(
             gpio_output_lines: None,
         },
     });
-    let wire = match decode_spi_wire(spi.wire.as_ref()) {
-        Ok(wire) => wire,
-        Err(message) => return error_response(request_id, ErrorCode::InvalidRequest, message),
-    };
     let rx_length = usize::try_from(spi.rx_length).unwrap_or(usize::MAX);
     match registry.transfer_spi(&spi.device_id, &spi.tx, rx_length, wire) {
         Ok(transfer) => {

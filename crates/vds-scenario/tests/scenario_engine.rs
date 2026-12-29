@@ -1,6 +1,6 @@
 use std::{
     io::Write,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::AtomicBool},
 };
 
 use vds_core::{clock::ManualClock, registry::DeviceRegistry};
@@ -101,6 +101,16 @@ fn executes_sequential_actions_and_exports_json() {
     let json = result.to_json_pretty().unwrap();
     assert!(json.contains("\"scenario_id\": \"delayed_write_with_timeout\""));
     assert!(json.contains("\"status\": \"passed\""));
+}
+
+#[test]
+fn a_cancelled_run_is_not_reported_as_passed() {
+    let document = ScenarioDocument::from_yaml(COMPLETE_SCENARIO).unwrap();
+    let result = executor()
+        .with_cancellation(Arc::new(AtomicBool::new(true)))
+        .run(&document);
+    assert_eq!(result.status, ResultStatus::Skipped);
+    assert_eq!((result.steps_failed, result.steps_skipped), (0, 13));
 }
 
 #[test]
