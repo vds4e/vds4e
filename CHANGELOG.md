@@ -7,7 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- The control API refuses requests that other websites send through the user's
+  browser, including the event WebSocket and DNS rebinding. Programs such as
+  `curl` are not affected.
+- Device package images are served with a Content Security Policy that blocks
+  scripts and external content.
+
 ### Added
+- The BME280 package (0.2.0) supports forced mode: a write to `ctrl_meas` starts a
+  measurement, `status.measuring` is set for 9.3 ms and the sensor returns to
+  sleep mode.
+- `vds-cli adapter` lists, creates, binds, unbinds, loads and unloads host
+  adapters of a running server.
+- `vds-cli import svd` drafts I2C register packages from CMSIS-SVD peripherals. Bit
+  fields that cross a byte are split; fields that do not fit their register are
+  left out with a warning.
+- `--json` for `device-package validate`, `device-package list`, `import dts` and
+  `import svd`.
+- Help for every `vds-cli` subcommand, and `--option=value` syntax.
+- A register of a generic I2C device can declare `write_event`, so an application
+  write can start a behavior flow, for example a forced measurement.
+- The Debian package creates a `vds4e` system group. Its members can open the
+  service's SPI, I2C, GPIO and UART devices without `sudo`:
+  `sudo usermod -aG vds4e "$USER"`. Removing or purging the package keeps the
+  group.
+- The devices API returns the name, model and source package of each device.
 - The Debian package installs a desktop tray icon that starts at login, shows
   the system service status, and offers start, stop, restart, and quit controls.
   Administrators can authorize a desktop account once for these service controls.
@@ -26,8 +51,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   State.
 
 ### Changed
-- Scheduled device events run at their deadline without a topology, and appear in
-  the event stream.
+- The behavior editor accepts events sent by I2C register writes. Its Test view
+  shows short states and every transition that may have run.
+- A behavior flow applied to a BME280 before this version stays active and
+  replaces the packaged forced mode; **Restore packaged** switches to it.
+- `device-package new` and `validate` warn when the server has no runtime for the
+  bus (CAN, USB, custom).
+- Opening VDS4E by a DNS name or through an HTTPS proxy needs
+  `VDS4E_ALLOWED_ORIGINS`. `localhost` and IP addresses work as before.
+- The control API answers while saved adapters are still being loaded at startup.
+- `vds-server --check-config` also checks scenarios and `VDS4E_ALLOWED_ORIGINS`.
+- Resetting a device and unloading an adapter in use ask for confirmation in the
+  Web UI.
+- Dialogs keep the keyboard focus inside and return it when closed; clickable
+  table rows work with the keyboard; error messages offer Retry.
+- Device Library lists every device created from a package.
+- Scheduled device events run at their own deadline and in deadline order across
+  devices and connections, also without a topology, and appear in the event
+  stream. Periodic events on the live server no longer drift.
+- After a long pause, for example a suspended process, late device work becomes due
+  at the current time instead of being replayed; work that is on time is not
+  moved.
+- Device behavior that loops without a delay is reported as an error.
 - A behavior flow on a device runtime that cannot run it is a load error.
 - A behavior flow with a timing node of zero duration is a load error.
 - Web UI pages use the full width; panels are separated by a line instead of
@@ -43,6 +88,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the server configuration.
 
 ### Fixed
+- A failing device no longer stops other devices or hides their events.
+- Cancelling a scenario also ends a long time step.
+- Register values in the Web UI refresh after I2C transfers and state changes.
+- Adapter changes made at the same time can no longer leave an older state in the
+  saved adapter file.
+- A failed SPI adapter can be unloaded when its helper program is missing or its
+  device node belongs to another program.
+- The GPIO helper removes its `gpio-sim` device when it is stopped during startup.
+- GPIO and Ethernet adapters load after a quick server restart, while the
+  previous helper is still ending.
+- Removing a device package that cannot be removed no longer reports a failed
+  installation.
+- `vds-cli` rejects unknown options, extra arguments and missing option values
+  with exit code 2 in every command.
+- `device-package new` no longer leaves an invalid package behind, and accepts
+  IDs that look like numbers.
+- `vds-cli --help` names `vds-cli doctor` again, so the installer suggests it.
+- One long `advance_time` step gives the same result as many short ones; a
+  repeating event ran only once per step.
+- Devices created by the packaged service could be opened only by root.
+- SPI and GPIO devices belong to the user who started VDS4E from `run.sh` or
+  `dev.sh`, as I2C devices already did.
+- `vds-server` handles SIGTERM like Ctrl+C: it stops the adapter helpers, removes
+  its socket and exits with 0. Loaded adapters are loaded again at the next start.
+- An adapter whose helper process ended is shown in the error state with the
+  reason, and can be loaded again or unloaded.
+- SPI and I2C helpers of adapters loaded through the API no longer stop when the
+  server thread that started them ends.
+- A GPIO adapter loads again after its helper was killed. The leftover `gpio-sim`
+  device is removed only when no running helper uses it.
+- Upgrades keep a removed or edited `/etc/xdg/autostart/vds4e-tray.desktop`.
+- `vds4e-tray-authorize` no longer leaves a temporary file when interrupted.
+- The Install button in the registry list works with the keyboard.
 - The behavior editor lists the errors found with the device's registers under
   Problems, not only their number.
 - The behavior editor's Test view marked every successful state transition as
