@@ -219,6 +219,7 @@ static int measure(const struct bus *bus) {
 	    check(wait_status_clear(bus, STATUS_IM_UPDATE), "wait for NVM copy") < 0 || check(read_calibration(bus, &cal), "read calibration") < 0 ||
 	    check(write_register(bus, REG_CONFIG, 0), "write config") < 0 ||
 	    check(write_register(bus, REG_CTRL_HUM, CTRL_HUM_X1), "write ctrl_hum") < 0 ||
+		
 	    check(write_register(bus, REG_CTRL_MEAS, CTRL_MEAS_FORCED_X1), "start measurement") < 0)
 		return EXIT_FAILURE;
 
