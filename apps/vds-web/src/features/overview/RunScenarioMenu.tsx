@@ -15,7 +15,12 @@ export function RunScenarioMenu() {
   useEffect(() => {
     if (!open) return undefined
     const close = (event: MouseEvent | KeyboardEvent) => {
-      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !rootRef.current?.contains(event.target as Node)) setOpen(false)
+      const root = rootRef.current
+      if (event instanceof KeyboardEvent) {
+        if (event.key !== 'Escape') return
+        if (root?.contains(document.activeElement)) root.querySelector('button')?.focus()
+      } else if (root?.contains(event.target as Node)) return
+      setOpen(false)
     }
     window.addEventListener('mousedown', close)
     window.addEventListener('keydown', close)

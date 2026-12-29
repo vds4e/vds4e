@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useEventStore } from '../../stores/eventStore'
+import { testDevice } from '../../test/fixtures'
 import { jsonResponse, renderRoute } from '../../test/render'
 import type { Adapter } from '../../types/api'
 import { OverviewPage } from './OverviewPage'
@@ -17,7 +18,7 @@ function stubApi(adapters: Adapter[]) {
     const url = String(input)
     if (url.endsWith('/health')) return jsonResponse({ status: 'ok' })
     if (url.endsWith('/adapters')) return jsonResponse(adapters)
-    if (url.endsWith('/devices')) return jsonResponse([{ id: 'flash', bus: 'spi', state: 'ready', name: 'SPI NOR', model: 'MT25QL256' }, { id: 'eeprom', bus: 'i2c', state: null }])
+    if (url.endsWith('/devices')) return jsonResponse([testDevice({ id: 'flash', bus: 'spi', state: 'ready', name: 'SPI NOR', model: 'MT25QL256' }), testDevice({ id: 'eeprom', bus: 'i2c', state: null })])
     if (url.endsWith('/devices/flash/commands')) return jsonResponse([{ name: 'read_jedec_id', opcode: 0x9f, allowed_states: ['ready'] }])
     if (url.endsWith('/faults')) return jsonResponse([])
     if (url.endsWith('/scenarios')) return jsonResponse([{ id: 'jedec', name: 'JEDEC identification', timeout_ms: 20, steps: 2, device_ids: ['flash'] }])

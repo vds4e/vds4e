@@ -3,7 +3,7 @@ import type { FlowRuntimeStatus } from '../../../flows/types/flow'
 
 export interface BehaviorRuntimeMap {
   stateNodeMap: Record<string, string>
-  transitionEdgeMap: Record<string, string>
+  transitionEdgeMap: Record<string, string[]>
   pendingEdgeMap?: Record<string, string[]>
   initialState: string
 }
@@ -11,7 +11,6 @@ export interface BehaviorRuntimeMap {
 export interface BehaviorRuntimeUpdate {
   statuses: Record<string, FlowRuntimeStatus>
   currentState?: string
-  lastTransitionEdgeId?: string
 }
 
 export function transitionRuntimeKey(source: string, trigger: string, target: string) {
@@ -31,16 +30,16 @@ export function mapDeviceEvent(event: DomainEvent, map: BehaviorRuntimeMap): Beh
   }
   if (event.payload.kind !== 'state_transition') return null
   const targetNodeId = map.stateNodeMap[event.payload.to_state]
-  const edgeId = map.transitionEdgeMap[transitionRuntimeKey(event.payload.from_state, event.payload.trigger, event.payload.to_state)]
+  // The event does not say which guard matched, so every candidate is marked.
+  const edgeIds = map.transitionEdgeMap[transitionRuntimeKey(event.payload.from_state, event.payload.trigger, event.payload.to_state)] ?? []
   const succeeded = event.payload.result === 'success'
   const status: FlowRuntimeStatus = succeeded ? 'transitioned' : 'rejected'
   return {
     currentState: event.payload.to_state,
-    lastTransitionEdgeId: edgeId,
     statuses: {
       ...(targetNodeId ? { [targetNodeId]: succeeded ? 'active' : 'error' } : {}),
-      ...(edgeId ? { [edgeId]: status } : {}),
       ...(succeeded ? Object.fromEntries((map.pendingEdgeMap?.[event.payload.to_state] ?? []).map((pendingEdgeId) => [pendingEdgeId, 'pending' as const])) : {}),
+      ...Object.fromEntries(edgeIds.map((edgeId) => [edgeId, status])),
     },
   }
 }

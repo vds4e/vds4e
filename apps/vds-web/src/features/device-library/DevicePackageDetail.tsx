@@ -10,7 +10,7 @@ import type { PackageInstance } from './packageInstances'
 
 interface DevicePackageDetailProps {
   item: LibraryPackage
-  instance?: PackageInstance
+  instances: PackageInstance[]
   onUninstall?: (item: LibraryPackage) => void
   uninstalling?: boolean
 }
@@ -21,21 +21,38 @@ function countLabel(query: { data?: unknown[]; isPending: boolean; isError: bool
   return query.isPending ? '…' : '—'
 }
 
-/** Instance-backed runtime facts. Only queried when a device instance exists. */
-function RuntimeFacts({ instance }: { instance: PackageInstance & { device: NonNullable<PackageInstance['device']> } }) {
-  const registers = useRegisters(instance.device.id)
-  const commands = useDeviceCommands(instance.device.id)
+/** Runtime facts of one device created from the package. */
+function InstanceFacts({ instance }: { instance: PackageInstance }) {
+  const { adapter, device, exposed, nodePath } = instance
+  const registers = useRegisters(device.id)
+  const commands = useDeviceCommands(device.id)
   return (
-    <>
-      <div><dt>Device</dt><dd><Link className="dl-link mono" to={`/devices/${encodeURIComponent(instance.device.id)}`}>{instance.device.id}</Link></dd></div>
-      <div><dt>State</dt><dd>{instance.device.state ? <StatusBadge status={instance.device.state} /> : <span className="faint">no state machine</span>}</dd></div>
+    <dl className="kv-grid dl-kv">
+      <div><dt>Device</dt><dd><Link className="dl-link mono" to={`/devices/${encodeURIComponent(device.id)}`}>{device.id}</Link></dd></div>
+      <div><dt>State</dt><dd>{device.state ? <StatusBadge status={device.state} /> : <span className="faint">no state machine</span>}</dd></div>
       <div><dt>Registers</dt><dd className="mono">{countLabel(registers)}</dd></div>
       <div><dt>Commands</dt><dd className="mono">{countLabel(commands)}</dd></div>
-    </>
+      <div>
+        <dt>Adapter</dt>
+        <dd>
+          {adapter
+            ? <><Link className="dl-link mono" to={`/adapters?adapter=${encodeURIComponent(adapter.id)}`}>{adapter.id}</Link><span className="faint"> · {adapter.state}</span></>
+            : <span className="faint">not attached</span>}
+        </dd>
+      </div>
+      <div>
+        <dt>Linux node</dt>
+        <dd className="mono">
+          {nodePath
+            ? <span className={exposed ? '' : 'dl-node-down'} title={exposed ? 'Exposed to applications' : 'Not exposed: adapter is not loaded'}>{nodePath}</span>
+            : '—'}
+        </dd>
+      </div>
+    </dl>
   )
 }
 
-export function DevicePackageDetail({ item, instance, onUninstall, uninstalling }: DevicePackageDetailProps) {
+export function DevicePackageDetail({ item, instances, onUninstall, uninstalling }: DevicePackageDetailProps) {
   const templates = useDeviceTemplates()
   const template = templates.data?.find((candidate) => candidate.id === item.id)
 
@@ -89,30 +106,10 @@ export function DevicePackageDetail({ item, instance, onUninstall, uninstalling 
         </section>
 
         <section className="dl-section">
-          <h3 className="panel-section-title">Runtime instance</h3>
-          {instance?.device || instance?.binding ? (
-            <dl className="kv-grid dl-kv">
-              {instance.device && <RuntimeFacts instance={{ ...instance, device: instance.device }} />}
-              <div>
-                <dt>Adapter</dt>
-                <dd>
-                  {instance.adapter
-                    ? <Link className="dl-link mono" to={`/adapters?adapter=${encodeURIComponent(instance.adapter.id)}`}>{instance.adapter.id}</Link>
-                    : <span className="faint">not attached</span>}
-                  {instance.adapter && <span className="faint"> · {instance.adapter.state}</span>}
-                </dd>
-              </div>
-              <div>
-                <dt>Linux node</dt>
-                <dd className="mono">
-                  {instance.nodePath
-                    ? <span className={instance.exposed ? '' : 'dl-node-down'} title={instance.exposed ? 'Exposed to applications' : 'Not exposed: adapter is not loaded'}>{instance.nodePath}</span>
-                    : '—'}
-                </dd>
-              </div>
-            </dl>
-          ) : (
-            <p className="dl-empty">No runtime device has this package's ID. Use <strong>Add Device</strong>, then attach it to an adapter to expose a Linux node.</p>
+          <h3 className="panel-section-title">Runtime devices</h3>
+          {instances.map((instance) => <InstanceFacts instance={instance} key={instance.device.id} />)}
+          {instances.length === 0 && (
+            <p className="dl-empty">No runtime device was created from this package. Use <strong>Add Device</strong>, then attach it to an adapter to expose a Linux node.</p>
           )}
         </section>
       </div>

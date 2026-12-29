@@ -5,6 +5,7 @@ import { validateBehaviorFlow } from '../validation/behaviorFlowValidator'
 import {
   BEHAVIOR_NODE_KINDS,
   BEHAVIOR_SIGNAL_EDGE,
+  behaviorSettings,
   compilerIssuesFromValidation,
   durationToMicroseconds,
   parseInteger,
@@ -90,7 +91,10 @@ export function compileDeviceBehaviorFlow(
   const transitions = stableTransitions(source, stateNames)
   const timed = timedTransitions(source)
   const stateNodeMap = Object.fromEntries(states.filter((node) => stateName(node)).map((node) => [stateName(node), node.id]))
-  const transitionEdgeMap: Record<string, string> = {}
+  const transitionEdgeMap: Record<string, string[]> = {}
+  const mapEdge = (key: string, edgeId: string) => { (transitionEdgeMap[key] ??= []).push(edgeId) }
+  const deviceId = behaviorSettings(source).device_id
+  const isI2c = resources.devices?.find((device) => device.id === deviceId)?.bus === 'i2c'
   const compiledStates: NonNullable<BehaviorCompileResult['document']>['state_machine']['states'] = {}
   const signalGraph = compileSignalGraph(source, stateNames)
 
@@ -121,13 +125,14 @@ export function compileDeviceBehaviorFlow(
         }
       }
       compiledTransitions.push(transition)
-      transitionEdgeMap[transitionKey(name, event, target)] = edge.id
+      mapEdge(transitionKey(name, event, target), edge.id)
 
       if (typeof edge.data.delay_value === 'number' && edge.data.delay_value > 0) {
         const delayUs = durationToMicroseconds(edge.data.delay_value, edge.data.delay_unit)
         if (delayUs !== null) delayedEvents.push({ event, delay_us: delayUs })
       }
-      if (edge.data.trigger_type === 'command') {
+      // An I2C device sends this event on a register write; no command handler is involved.
+      if (edge.data.trigger_type === 'command' && !isI2c) {
         warnings.push({
           code: 'command-event-contract',
           message: `Command trigger ${event} compiles to the existing runtime event field; the command handler must already dispatch that event.`,
@@ -140,7 +145,7 @@ export function compileDeviceBehaviorFlow(
       const target = stateNames.get(edge.target)
       if (!target) continue
       compiledTransitions.push({ event, target })
-      transitionEdgeMap[transitionKey(name, event, target)] = edge.id
+      mapEdge(transitionKey(name, event, target), edge.id)
     }
     compiledStates[name] = {
       ...(entryActions.length ? { entry_actions: entryActions } : {}),

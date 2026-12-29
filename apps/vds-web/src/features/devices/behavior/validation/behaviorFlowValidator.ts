@@ -1,11 +1,12 @@
 import type { DeviceRegister } from '../../../../types/api'
-import type { FlowDocument, ValidationIssue } from '../../../flows/types/flow'
+import type { FlowDocument, FlowEdgeDocument, ValidationIssue } from '../../../flows/types/flow'
 import { validateFlowDocument } from '../../../flows/validation/validator'
 import { behaviorFlowRules } from './behaviorRules'
 import {
   BEHAVIOR_TRANSITION_EDGE,
   parseInteger,
   stateActions,
+  transitionEvent,
   type BehaviorResourceSnapshot,
 } from '../types/deviceBehaviorFlow'
 import '../registry/deviceBehaviorRegistry'
@@ -19,6 +20,18 @@ function validateValue(value: unknown, register: DeviceRegister) {
   if (parsed === null) return 'must be a non-negative decimal or hexadecimal integer'
   const maximum = (1n << BigInt(register.width_bits)) - 1n
   return parsed > maximum ? `does not fit ${register.width_bits}-bit register ${register.name}` : null
+}
+
+/**
+ * Transitions of an I2C device whose event has no source. Events come from
+ * register writes (command triggers) and from delays of the same state.
+ */
+function unsentI2cTransitions(document: FlowDocument) {
+  const transitions = document.edges.filter((edge) => edge.kind === BEHAVIOR_TRANSITION_EDGE)
+  const isScheduled = (edge: FlowEdgeDocument) => typeof edge.data.delay_value === 'number' && edge.data.delay_value > 0
+  const written = new Set(transitions.filter((edge) => edge.data.trigger_type === 'command').map(transitionEvent))
+  return transitions.filter((edge) => !written.has(transitionEvent(edge)) && !transitions.some((other) =>
+    other.source === edge.source && isScheduled(other) && transitionEvent(other) === transitionEvent(edge)))
 }
 
 export function validateBehaviorFlow(document: FlowDocument, resources: BehaviorResourceSnapshot = {}): ValidationIssue[] {
@@ -85,8 +98,8 @@ export function validateBehaviorFlow(document: FlowDocument, resources: Behavior
       issues.push(resourceIssue('behavior-unsupported-bus', `${bus.toUpperCase()} devices do not run behavior flows. Only generic SPI and I2C register devices do.`, {}))
     }
     if (bus === 'i2c') {
-      document.edges.filter((edge) => edge.kind === BEHAVIOR_TRANSITION_EDGE && !(typeof edge.data.delay_value === 'number' && edge.data.delay_value > 0)).forEach((edge) => {
-        issues.push({ ruleId: 'behavior-event-never-sent', severity: 'warning', message: 'This transition never runs: I2C devices only send scheduled events. Enable Scheduled event.', edgeId: edge.id })
+      unsentI2cTransitions(document).forEach((edge) => {
+        issues.push({ ruleId: 'behavior-event-never-sent', severity: 'warning', message: `This transition never runs: nothing sends ${transitionEvent(edge) || 'its event'} in this state. Enable Scheduled event, or set Trigger type to Command or register write if a register declares it as write_event.`, edgeId: edge.id })
       })
     }
   }

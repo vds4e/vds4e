@@ -23,7 +23,7 @@ export function TransitionInspector({ edge, readOnly, updateData }: EdgeInspecto
     <div className="flow-inspector-section behavior-transition-inspector">
       <label className="flow-field"><span>Trigger type</span><select disabled={readOnly} onChange={(event) => updateData({ trigger_type: event.target.value })} value={value(edge.data.trigger_type)}>
         <option value="event">Runtime event</option>
-        <option value="command">Command-dispatched event</option>
+        <option value="command">Command or register write</option>
       </select></label>
       <BlurField disabled={readOnly} label="Event identifier" mono onCommit={(trigger) => updateData({ trigger })} value={value(edge.data.trigger)} />
       <BlurField disabled={readOnly} label="Priority" mono onCommit={(priority) => updateData({ priority: Number(priority) })} type="number" value={value(edge.data.priority)} />

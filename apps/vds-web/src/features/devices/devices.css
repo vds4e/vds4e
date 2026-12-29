@@ -292,9 +292,6 @@
 
 /* --- Add device dialog --------------------------------------------------- */
 .dv-add-dialog { width: min(520px, 100%); }
-.dv-add-dialog > header { gap: var(--space-2); }
-.dv-add-sub { overflow: hidden; font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
-.dv-add-close { margin-left: auto; }
 .dv-add-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .dv-add-fields select, .dv-add-fields input { width: 100%; }
 .dv-add-wide { grid-column: 1 / -1; }

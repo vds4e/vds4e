@@ -34,7 +34,7 @@ export function DeviceInstanceList({
     const byBus = new Map<string, Device[]>()
     for (const device of devices) {
       const path = assignments.get(device.id)?.binding.device_path ?? ''
-      if (term && ![device.id, device.name ?? '', device.bus, device.type ?? '', path].some((value) => value.toLowerCase().includes(term))) continue
+      if (term && ![device.id, device.name, device.model, device.package_id, device.bus, path].some((value) => value.toLowerCase().includes(term))) continue
       const bus = device.bus.toLowerCase()
       byBus.set(bus, [...(byBus.get(bus) ?? []), device])
     }
@@ -52,7 +52,7 @@ export function DeviceInstanceList({
         <label className="search-input">
           <Search aria-hidden="true" size={12} />
           <span className="sr-only">Filter devices</span>
-          <input onChange={(event) => setFilter(event.target.value)} placeholder="Filter id, bus, /dev…" type="search" value={filter} />
+          <input onChange={(event) => setFilter(event.target.value)} placeholder="Filter name, id, bus, /dev…" type="search" value={filter} />
         </label>
       </div>
 
@@ -68,7 +68,7 @@ export function DeviceInstanceList({
               const active = device.id === selectedId
               const assignment = assignments.get(device.id)
               const exposed = assignment?.adapter.state === 'loaded'
-              const label = device.name && device.name !== device.id ? device.name : undefined
+              const label = device.name !== device.id ? device.name : undefined
               return (
                 <Link
                   aria-current={active ? 'page' : undefined}

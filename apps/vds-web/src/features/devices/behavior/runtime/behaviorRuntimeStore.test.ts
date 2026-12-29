@@ -13,7 +13,7 @@ describe('behavior runtime mapping', () => {
   it('hydrates REST state then applies ordered replay without dirtying authored history', () => {
     useFlowStore.getState().saveLocally(() => undefined)
     const history = useFlowStore.getState().past.length
-    useBehaviorRuntimeStore.getState().configure('device-0', { initialState: 'resetting', stateNodeMap: { resetting: 'initial-resetting', ready: 'state-ready' }, transitionEdgeMap: { [transitionRuntimeKey('resetting', 'reset_complete', 'ready')]: 'transition-reset-ready' } })
+    useBehaviorRuntimeStore.getState().configure('device-0', { initialState: 'resetting', stateNodeMap: { resetting: 'initial-resetting', ready: 'state-ready' }, transitionEdgeMap: { [transitionRuntimeKey('resetting', 'reset_complete', 'ready')]: ['transition-reset-ready'] } })
     useBehaviorRuntimeStore.getState().hydrate('resetting')
     useBehaviorRuntimeStore.getState().applyEvents([{ ...event, event_id: 8 }, event])
     expect(useBehaviorRuntimeStore.getState().currentState).toBe('ready')

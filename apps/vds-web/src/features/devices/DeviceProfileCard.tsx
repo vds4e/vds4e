@@ -27,17 +27,16 @@ export function DeviceProfileCard({ device, currentState, assignment, actions }:
             : <Microchip aria-hidden="true" size={16} strokeWidth={1.5} />}
         </span>
         <div className="dv-head-identity">
-          <h2 className="truncate" title={device.name ?? device.id}>{device.name ?? device.id}</h2>
-          {device.name && device.name !== device.id && <code className="dv-head-id truncate">{device.id}</code>}
+          <h2 className="truncate" title={device.name}>{device.name}</h2>
+          {device.name !== device.id && <code className="dv-head-id truncate">{device.id}</code>}
           <BusTag bus={device.bus} />
           <StatusBadge status={currentState} />
         </div>
         {actions}
       </div>
       <dl className="dv-head-meta">
-        {device.type && <div><dt>Type</dt><dd>{device.type}</dd></div>}
-        {device.model && <div><dt>Model</dt><dd className="mono">{device.model}</dd></div>}
-        {device.version && <div><dt>Version</dt><dd className="mono">{device.version}</dd></div>}
+        <div><dt>Model</dt><dd className="mono">{device.model}</dd></div>
+        <div><dt>Package</dt><dd className="mono">{device.package_id}</dd></div>
         <div className="dv-head-binding">
           <dt>Node</dt>
           <dd>

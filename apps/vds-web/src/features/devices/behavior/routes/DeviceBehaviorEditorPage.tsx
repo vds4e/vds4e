@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 
 import { useApplyDeviceFlow, useDeviceFlow, useRemoveAppliedFlow } from '../../../../api/queries'
+import { useConfirm } from '../../../../hooks/useConfirm'
+import { downloadFile, jsonFileName } from '../../../../utils/download'
 import { FlowEditorBoundary } from '../../../flows/components/FlowEditorBoundary'
 import { FlowBreadcrumb, FlowNotice, type FlowNoticeState } from '../../../flows/components/FlowPageChrome'
 import { serializeFlowDocument } from '../../../flows/serialization/flowDocument'
@@ -12,17 +14,13 @@ import { createDeviceBehaviorFlowDocument } from '../serialization/deviceBehavio
 import { behaviorSettings, isAppliedFlow } from '../types/deviceBehaviorFlow'
 import '../registry/deviceBehaviorRegistry'
 
-function download(name: string, content: string) {
-  const url = URL.createObjectURL(new Blob([content], { type: 'application/json;charset=utf-8' }))
-  const link = document.createElement('a'); link.href = url; link.download = `${name.replace(/[^a-z0-9_-]+/gi, '-').toLowerCase()}.json`; link.click(); URL.revokeObjectURL(url)
-}
-
 export function DeviceBehaviorEditorPage() {
   const { deviceId, flowId } = useParams()
   const navigate = useNavigate()
   const packagedFlow = useDeviceFlow(deviceId)
   const applyFlow = useApplyDeviceFlow()
   const removeAppliedFlow = useRemoveAppliedFlow()
+  const { confirm, confirmDialog } = useConfirm()
   const loaded = useRef<string | null>(null)
   const [notice, setNotice] = useState<FlowNoticeState | null>(null)
   useEffect(() => {
@@ -71,14 +69,20 @@ export function DeviceBehaviorEditorPage() {
       onError: (error) => setNotice({ message: `Saved in this browser, but not applied: ${error.message}`, error: true }),
     })
   }
-  const restore = () => {
-    if (!deviceId || !window.confirm(`Restart ${deviceId} with its packaged behavior? The flow in this editor is kept.`)) return
+  const restore = async () => {
+    if (!deviceId) return
+    const confirmed = await confirm({
+      title: 'Restore packaged flow?',
+      body: <p>The server drops the applied flow and restarts <code>{deviceId}</code>. The flow in this editor is kept.</p>,
+      confirmLabel: 'Restore',
+    })
+    if (!confirmed) return
     removeAppliedFlow.mutate(deviceId, {
       onSuccess: () => setNotice({ message: `${deviceId} restarted with its packaged behavior.`, error: false }),
       onError: (error) => setNotice({ message: `Packaged behavior not restored: ${error.message}`, error: true }),
     })
   }
-  const exportFlow = useCallback(() => { const document = useFlowStore.getState().document; download(document.flow.name, serializeFlowDocument(document)) }, [])
+  const exportFlow = useCallback(() => { const document = useFlowStore.getState().document; downloadFile(serializeFlowDocument(document), jsonFileName(document.flow.name)) }, [])
   const importFlow = useCallback(async (file: File) => {
     const before = structuredClone(useFlowStore.getState().document)
     const result = useFlowStore.getState().importJson(await file.text())
@@ -99,10 +103,11 @@ export function DeviceBehaviorEditorPage() {
           onExport={exportFlow}
           onImport={importFlow}
           onNotice={(message, error = false) => setNotice({ message, error })}
-          onRestore={isAppliedFlow(packagedFlow.data) ? restore : undefined}
+          onRestore={isAppliedFlow(packagedFlow.data) ? () => void restore() : undefined}
           onSave={save}
         />
       </FlowEditorBoundary>
+      {confirmDialog}
     </div>
   )
 }

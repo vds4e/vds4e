@@ -6,6 +6,7 @@ import type { Device } from '../../types/api'
 import type { DomainEvent } from '../../types/events'
 import { formatWallTime } from '../../utils/events'
 import { formatHex, formatVirtualTime } from '../../utils/format'
+import { rowActivation } from '../../utils/rowActivation'
 import { buildLiveTransactions, transactionDirection, type LiveTransaction, type TransactionDirection, type TransactionStatus } from '../transactions/transactionModel'
 import { readPreference, writePreference } from './deviceModel'
 
@@ -98,7 +99,7 @@ const TransactionRow = memo(function TransactionRow({ transaction, onSelectRegis
   return (
     <tr
       className={address !== undefined ? 'clickable' : undefined}
-      onClick={address !== undefined ? () => onSelectRegister(address) : undefined}
+      {...(address !== undefined ? rowActivation(() => onSelectRegister(address)) : undefined)}
       title={address !== undefined ? 'Select register' : undefined}
     >
       <td className="mono dim">{transactionTime(transaction)}</td>

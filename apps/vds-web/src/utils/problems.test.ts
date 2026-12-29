@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { testDevice } from '../test/fixtures'
 import type { Adapter, BusTelemetry, Device, Fault } from '../types/api'
 import type { DomainEvent } from '../types/events'
 import { collectProblems, countProblems } from './problems'
@@ -18,8 +19,8 @@ const adapter = (overrides: Partial<Adapter>): Adapter => ({
 })
 
 const devices: Device[] = [
-  { id: 'flash', bus: 'spi', state: 'ready' },
-  { id: 'eeprom', bus: 'i2c', state: 'error' },
+  testDevice({ id: 'flash', bus: 'spi', state: 'ready' }),
+  testDevice({ id: 'eeprom', bus: 'i2c', state: 'error' }),
 ]
 
 const failedTransaction = (eventId: number): DomainEvent => ({

@@ -190,7 +190,7 @@ export function LiveDevicePath({ transactions }: { transactions: LiveTransaction
                           <strong title={link.binding.device_id}>{link.device?.name ?? link.binding.device_id}</strong>
                           <span className={`ldp-status ${status.tone}`}><i className={`status-dot ${status.tone}`} />{status.text}</span>
                         </span>
-                        <span className="ldp-device-desc">{link.device?.model ?? humanize(link.device?.type ?? `${group.adapter.bus_type.toUpperCase()} device`)}</span>
+                        <span className="ldp-device-desc">{link.device ? `${link.device.id} · ${link.device.model}` : `${group.adapter.bus_type.toUpperCase()} device`}</span>
                         <code>{link.binding.device_path}</code>
                       </span>
                     </Link>,

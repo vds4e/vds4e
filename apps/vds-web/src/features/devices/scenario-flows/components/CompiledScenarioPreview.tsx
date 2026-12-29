@@ -1,5 +1,6 @@
 import { AlertCircle, AlertTriangle, Braces, Clipboard, Download } from 'lucide-react'
 
+import { downloadFile } from '../../../../utils/download'
 import type { ScenarioCompileResult } from '../types/scenarioFlow'
 import { serializeCompiledScenario } from '../compiler/compileScenarioFlow'
 
@@ -8,8 +9,7 @@ export function CompiledScenarioPreview({ result }: { result: ScenarioCompileRes
   const json = result.document ? serializeCompiledScenario(result.document) : ''
   const download = () => {
     if (!result.document) return
-    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }))
-    const link = document.createElement('a'); link.href = url; link.download = `${result.document.scenario.id}.compiled.json`; link.click(); URL.revokeObjectURL(url)
+    downloadFile(json, `${result.document.scenario.id}.compiled.json`)
   }
   return <div className="flow-compile-output" aria-label="Compiled scenario preview">
     <div className="flow-compile-summary">

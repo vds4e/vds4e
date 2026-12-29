@@ -1,5 +1,5 @@
-import { LockKeyhole, Network, Plus, X } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { LockKeyhole, Network, Plus } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 
 import { ApiError } from '../../api/client'
@@ -13,8 +13,10 @@ import {
   useUnloadAdapter,
 } from '../../api/queries'
 import { AsyncState } from '../../components/AsyncState'
+import { Dialog } from '../../components/Dialog'
 import { PageHeader } from '../../components/PageHeader'
 import { Panel } from '../../components/Panel'
+import { useConfirmUnload } from '../../hooks/useConfirmUnload'
 import type { Adapter } from '../../types/api'
 import { adapterAccessHint } from '../../utils/adapterAccess'
 import { AdapterInspector, type AttachDraft } from './AdapterInspector'
@@ -49,6 +51,7 @@ export function AdaptersPage() {
   const unloadAdapter = useUnloadAdapter()
   const attachDevice = useAttachAdapterDevice()
   const detachDevice = useDetachAdapterDevice()
+  const { confirmUnload, confirmDialog } = useConfirmUnload()
   const [searchParams, setSearchParams] = useSearchParams()
   const [drafts, setDrafts] = useState<Record<string, Partial<AttachDraft>>>({})
   const [authorizationAdapter, setAuthorizationAdapter] = useState<string | null>(null)
@@ -83,7 +86,8 @@ export function AdaptersPage() {
     setSearchParams(next)
   }
 
-  const mutateLoad = (adapterId: string) => {
+  const load = (adapterId: string) => {
+    unloadAdapter.reset()
     loadAdapter.mutate(adapterId, {
       onError: (error) => {
         if (error instanceof ApiError && error.code === 'adapter_authorization_required') {
@@ -91,6 +95,12 @@ export function AdaptersPage() {
         }
       },
     })
+  }
+  const unload = async (adapterId: string) => {
+    const adapter = adapterList.find((candidate) => candidate.id === adapterId)
+    if (!adapter || !(await confirmUnload(adapter))) return
+    loadAdapter.reset()
+    unloadAdapter.mutate(adapterId)
   }
 
   const inspector = (() => {
@@ -111,7 +121,7 @@ export function AdaptersPage() {
       )
     }
     if (adapters.isPending) return <Panel className="adp-inspector"><AsyncState kind="loading" title="Loading adapters" /></Panel>
-    if (adapters.isError) return <Panel className="adp-inspector"><AsyncState detail={adapters.error.message} kind="error" title="Adapters unavailable" /></Panel>
+    if (adapters.isError) return <Panel className="adp-inspector"><AsyncState detail={adapters.error.message} kind="error" onRetry={() => void adapters.refetch()} title="Adapters unavailable" /></Panel>
     if (!selectedAdapter) {
       return (
         <Panel className="adp-inspector">
@@ -148,8 +158,8 @@ export function AdaptersPage() {
         )}
         onDetach={(deviceId) => detachDevice.mutate({ adapterId: adapter.id, deviceId })}
         onDraft={(next) => setDrafts((current) => ({ ...current, [adapter.id]: next }))}
-        onLoad={() => mutateLoad(adapter.id)}
-        onUnload={() => unloadAdapter.mutate(adapter.id)}
+        onLoad={() => load(adapter.id)}
+        onUnload={() => void unload(adapter.id)}
       />
     )
   })()
@@ -184,9 +194,9 @@ export function AdaptersPage() {
               busy={busy}
               errorMessage={adapters.error?.message}
               isLoading={adapters.isPending}
-              onLoad={mutateLoad}
+              onLoad={load}
               onSelect={select}
-              onUnload={(adapterId) => unloadAdapter.mutate(adapterId)}
+              onUnload={(adapterId) => void unload(adapterId)}
               selection={!creating && selectedAdapter ? { adapterId: selectedAdapter.id, deviceId: focusedDeviceId } : undefined}
             />
           </Panel>
@@ -194,6 +204,7 @@ export function AdaptersPage() {
         </div>
       </div>
 
+      {confirmDialog}
       {authorizationAdapter && (
         <AuthorizationDialog
           adapter={adapterList.find((adapter) => adapter.id === authorizationAdapter)}
@@ -202,7 +213,7 @@ export function AdaptersPage() {
           onRetry={() => {
             const adapterId = authorizationAdapter
             setAuthorizationAdapter(null)
-            mutateLoad(adapterId)
+            load(adapterId)
           }}
         />
       )}
@@ -216,47 +227,41 @@ function AuthorizationDialog({ adapter, adapterId, onClose, onRetry }: {
   onClose: () => void
   onRetry: () => void
 }) {
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
   const module = adapter ? kernelModuleFor(adapter) : undefined
   const commands = [
     { module: 'gpio-sim', label: 'GPIO (gpio-sim)' },
     { module: 'cuse', label: 'SPI / I²C (CUSE)' },
   ]
   return (
-    <div className="dialog-backdrop" onClick={(event) => { if (event.target === event.currentTarget) onClose() }}>
-      <section aria-labelledby="adapter-authorization-title" aria-modal="true" className="dialog adp-auth-dialog" role="dialog">
-        <header>
-          <LockKeyhole aria-hidden="true" className="text-warn" size={14} />
-          <h2 id="adapter-authorization-title">Kernel adapter access required</h2>
-          <button aria-label="Close" className="icon-button adp-dialog-close" onClick={onClose} type="button"><X aria-hidden="true" size={14} /></button>
-        </header>
-        <div className="dialog-body adp-auth-body">
-          <p>
-            Loading <code>{adapterId}</code> needs access that only the operating system can authorize.
-            VDS4E never accepts or stores your sudo password{module ? ': run the command in a terminal, then retry.' : '.'}
-          </p>
-          {adapter && !module && <p>{adapterAccessHint(adapter)}.</p>}
-          {module && <table className="data-table adp-auth-commands">
-            <tbody>
-              {commands.map((command) => (
-                <tr className={command.module === module ? 'selected' : ''} key={command.module}>
-                  <td className="dim">{command.label}</td>
-                  <td><code>sudo modprobe {command.module}</code></td>
-                  <td className="dim">{command.module === module ? 'required for this adapter' : ''}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>}
-        </div>
-        <footer>
+    <Dialog
+      footer={(
+        <>
           <button className="button" onClick={onClose} type="button">Close</button>
-          <button autoFocus className="button button-primary" onClick={onRetry} type="button">Retry load</button>
-        </footer>
-      </section>
-    </div>
+          <button className="button button-primary" data-autofocus onClick={onRetry} type="button">Retry load</button>
+        </>
+      )}
+      icon={<LockKeyhole aria-hidden="true" className="text-warn" size={14} />}
+      onClose={onClose}
+      title="Kernel adapter access required"
+    >
+      <div className="adp-auth-body">
+        <p>
+          Loading <code>{adapterId}</code> needs access that only the operating system can authorize.
+          VDS4E never accepts or stores your sudo password{module ? ': run the command in a terminal, then retry.' : '.'}
+        </p>
+        {adapter && !module && <p>{adapterAccessHint(adapter)}.</p>}
+        {module && <table className="data-table adp-auth-commands">
+          <tbody>
+            {commands.map((command) => (
+              <tr className={command.module === module ? 'selected' : ''} key={command.module}>
+                <td className="dim">{command.label}</td>
+                <td><code>sudo modprobe {command.module}</code></td>
+                <td className="dim">{command.module === module ? 'required for this adapter' : ''}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>}
+      </div>
+    </Dialog>
   )
 }

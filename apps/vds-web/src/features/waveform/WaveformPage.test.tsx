@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { useEventStore } from '../../stores/eventStore'
+import { testDevice } from '../../test/fixtures'
 import { jsonResponse, renderRoute } from '../../test/render'
 import type { DomainEvent } from '../../types/events'
 import { WaveformPage } from './WaveformPage'
@@ -15,8 +16,8 @@ function mockApi() {
       if (url.endsWith('/api/v1/devices')) {
         return Promise.resolve(
           jsonResponse([
-            { id: 'spi-flash-0', name: 'SPI NOR Flash', bus: 'spi', state: 'ready' },
-            { id: 'i2c-eeprom-0', name: 'I2C EEPROM', bus: 'i2c', state: 'ready' },
+            testDevice({ id: 'spi-flash-0', name: 'SPI NOR Flash', bus: 'spi', state: 'ready' }),
+            testDevice({ id: 'i2c-eeprom-0', name: 'I2C EEPROM', bus: 'i2c', state: 'ready' }),
           ]),
         )
       }
@@ -105,6 +106,11 @@ describe('WaveformPage & Logic Analyzer Protocol Viewer', () => {
     expect(screen.getByText(/Decoded packets/i)).toBeInTheDocument()
     const packetTable = screen.getByRole('table')
     expect(within(packetTable).getByText('OP 0x9F')).toBeInTheDocument()
+
+    // Arrow keys select a frame without a mouse
+    screen.getByRole('region', { name: /Decoded frames/ }).focus()
+    await user.keyboard('{ArrowDown}')
+    expect(within(packetTable).getAllByRole('row')[1]).toHaveAttribute('aria-selected', 'true')
 
     // Clicking a packet sets timing cursors
     const packetRow = within(packetTable).getByText('OP 0x9F').closest('tr')!

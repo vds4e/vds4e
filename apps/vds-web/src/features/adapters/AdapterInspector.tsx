@@ -42,7 +42,7 @@ interface AdapterInspectorProps {
 export function AdapterInspector(props: AdapterInspectorProps) {
   const { adapter, busy, errorMessage, onLoad, onUnload } = props
   const loaded = adapter.state === 'loaded'
-  const unloadable = loaded || adapter.state === 'error'
+  const failed = adapter.state === 'error'
   const transitioning = adapter.state === 'loading' || adapter.state === 'unloading'
   const loadBlockedReason = adapter.bindings.length === 0
     ? 'Attach a device before loading the adapter.'
@@ -60,12 +60,12 @@ export function AdapterInspector(props: AdapterInspectorProps) {
         <code className="adp-inspector-id">{adapter.id}</code>
         <StatusBadge status={adapter.state} />
         <div className="adp-inspector-actions">
-          {unloadable ? (
-            <button className="button button-danger" disabled={busy || transitioning} onClick={onUnload} type="button">
-              {loaded ? <PowerOff aria-hidden="true" size={13} /> : <RotateCcw aria-hidden="true" size={13} />}
-              {loaded ? 'Unload' : 'Reset Adapter'}
+          {(loaded || failed) && (
+            <button className="button button-danger" disabled={busy} onClick={onUnload} type="button">
+              <PowerOff aria-hidden="true" size={13} /> Unload
             </button>
-          ) : (
+          )}
+          {!loaded && (
             <button
               className="button button-primary"
               disabled={busy || transitioning || Boolean(loadBlockedReason)}
@@ -73,14 +73,17 @@ export function AdapterInspector(props: AdapterInspectorProps) {
               title={loadBlockedReason}
               type="button"
             >
-              {transitioning ? <LoaderCircle aria-hidden="true" className="spin" size={13} /> : <Power aria-hidden="true" size={13} />} Load Adapter
+              {transitioning
+                ? <LoaderCircle aria-hidden="true" className="spin" size={13} />
+                : failed ? <RotateCcw aria-hidden="true" size={13} /> : <Power aria-hidden="true" size={13} />}
+              {failed ? 'Load Again' : 'Load Adapter'}
             </button>
           )}
         </div>
       </header>
 
       <div className="adp-inspector-body">
-        {errorMessage && (
+        {errorMessage && errorMessage !== adapter.error && (
           <div className="inline-alert error" role="alert">
             <CircleAlert aria-hidden="true" size={14} />
             <span><strong>Adapter operation failed.</strong> {errorMessage}</span>
@@ -88,9 +91,9 @@ export function AdapterInspector(props: AdapterInspectorProps) {
         )}
         <ReadinessNotice adapter={adapter} />
         {adapter.error && (
-          <div className="inline-alert error">
+          <div className="inline-alert error" role="alert">
             <CircleAlert aria-hidden="true" size={14} />
-            <span><strong>Adapter error.</strong> <code>{adapter.error}</code></span>
+            <span><strong>Adapter error.</strong> {adapter.error}</span>
           </div>
         )}
 
@@ -162,7 +165,7 @@ function ReadinessNotice({ adapter }: { adapter: Adapter }) {
 
 function BindingsSection({ adapter, busy, focusedDeviceId, onDetach }: AdapterInspectorProps) {
   const loaded = adapter.state === 'loaded'
-  const detachLocked = loaded && adapter.bus_type !== 'spi'
+  const detachLocked = adapter.state === 'error' || (loaded && adapter.bus_type !== 'spi')
   const showLines = adapter.bus_type === 'gpio'
   return (
     <section className="adp-section">
@@ -245,7 +248,9 @@ function AttachSection({ adapter, availableDevices, attachDraft, busy, onAttach,
   const canAttach = !busy && Boolean(attachDraft.deviceId) && endpoint !== null && !conflict
 
   let body: ReactNode
-  if (portFull && isEthernet) {
+  if (adapter.state === 'error') {
+    body = <Guidance title="Connections are locked after an error.">Load the adapter again, or unload it to connect or disconnect devices.</Guidance>
+  } else if (portFull && isEthernet) {
     body = <Guidance title="This TAP interface is assigned.">Unload the Ethernet adapter before changing its virtual host binding.</Guidance>
   } else if (portFull && isUart) {
     body = <Guidance title="This UART port is fully assigned.">Create another UART adapter when you need a second independent serial device.</Guidance>

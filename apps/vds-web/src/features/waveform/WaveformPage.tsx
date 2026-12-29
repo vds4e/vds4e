@@ -7,6 +7,8 @@ import { AsyncState } from '../../components/AsyncState'
 import { PageHeader } from '../../components/PageHeader'
 import { Panel } from '../../components/Panel'
 import { useEventStore } from '../../stores/eventStore'
+import { deviceLabels } from '../../utils/deviceLabels'
+import { downloadFile } from '../../utils/download'
 import { formatVirtualTime } from '../../utils/format'
 import { CaptureControls } from '../transactions/CaptureControls'
 import { buildLiveTransactions } from '../transactions/transactionModel'
@@ -14,7 +16,7 @@ import { ChannelList } from './ChannelList'
 import { formatFrequency } from './frequency'
 import { PacketTable } from './PacketTable'
 import type { ProtocolPacket } from './types'
-import { downloadFile, exportToCsv, exportToJson, exportToVcd } from './waveformExport'
+import { exportToCsv, exportToJson, exportToVcd } from './waveformExport'
 import { synthesizeWaveforms } from './waveformSynthesizer'
 import { WaveformTimeline } from './WaveformTimeline'
 import '../transactions/analyzer.css'
@@ -134,7 +136,7 @@ export function WaveformPage() {
       deviceFilter,
       transactionCount: filteredTransactions.length,
     })
-    downloadFile(json, `vds4e-waveform-${Date.now()}.json`, 'application/json')
+    downloadFile(json, `vds4e-waveform-${Date.now()}.json`)
   }
 
   const resetCursors = () => {
@@ -185,7 +187,7 @@ export function WaveformPage() {
                 <Download aria-hidden="true" size={12} /> JSON
               </button>
             </div>
-            <button aria-label="Clear" className="button button-sm button-ghost" disabled={transactions.length === 0} onClick={handleClearCapture} title="Discard everything captured so far" type="button">
+            <button aria-label="Clear" className="button button-sm button-ghost" disabled={transactions.length === 0} onClick={handleClearCapture} title="Hide everything captured so far. The Event Log keeps it." type="button">
               <Trash2 aria-hidden="true" size={12} /><span className="anl-btn-text">Clear</span>
             </button>
             <span className="toolbar-separator" />
@@ -224,7 +226,7 @@ export function WaveformPage() {
           </select>
           <select aria-label="Filter by device" className="anl-device-select" onChange={(event) => setDeviceFilter(event.target.value)} value={deviceFilter}>
             <option value="all">All devices</option>
-            {devices.data?.map((device) => <option key={device.id} value={device.id}>{device.name ?? device.id}</option>)}
+            {[...deviceLabels(devices.data)].map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
           {selectedTxnId && (
             <span className="chip mono wfa-lock" title="The timeline shows only this transaction">

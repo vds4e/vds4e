@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useEventStore } from '../stores/eventStore'
+import { testDevice } from '../test/fixtures'
 import { jsonResponse } from '../test/render'
 import { AppShell } from './AppShell'
 
@@ -15,7 +16,7 @@ describe('AppShell', () => {
       if (url.endsWith('/health')) return jsonResponse({ status: 'ok' })
       if (url.endsWith('/clock')) return jsonResponse({ virtual_time_ns: 1_500_000 })
       if (url.endsWith('/adapters')) return jsonResponse([{ id: 'spi0', name: 'SPI 0', bus_type: 'spi', driver: 'cuse', state: 'unloaded', readiness: 'ready', bus_number: 0, bindings: [{ device_id: 'flash', endpoint: 0, device_path: '/dev/spidev0.0' }], daemon_pids: [] }])
-      if (url.endsWith('/devices')) return jsonResponse([{ id: 'flash', bus: 'spi', state: 'ready' }])
+      if (url.endsWith('/devices')) return jsonResponse([testDevice({ id: 'flash', bus: 'spi', state: 'ready' })])
       if (url.endsWith('/faults')) return jsonResponse([])
       if (url.endsWith('/telemetry/buses')) return jsonResponse({ generated_at_wall_ns: 0, window_seconds: 60, buses: [] })
       return jsonResponse({})
@@ -52,6 +53,30 @@ describe('AppShell', () => {
     const status = screen.getByRole('contentinfo', { name: 'Simulator status' })
     expect(await within(status).findByRole('link', { name: '0 errors, 2 warnings' })).toBeInTheDocument()
     expect(within(status).getByText(/^VDS4E v\d/)).toBeInTheDocument()
+  })
+
+  it('returns the focus to the page when the event drawer closes', async () => {
+    const user = userEvent.setup()
+    useEventStore.getState().acceptEvent({
+      event_id: 5, event_type: 'device_reset', timestamp_virtual_ns: 0, timestamp_wall_ns: 0, device_id: 'flash',
+      payload: { kind: 'device_reset', result: 'success' },
+    })
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/']}>
+          <Routes><Route element={<AppShell />}><Route element={<button onClick={() => useEventStore.getState().selectEvent(5)} type="button">Row</button>} index /></Route></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    const row = screen.getByRole('button', { name: 'Row' })
+    await user.click(row)
+    expect(row).toHaveFocus()
+    screen.getByRole('button', { name: 'Close event detail' }).focus()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('complementary', { name: 'Event detail' })).not.toBeInTheDocument()
+    expect(row).toHaveFocus()
   })
 
   it('surfaces a dismissible resync banner when the event stream falls behind', async () => {

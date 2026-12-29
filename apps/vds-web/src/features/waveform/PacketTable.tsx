@@ -1,5 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { useRef } from 'react'
+import { useRef, type KeyboardEvent } from 'react'
 
 import { BusTag } from '../../components/BusTag'
 import { formatVirtualTime } from '../../utils/format'
@@ -27,12 +27,27 @@ export function PacketTable({ packets, isSelected, onSelect }: PacketTableProps)
     overscan: 12,
     observeElementRect: observeRectWithFallback,
   })
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+    event.preventDefault()
+    const current = packets.findIndex(isSelected)
+    const next = current === -1 ? 0 : Math.min(packets.length - 1, Math.max(0, current + (event.key === 'ArrowDown' ? 1 : -1)))
+    onSelect(packets[next])
+    virtualizer.scrollToIndex(next, { align: 'auto' })
+  }
   const items = virtualizer.getVirtualItems()
   const paddingTop = items[0]?.start ?? 0
   const paddingBottom = items.length ? virtualizer.getTotalSize() - (items.at(-1)?.end ?? 0) : 0
 
   return (
-    <div className="wfa-packets-scroll" ref={scrollRef}>
+    <div
+      aria-label="Decoded frames. Use arrow keys to move the selection."
+      className="wfa-packets-scroll"
+      onKeyDown={handleKeyDown}
+      ref={scrollRef}
+      role="region"
+      tabIndex={0}
+    >
       <table className="data-table wfa-packets">
         <colgroup>
           <col className="wfa-col-time" />

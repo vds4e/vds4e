@@ -241,6 +241,9 @@ kbd { padding: 0 4px; color: var(--text-muted); background: var(--bg-3); border:
 .dialog { display: flex; flex-direction: column; width: min(560px, 100%); max-height: calc(100vh - 48px); background: var(--bg-1); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop); }
 .dialog > header { display: flex; align-items: center; gap: var(--space-2); min-height: 38px; padding: 0 var(--space-2) 0 var(--space-4); border-bottom: 1px solid var(--border); }
 .dialog > header h2 { font-size: var(--fs-md); }
+.dialog-subtitle { overflow: hidden; color: var(--text-faint); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
+.dialog-close { margin-left: auto; }
+.dialog-confirm { width: min(420px, 100%); }
 .dialog-body { flex: 1 1 auto; overflow: auto; padding: var(--space-4); }
 .dialog > footer { display: flex; justify-content: flex-end; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-top: 1px solid var(--border); }
 

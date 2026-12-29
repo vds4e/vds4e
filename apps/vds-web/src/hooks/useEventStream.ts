@@ -45,9 +45,10 @@ export function useEventStream() {
           invalidateDevices = true
           stateDevices.add(deviceId)
         }
-        // A delivered signal drives a GPIO line register without a register_write event.
+        // A delivered signal drives a GPIO line register without a register_write event,
+        // a transition runs register actions, and I2C transfers send no register events.
         const signalDelivered = event.payload.kind === 'signal_changed' && event.payload.phase === 'delivered'
-        if (deviceId && (signalDelivered || ['register_read', 'register_write', 'device_reset'].includes(event.event_type))) {
+        if (deviceId && (signalDelivered || ['register_read', 'register_write', 'device_reset', 'state_transition', 'transaction_completed'].includes(event.event_type))) {
           registerDevices.add(deviceId)
         }
         if (event.event_type === 'scenario_step_completed' || event.event_type === 'scenario_completed') {

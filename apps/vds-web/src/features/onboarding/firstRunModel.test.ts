@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { testDevice } from '../../test/fixtures'
 import type { Adapter, BusTelemetry, Device } from '../../types/api'
 import type { LiveTransaction } from '../transactions/transactionModel'
 import {
@@ -23,13 +24,7 @@ const spiAdapter = (overrides: Partial<Adapter> = {}): Adapter => ({
   ...overrides,
 })
 
-const flashDevice: Device = {
-  id: 'micron-mt25ql256aba8esf-0sit',
-  bus: 'spi',
-  state: 'ready',
-  name: 'Micron MT25QL256',
-  model: 'generic-spi-command',
-}
+const flashDevice = testDevice({ id: 'micron-mt25ql256aba8esf-0sit', name: 'Micron MT25QL256' })
 
 const tx = (id = 1): LiveTransaction => ({
   id: `flash:${id}`,
@@ -169,7 +164,7 @@ describe('first-run summary', () => {
 
   it('flags devices in error state when no active device is available', () => {
     const summary = buildFirstRunSummary(baseInputs({
-      devices: { status: 'ready', items: [{ id: 'broken', bus: 'spi', state: 'error' }] },
+      devices: { status: 'ready', items: [testDevice({ id: 'broken', bus: 'spi', state: 'error' })] },
       transactions: [],
     }))
     const deviceStep = summary.steps.find((step) => step.id === 'device')
@@ -249,11 +244,11 @@ describe('example command targets', () => {
     ]
     const devices: Device[] = [
       flashDevice,
-      { id: 'atmel-at24c256', bus: 'i2c', state: null, name: 'Atmel AT24C256', model: 'at24c-eeprom' },
-      { id: 'generic-i2c-register', bus: 'i2c', state: null, name: 'Generic I2C Register', model: 'generic-i2c-register' },
-      { id: 'generic-gpio-bank-32', bus: 'gpio', state: null, name: 'Generic GPIO Bank' },
-      { id: 'generic-uart-responder', bus: 'uart', state: null, name: 'Generic UART Responder' },
-      { id: 'ethernet-icmp-host', bus: 'ethernet', state: null, name: 'Virtual Ethernet ICMP Host' },
+      testDevice({ id: 'atmel-at24c256', bus: 'i2c', state: null, name: 'Atmel AT24C256', model: 'at24c-eeprom' }),
+      testDevice({ id: 'generic-i2c-register', bus: 'i2c', state: null, name: 'Generic I2C Register', model: 'generic-i2c-register' }),
+      testDevice({ id: 'generic-gpio-bank-32', bus: 'gpio', state: null, name: 'Generic GPIO Bank' }),
+      testDevice({ id: 'generic-uart-responder', bus: 'uart', state: null, name: 'Generic UART Responder' }),
+      testDevice({ id: 'ethernet-icmp-host', bus: 'ethernet', state: null, name: 'Virtual Ethernet ICMP Host' }),
     ]
 
     const targets = buildExampleTargets(adapters, devices)

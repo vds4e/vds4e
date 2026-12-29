@@ -7,6 +7,7 @@ import { VirtualEventList } from '../../components/VirtualEventList'
 import type { DomainEvent } from '../../types/events'
 import { formatEventTime, getEventSeverity } from '../../utils/events'
 import { humanize } from '../../utils/format'
+import { rowActivation } from '../../utils/rowActivation'
 
 export interface DeviceEventFilter {
   type: string
@@ -89,7 +90,7 @@ export function DeviceEventBreakdown({ events, filter, onFilterChange }: DeviceE
                   aria-selected={filter.type === type}
                   className={`clickable${filter.type === type ? ' selected' : ''}`}
                   key={type}
-                  onClick={() => onFilterChange({ ...filter, type: filter.type === type ? 'all' : type })}
+                  {...rowActivation(() => onFilterChange({ ...filter, type: filter.type === type ? 'all' : type }))}
                 >
                   <td>{humanize(type)}</td>
                   <td className="num">{entry.count}</td>

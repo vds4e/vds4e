@@ -7,6 +7,7 @@ import { AsyncState } from '../../components/AsyncState'
 import { PageHeader } from '../../components/PageHeader'
 import { Panel } from '../../components/Panel'
 import { isStreamDown, useEventStore } from '../../stores/eventStore'
+import { downloadFile } from '../../utils/download'
 import { matchesByteFilter, parseByteFilter } from './byteFilter'
 import { CaptureControls } from './CaptureControls'
 import { TelemetryInspector } from './TelemetryInspector'
@@ -108,13 +109,7 @@ export function TransactionsPage() {
   }
 
   function exportTransactions() {
-    const blob = new Blob([JSON.stringify(filteredTransactions, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `vds4e-bus-capture-${Date.now()}.json`
-    anchor.click()
-    URL.revokeObjectURL(url)
+    downloadFile(JSON.stringify(filteredTransactions, null, 2), `vds4e-bus-capture-${Date.now()}.json`)
   }
 
   function clearCapture() {
@@ -134,7 +129,7 @@ export function TransactionsPage() {
             <button aria-label="Export" className="button button-sm button-ghost" disabled={filteredTransactions.length === 0} onClick={exportTransactions} title="Export the filtered capture as JSON" type="button">
               <Download aria-hidden="true" size={12} /><span className="anl-btn-text">Export</span>
             </button>
-            <button aria-label="Clear" className="button button-sm button-ghost" disabled={transactions.length === 0} onClick={clearCapture} title="Discard everything captured so far" type="button">
+            <button aria-label="Clear" className="button button-sm button-ghost" disabled={transactions.length === 0} onClick={clearCapture} title="Hide everything captured so far. The Event Log keeps it." type="button">
               <Trash2 aria-hidden="true" size={12} /><span className="anl-btn-text">Clear</span>
             </button>
             <span className="toolbar-separator" />

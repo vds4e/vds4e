@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { useEffect } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 
 import { useEventStore } from '../stores/eventStore'
 import { eventSource, eventSummary, formatWallTime, getEventSeverity } from '../utils/events'
@@ -7,7 +7,10 @@ import { formatVirtualTime, humanize } from '../utils/format'
 
 const severityTone = { info: 'status-info', warn: 'status-warning', error: 'status-negative' } as const
 
-/** Docked event inspector opened from any event row in the workspace. */
+/**
+ * Docked event inspector opened from any event row in the workspace. It is not
+ * modal: the focus stays in the list, so arrow keys keep stepping through events.
+ */
 export function EventDetailDrawer() {
   const selectedEventId = useEventStore((state) => state.selectedEventId)
   const event = useEventStore((state) =>
@@ -15,21 +18,33 @@ export function EventDetailDrawer() {
   )
   const selectEvent = useEventStore((state) => state.selectEvent)
 
+  const drawerRef = useRef<HTMLElement>(null)
+  const returnRef = useRef<EventTarget | null>(null)
+  const close = useCallback(() => {
+    if (drawerRef.current?.contains(document.activeElement) && returnRef.current instanceof HTMLElement) returnRef.current.focus()
+    selectEvent(null)
+  }, [selectEvent])
+
   useEffect(() => {
     if (selectedEventId === null) return
-    const onKeyDown = (keyEvent: KeyboardEvent) => { if (keyEvent.key === 'Escape') selectEvent(null) }
+    const onKeyDown = (keyEvent: KeyboardEvent) => { if (keyEvent.key === 'Escape') close() }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectEvent, selectedEventId])
+  }, [close, selectedEventId])
 
   if (!event) return null
   const severity = getEventSeverity(event)
   return (
-    <aside aria-label="Event detail" className="event-drawer">
+    <aside
+      aria-label="Event detail"
+      className="event-drawer"
+      onFocus={(focus) => { if (!focus.currentTarget.contains(focus.relatedTarget)) returnRef.current = focus.relatedTarget }}
+      ref={drawerRef}
+    >
       <header>
         <span className="event-drawer-id">#{event.event_id}</span>
         <h2>{humanize(event.event_type)}</h2>
-        <button aria-label="Close event detail" className="icon-button" onClick={() => selectEvent(null)} type="button">
+        <button aria-label="Close event detail" className="icon-button" onClick={close} type="button">
           <X size={15} />
         </button>
       </header>

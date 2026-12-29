@@ -6,6 +6,7 @@ import { api } from '../../api/client'
 import { queryKeys, useAdapters, useDevices } from '../../api/queries'
 import { AsyncState } from '../../components/AsyncState'
 import { PageHeader } from '../../components/PageHeader'
+import { useConfirm } from '../../hooks/useConfirm'
 import type { RegistryPackage } from '../../types/api'
 import { DevicePackageDetail } from './DevicePackageDetail'
 import { DevicePackageList } from './DevicePackageList'
@@ -49,6 +50,7 @@ export function DeviceLibraryPage() {
   const [uninstallingId, setUninstallingId] = useState<string | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
   const queryClient = useQueryClient()
+  const { confirm, confirmDialog } = useConfirm()
   const devices = useDevices()
   const adapters = useAdapters()
 
@@ -111,8 +113,8 @@ export function DeviceLibraryPage() {
   }, [bus, query, registryCatalog])
 
   const instances = useMemo(
-    () => buildPackageInstances(catalog.map((item) => item.id), devices.data, adapters.data),
-    [adapters.data, catalog, devices.data],
+    () => buildPackageInstances(devices.data, adapters.data),
+    [adapters.data, devices.data],
   )
   const selected = catalog.find((item) => item.id === selectedId) ?? catalog[0]
   const selectedRegistry = registryCatalog.find((item) => item.id === selectedRegistryId) ?? filteredRegistryPackages[0]
@@ -129,7 +131,12 @@ export function DeviceLibraryPage() {
   }
 
   const uninstallPackage = async (item: LibraryPackage) => {
-    if (!window.confirm(`Uninstall "${item.name}" and delete its files from the device store?`)) return
+    const confirmed = await confirm({
+      title: 'Uninstall package?',
+      body: <p>The files of <strong>{item.name}</strong> are deleted from the device store.</p>,
+      confirmLabel: 'Uninstall package',
+    })
+    if (!confirmed) return
     setUninstallingId(item.id)
     setNotice(null)
     try {
@@ -290,7 +297,7 @@ export function DeviceLibraryPage() {
               selectedId={selected.id}
             />
             <DevicePackageDetail
-              instance={instances.get(selected.id)}
+              instances={instances.get(selected.id) ?? []}
               item={selected}
               key={selected.id}
               onUninstall={(item) => void uninstallPackage(item)}
@@ -343,6 +350,7 @@ export function DeviceLibraryPage() {
           />
         )}
       </div>
+      {confirmDialog}
     </div>
   )
 }

@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { TransactionsPage } from './TransactionsPage'
+import { testDevice } from '../../test/fixtures'
 import { jsonResponse, renderRoute } from '../../test/render'
 import { useEventStore } from '../../stores/eventStore'
 import type { DomainEvent } from '../../types/events'
@@ -11,7 +12,7 @@ function mockApi() {
   vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
     const url = String(input)
     if (url.endsWith('/api/v1/devices')) {
-      return Promise.resolve(jsonResponse([{ id: 'spi-flash-0', bus: 'spi', state: 'ready' }]))
+      return Promise.resolve(jsonResponse([testDevice({ id: 'spi-flash-0', bus: 'spi', state: 'ready' })]))
     }
     if (url.endsWith('/api/v1/adapters')) {
       return Promise.resolve(jsonResponse([]))

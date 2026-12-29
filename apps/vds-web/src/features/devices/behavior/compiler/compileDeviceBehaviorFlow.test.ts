@@ -42,7 +42,7 @@ describe('device behavior compiler', () => {
     expect(states.ready.transitions).toContainEqual({ event: 'signal:timer', target: 'busy' })
     expect(states.busy.transitions).not.toContainEqual(expect.objectContaining({ event: 'signal:timer' }))
     expect(result.document?.signal_graph).toMatchObject({ edges: [], state_roots: { ready: [{ target: 'timer', target_port: 'in' }] }, state_events: { timer: 'signal:timer' } })
-    expect(Object.values(result.transitionEdgeMap)).toContain('finish')
+    expect(Object.values(result.transitionEdgeMap).flat()).toContain('finish')
   })
 
   it('compiles the Micron MT25QL256 visual reference', () => {

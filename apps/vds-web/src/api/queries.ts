@@ -58,7 +58,8 @@ function useAdapterMutation<T>(mutationFn: (input: T) => Promise<unknown>) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.adapters }),
+    // A failed operation changes the adapter too: it ends in the error state.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.adapters }),
   })
 }
 

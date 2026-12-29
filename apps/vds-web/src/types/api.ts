@@ -24,12 +24,12 @@ export interface SystemMetrics {
 
 export interface Device {
   id: string
+  name: string
+  model: string
+  /** Device package the instance was created from. */
+  package_id: string
   bus: string
   state: string | null
-  name?: string
-  type?: string
-  model?: string
-  version?: string
   image_url?: string | null
 }
 

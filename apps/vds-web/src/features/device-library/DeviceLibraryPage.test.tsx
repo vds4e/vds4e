@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -98,6 +98,15 @@ describe('device library', () => {
     expect(screen.queryByRole('button', { name: /Atmel AT24C128/i })).not.toBeInTheDocument()
   })
 
+  it('installs with the keyboard from inside a selectable row', async () => {
+    renderRoute(<DeviceLibraryPage />)
+    await userEvent.click(await screen.findByRole('button', { name: /Registry/i }))
+    const row = await screen.findByRole('button', { name: /Atmel AT24C128/i })
+    within(row).getByRole('button', { name: 'Install' }).focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/v1/registry/install', expect.objectContaining({ method: 'POST' })))
+  })
+
   it('uninstalls a package and shows why the server refused', async () => {
     const answers = [
       new Response(JSON.stringify({ code: 'device_package_in_use', message: 'in use by device(s): sensor-a' }), { status: 409 }),
@@ -106,14 +115,15 @@ describe('device library', () => {
     const catalogFetch = vi.mocked(fetch).getMockImplementation()!
     vi.mocked(fetch).mockImplementation(async (input, init) =>
       init?.method === 'DELETE' ? answers.shift()! : catalogFetch(input, init))
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     renderRoute(<DeviceLibraryPage />)
 
     await userEvent.click(await screen.findByRole('button', { name: 'Uninstall' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Uninstall package' }))
     expect(await screen.findByText('in use by device(s): sensor-a')).toBeInTheDocument()
     expect(screen.getByText('2 local packages')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Uninstall' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Uninstall package' }))
     expect(await screen.findByText('1 local package')).toBeInTheDocument()
     expect(fetch).toHaveBeenCalledWith(
       '/api/v1/device-packages/micron-mt25ql256aba8esf-0sit',

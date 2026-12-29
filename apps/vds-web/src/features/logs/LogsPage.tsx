@@ -6,6 +6,7 @@ import { AsyncState } from '../../components/AsyncState'
 import { PageHeader } from '../../components/PageHeader'
 import { isStreamDown, useEventStore } from '../../stores/eventStore'
 import { eventTypes, type DomainEvent } from '../../types/events'
+import { downloadFile } from '../../utils/download'
 import { eventSource, eventSummary, formatWallTime, getEventSeverity, type EventSeverity } from '../../utils/events'
 import { formatVirtualTime, humanize } from '../../utils/format'
 import './logs.css'
@@ -169,13 +170,7 @@ export function LogsPage() {
   }
 
   function exportLogs() {
-    const blob = new Blob([JSON.stringify(filtered, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `vds4e-events-${Date.now()}.json`
-    anchor.click()
-    URL.revokeObjectURL(url)
+    downloadFile(JSON.stringify(filtered, null, 2), `vds4e-events-${Date.now()}.json`)
   }
 
   return (

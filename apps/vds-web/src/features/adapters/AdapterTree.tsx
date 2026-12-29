@@ -1,4 +1,4 @@
-import { CircleAlert, LoaderCircle, Power, PowerOff } from 'lucide-react'
+import { CircleAlert, LoaderCircle, Power, PowerOff, RotateCcw } from 'lucide-react'
 import type { KeyboardEvent } from 'react'
 
 import { AsyncState } from '../../components/AsyncState'
@@ -62,7 +62,8 @@ export function AdapterTree({
         const adapterSelected = selection?.adapterId === adapter.id
         const loaded = adapter.state === 'loaded'
         const transitioning = adapter.state === 'loading' || adapter.state === 'unloading'
-        const unloadable = loaded || adapter.state === 'error'
+        const failed = adapter.state === 'error'
+        const loadLabel = failed ? 'Load again' : 'Load adapter'
         const select = () => onSelect({ adapterId: adapter.id })
 
         return (
@@ -96,20 +97,24 @@ export function AdapterTree({
                 <span className={`adp-tree-state adp-state-${adapter.state}`}>{adapter.state}</span>
               </button>
               <button
-                aria-label={unloadable ? `Unload ${adapter.name}` : `Load ${adapter.name}`}
+                aria-label={loaded ? `Unload ${adapter.name}` : failed ? `Load ${adapter.name} again` : `Load ${adapter.name}`}
                 className="icon-button sm adp-tree-power"
-                disabled={busy || transitioning || (!unloadable && (adapter.bindings.length === 0 || adapter.readiness === 'unavailable'))}
-                onClick={(event) => { event.stopPropagation(); if (unloadable) onUnload(adapter.id); else onLoad(adapter.id) }}
-                title={unloadable ? 'Unload adapter' : 'Load adapter'}
+                disabled={busy || transitioning || (!loaded && (adapter.bindings.length === 0 || adapter.readiness === 'unavailable'))}
+                onClick={(event) => { event.stopPropagation(); if (loaded) onUnload(adapter.id); else onLoad(adapter.id) }}
+                title={loaded ? 'Unload adapter' : loadLabel}
                 type="button"
               >
                 {transitioning
                   ? <LoaderCircle aria-hidden="true" className="spin" size={13} />
-                  : unloadable
+                  : loaded
                     ? <PowerOff aria-hidden="true" size={13} />
-                    : <Power aria-hidden="true" size={13} />}
+                    : failed
+                      ? <RotateCcw aria-hidden="true" size={13} />
+                      : <Power aria-hidden="true" size={13} />}
               </button>
             </div>
+
+            {adapter.error && <p className="adp-tree-error">{adapter.error}</p>}
 
             <div className="adp-tree-bindings" role="group">
               {adapter.bindings.length === 0 && (

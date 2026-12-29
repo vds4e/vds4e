@@ -4,6 +4,7 @@ import type { UseQueryResult } from '@tanstack/react-query'
 import { useDownloadRunJunit } from '../../../../api/queries'
 import { StatusBadge } from '../../../../components/StatusBadge'
 import type { RunRecord } from '../../../../types/api'
+import { downloadFile } from '../../../../utils/download'
 import { useFlowStore } from '../../../flows/store/flowStore'
 import { useScenarioRunStore } from '../runtime/scenarioRunStore'
 import { ScenarioResultPanel } from './ScenarioResultPanel'
@@ -18,7 +19,7 @@ export function ScenarioRunPanel({ activeRunId, run }: { activeRunId: string | n
   if (!activeRunId) {
     return <div className="flow-empty inline"><Activity aria-hidden="true" size={14} /><strong>No active run</strong><span>Run compiles the flow and executes it on the existing vds-scenario runtime.</span></div>
   }
-  const exportJunit = () => junit.mutate(activeRunId, { onSuccess: (artifact) => { const url = URL.createObjectURL(artifact.blob); const link = document.createElement('a'); link.href = url; link.download = artifact.filename; link.click(); URL.revokeObjectURL(url) } })
+  const exportJunit = () => junit.mutate(activeRunId, { onSuccess: (artifact) => downloadFile(artifact.blob, artifact.filename) })
   const runStatus = run.data?.status ?? 'queued'
   return (
     <div className="scenario-run-panel">

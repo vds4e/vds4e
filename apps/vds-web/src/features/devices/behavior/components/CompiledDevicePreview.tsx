@@ -1,12 +1,8 @@
 import { AlertCircle, AlertTriangle, Braces, Clipboard, Download } from 'lucide-react'
 
+import { downloadFile } from '../../../../utils/download'
 import { serializeCompiledDeviceBehavior } from '../compiler/compileDeviceBehaviorFlow'
 import type { BehaviorCompileResult } from '../types/deviceBehaviorFlow'
-
-function download(content: string) {
-  const url = URL.createObjectURL(new Blob([content], { type: 'application/json;charset=utf-8' }))
-  const link = document.createElement('a'); link.href = url; link.download = 'device-behavior.json'; link.click(); URL.revokeObjectURL(url)
-}
 
 export function CompiledDevicePreview({ result }: { result: BehaviorCompileResult | null }) {
   if (!result) return <div className="flow-empty inline"><Braces aria-hidden="true" size={14} /><strong>No compile output yet</strong><span>Press Compile to generate the device-model fragment.</span></div>
@@ -18,7 +14,7 @@ export function CompiledDevicePreview({ result }: { result: BehaviorCompileResul
       <span className={result.warnings.length ? 'text-warn' : 'muted'}>{result.warnings.length} warnings</span>
       {output && <span className="flow-compile-actions">
         <button className="button button-sm" onClick={() => void navigator.clipboard.writeText(output)} type="button"><Clipboard size={12} /> Copy JSON</button>
-        <button className="button button-sm" onClick={() => download(output)} type="button"><Download size={12} /> Download</button>
+        <button className="button button-sm" onClick={() => downloadFile(output, 'device-behavior.json')} type="button"><Download size={12} /> Download</button>
       </span>}
     </div>
     {(result.errors.length > 0 || result.warnings.length > 0) && <div className="flow-compile-issues">

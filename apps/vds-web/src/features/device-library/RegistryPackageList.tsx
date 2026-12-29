@@ -4,6 +4,7 @@ import { memo } from 'react'
 import { AsyncState } from '../../components/AsyncState'
 import { BusTag } from '../../components/BusTag'
 import type { RegistryPackage } from '../../types/api'
+import { rowActivation } from '../../utils/rowActivation'
 
 interface RegistryPackageListProps {
   packages: RegistryPackage[]
@@ -33,15 +34,8 @@ const RegistryRow = memo(function RegistryRow({
     <div
       aria-pressed={selected}
       className={`list-row dl-row${selected ? ' selected' : ''}`}
-      onClick={() => onSelect(item.id)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault()
-          onSelect(item.id)
-        }
-      }}
+      {...rowActivation(() => onSelect(item.id))}
       role="button"
-      tabIndex={0}
     >
       <span aria-hidden="true" className={`dl-thumb dl-thumb-sm dl-monogram bus-${item.bus}`}>
         <Cpu size={14} />

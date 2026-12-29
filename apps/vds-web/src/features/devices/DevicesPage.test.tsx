@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { DevicesPage } from './DevicesPage'
 import { useEventStore } from '../../stores/eventStore'
+import { testDevice } from '../../test/fixtures'
 import { jsonResponse, renderRoute } from '../../test/render'
 
 function installDeviceApi() {
@@ -13,12 +14,12 @@ function installDeviceApi() {
     if (url === '/api/v1/devices' && init?.method === 'POST') {
       const body = JSON.parse(String(init.body)) as { device_id: string }
       created = true
-      return jsonResponse({ id: body.device_id, bus: 'spi', state: 'resetting' }, { status: 201 })
+      return jsonResponse(testDevice({ id: body.device_id, state: 'resetting' }), { status: 201 })
     }
     if (url === '/api/v1/devices') {
       return jsonResponse([
-        { id: 'spi-flash-0', bus: 'spi', state: 'ready' },
-        ...(created ? [{ id: 'spi-flash-1', bus: 'spi', state: 'resetting' }] : []),
+        testDevice({ id: 'spi-flash-0', bus: 'spi', state: 'ready' }),
+        ...(created ? [testDevice({ id: 'spi-flash-1', bus: 'spi', state: 'resetting' })] : []),
       ])
     }
     if (url === '/api/v1/device-models') {
@@ -40,8 +41,8 @@ function installDeviceApi() {
         daemon_pids: [],
       }])
     }
-    if (url === '/api/v1/devices/spi-flash-0') return jsonResponse({ id: 'spi-flash-0', name: 'Reference Flash', bus: 'spi', type: 'Flash memory', model: 'generic-spi-command', version: '1.0', state: 'ready' })
-    if (url === '/api/v1/devices/spi-flash-1') return jsonResponse({ id: 'spi-flash-1', name: 'Reference Flash', bus: 'spi', type: 'Flash memory', model: 'generic-spi-command', version: '1.0', state: 'resetting' })
+    if (url === '/api/v1/devices/spi-flash-0') return jsonResponse(testDevice({ id: 'spi-flash-0', name: 'Reference Flash', package_id: 'reference-flash', state: 'ready' }))
+    if (url === '/api/v1/devices/spi-flash-1') return jsonResponse(testDevice({ id: 'spi-flash-1', name: 'Reference Flash', package_id: 'reference-flash', state: 'resetting' }))
     if (url === '/api/v1/devices/spi-flash-0/flow') return jsonResponse({
       schema_version: 1,
       flow: { id: 'spi-flash-0-behavior', kind: 'device_behavior', name: 'Reference behavior', revision: 1, created_at: '', updated_at: '' },
@@ -70,6 +71,7 @@ function installDeviceApi() {
     ])
     if (url.endsWith('/state')) return jsonResponse({ device_id: 'spi-flash-0', state: 'ready' })
     if (url === '/api/v1/faults') return jsonResponse([{ id: 'read_id_timeout', device_id: 'spi-flash-0', enabled: false, priority: 10, persistent: false, trigger: 'always', action: 'timeout' }])
+    if (url === '/api/v1/devices/spi-flash-0/reset' && init?.method === 'POST') return jsonResponse({ device_id: 'spi-flash-0', state: 'ready' })
     if (url === '/api/v1/faults/read_id_timeout/enable' && init?.method === 'POST') return new Response(null, { status: 204 })
     throw new Error(`Unexpected request ${init?.method ?? 'GET'} ${url}`)
   })
@@ -93,9 +95,8 @@ describe('devices page', () => {
     expect(screen.getByRole('complementary', { name: 'Device instances' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Add Device' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /spi-flash-0/i })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getAllByText('Flash memory').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('generic-spi-command').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('1.0').length).toBeGreaterThan(0)
+    expect(screen.getByText('generic-spi-command')).toBeInTheDocument()
+    expect(screen.getByText('reference-flash')).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Behavior' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Register Map' })).toBeInTheDocument()
     expect(screen.getByText(/^2 registers/)).toBeInTheDocument()
@@ -302,8 +303,8 @@ describe('devices page', () => {
   it('uses bus-native topology labels for non-SPI devices in Configuration Inspector', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
-      if (url === '/api/v1/devices') return jsonResponse([{ id: 'i2c-eeprom-0', bus: 'i2c', state: 'ready' }])
-      if (url === '/api/v1/devices/i2c-eeprom-0') return jsonResponse({ id: 'i2c-eeprom-0', name: 'EEPROM', bus: 'i2c', state: 'ready' })
+      if (url === '/api/v1/devices') return jsonResponse([testDevice({ id: 'i2c-eeprom-0', bus: 'i2c', state: 'ready' })])
+      if (url === '/api/v1/devices/i2c-eeprom-0') return jsonResponse(testDevice({ id: 'i2c-eeprom-0', name: 'EEPROM', bus: 'i2c', state: 'ready' }))
       if (url === '/api/v1/adapters') {
         return jsonResponse([{
           id: 'i2c1',
@@ -367,6 +368,49 @@ describe('devices page', () => {
     expect(screen.getByText('Definition')).toBeInTheDocument()
     expect(screen.getByText('Execution')).toBeInTheDocument()
     expect(screen.queryByText('No item selected')).not.toBeInTheDocument()
+  })
+
+  it('resets a device only after confirmation', async () => {
+    const fetchMock = installDeviceApi()
+    renderRoute(<DevicesPage />, '/devices/spi-flash-0', '/devices/:deviceId')
+    const resets = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith('/reset'))
+
+    const reset = await screen.findByRole('button', { name: 'Reset device' })
+    await userEvent.click(reset)
+    expect(screen.getByRole('alertdialog', { name: 'Reset device?' })).toHaveAccessibleDescription(/spi-flash-0.*Memory contents are kept/)
+    await userEvent.keyboard('{Escape}')
+    expect(resets()).toHaveLength(0)
+    expect(reset).toHaveFocus()
+
+    await userEvent.click(reset)
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Reset device' }))
+    await waitFor(() => expect(resets()).toHaveLength(1))
+  })
+
+  it('selects a fault row with the keyboard without toggling it', async () => {
+    const fetchMock = installDeviceApi()
+    renderRoute(<DevicesPage />, '/devices/spi-flash-0', '/devices/:deviceId')
+    await userEvent.click(await screen.findByRole('tab', { name: 'Faults' }))
+
+    const row = (await screen.findByRole('button', { name: 'Enable read_id_timeout' })).closest('tr')!
+    row.focus()
+    await userEvent.keyboard('{Enter}')
+    expect(row).toHaveAttribute('aria-selected', 'true')
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/enable'))).toBe(false)
+  })
+
+  it('reloads the device list from the error state', async () => {
+    const working = installDeviceApi()
+    let offline = true
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => offline
+      ? jsonResponse({ code: 'internal', message: 'registry offline' }, { status: 500 })
+      : working(input, init)))
+    renderRoute(<DevicesPage />, '/devices', '/devices')
+
+    await screen.findByText('Registry unavailable')
+    offline = false
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('link', { name: /spi-flash-0/i })).toBeInTheDocument()
   })
 
   it('renders a structured error state when the registry is unavailable', async () => {

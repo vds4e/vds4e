@@ -22,6 +22,7 @@
 .adp-tree-state.adp-state-error { color: var(--err); }
 .adp-tree-state.adp-state-loading, .adp-tree-state.adp-state-unloading { color: var(--warn); }
 .adp-tree-power { flex: 0 0 auto; }
+.adp-tree-error { padding: 0 var(--space-3) 4px 28px; color: var(--err); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 
 .adp-tree-bindings {  display: flex; flex-direction: column; padding-bottom: 3px; }
 .adp-tree-binding { 
@@ -103,7 +104,6 @@ button.adp-tree-binding:hover {  background: var(--bg-2); }
 .adp-bus-driver { padding: 0 5px; color: var(--text-muted); background: var(--bg-3); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: var(--fs-2xs); line-height: 17px; }
 
 /* ---------- Authorization dialog ---------- */
-.adp-dialog-close { margin-left: auto; }
 .adp-auth-body { display: flex; flex-direction: column; gap: var(--space-3); }
 .adp-auth-body p code { font-size: var(--fs-xs); }
 .adp-auth-commands { border: 1px solid var(--border); border-radius: var(--radius); }

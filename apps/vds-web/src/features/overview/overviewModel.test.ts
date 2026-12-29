@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { testDevice } from '../../test/fixtures'
 import type { Adapter, Device, DeviceCommand } from '../../types/api'
 import type { DomainEvent } from '../../types/events'
 import { formatEndpoint } from '../../utils/endpoints'
@@ -43,7 +44,7 @@ describe('host prerequisites', () => {
 })
 
 describe('live device path', () => {
-  const devices: Device[] = [{ id: 'flash', bus: 'spi', state: 'ready' }, { id: 'nor', bus: 'spi', state: null }, { id: 'eeprom', bus: 'i2c', state: null }]
+  const devices: Device[] = [testDevice({ id: 'flash', bus: 'spi', state: 'ready' }), testDevice({ id: 'nor', bus: 'spi', state: null }), testDevice({ id: 'eeprom', bus: 'i2c', state: null })]
 
   it('groups bound devices under their adapter in endpoint order', () => {
     const groups = buildDevicePath([spiAdapter(), spiAdapter({ id: 'empty', bindings: [] })], devices)

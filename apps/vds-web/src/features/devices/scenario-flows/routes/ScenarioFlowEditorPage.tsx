@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 
 import { useScenario } from '../../../../api/queries'
+import { downloadFile, jsonFileName } from '../../../../utils/download'
 import { FlowEditorBoundary } from '../../../flows/components/FlowEditorBoundary'
 import { FlowBreadcrumb, FlowNotice, type FlowNoticeState } from '../../../flows/components/FlowPageChrome'
 import { serializeFlowDocument } from '../../../flows/serialization/flowDocument'
@@ -10,8 +11,6 @@ import { useFlowStore } from '../../../flows/store/flowStore'
 import { ScenarioFlowEditor } from '../components/ScenarioFlowEditor'
 import { createScenarioFlowDocument, scenarioDocumentToFlow } from '../serialization/scenarioFlowDocument'
 import '../registry/scenarioNodeRegistry'
-
-function download(name: string, content: string) { const url = URL.createObjectURL(new Blob([content], { type: 'application/json' })); const link = document.createElement('a'); link.href = url; link.download = `${name.replace(/[^a-z0-9_-]+/gi, '-').toLowerCase()}.json`; link.click(); URL.revokeObjectURL(url) }
 
 export function ScenarioFlowEditorPage() {
   const { deviceId, flowId } = useParams(); const navigate = useNavigate(); const loaded = useRef<string | null>(null)
@@ -33,7 +32,7 @@ export function ScenarioFlowEditorPage() {
     }
   }, [deviceId, flowId, localDocument, packagedScenario.data, packagedScenario.error, packagedScenario.isPending])
   const save = useCallback(() => { const state = useFlowStore.getState(); if (state.readOnly) { setNotice({ message: 'Read-only documents cannot be saved.', error: true }); return }; let document; try { document = state.saveLocally((next) => localFlowRepository.save(next)) } catch (error) { setNotice({ message: `Not saved: ${error instanceof Error ? error.message : 'the browser refused the write.'}`, error: true }); return }; setNotice({ message: `Saved test scenario revision ${document.flow.revision} locally.`, error: false }); if (!flowId && deviceId) navigate(`/devices/${encodeURIComponent(deviceId)}/scenarios/${encodeURIComponent(document.flow.id)}`, { replace: true }) }, [deviceId, flowId, navigate])
-  const exportFlow = useCallback(() => { const document = useFlowStore.getState().document; download(document.flow.name, serializeFlowDocument(document)) }, [])
+  const exportFlow = useCallback(() => { const document = useFlowStore.getState().document; downloadFile(serializeFlowDocument(document), jsonFileName(document.flow.name)) }, [])
   const importFlow = useCallback(async (file: File) => { const before = structuredClone(useFlowStore.getState().document); const result = useFlowStore.getState().importJson(await file.text()); if (result.ok && useFlowStore.getState().document.flow.kind !== 'scenario') { useFlowStore.getState().loadDocument(before); setNotice({ message: 'Import rejected: this file is not a test scenario.', error: true }); return }; setNotice({ message: result.ok ? 'Test scenario imported.' : result.error, error: !result.ok }) }, [])
   return (
     <div className="page flow-page scenario-flow-page">

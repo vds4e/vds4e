@@ -7,7 +7,7 @@ import type { LibraryPackage } from './deviceLibraryCatalog'
 import type { PackageInstance } from './packageInstances'
 
 interface DevicePackageListProps {
-  instances: Map<string, PackageInstance>
+  instances: Map<string, PackageInstance[]>
   onSelect: (id: string) => void
   packages: LibraryPackage[]
   selectedId: string
@@ -19,12 +19,14 @@ export function PackageThumb({ item, size = 'sm' }: { item: LibraryPackage; size
     : <span aria-hidden="true" className={`dl-thumb dl-thumb-${size} dl-monogram bus-${item.bus}`}><Cpu size={size === 'lg' ? 22 : 14} /></span>
 }
 
-const PackageRow = memo(function PackageRow({ item, instance, selected, onSelect }: {
+const PackageRow = memo(function PackageRow({ item, instances, selected, onSelect }: {
   item: LibraryPackage
-  instance?: PackageInstance
+  instances?: PackageInstance[]
   selected: boolean
   onSelect: (id: string) => void
 }) {
+  const bound = instances?.filter((instance) => instance.nodePath) ?? []
+  const shown = bound.find((instance) => instance.exposed) ?? bound[0]
   return (
     <button
       aria-pressed={selected}
@@ -42,9 +44,9 @@ const PackageRow = memo(function PackageRow({ item, instance, selected, onSelect
       <span className="dl-row-node truncate">
         {item.error
           ? <span className="dl-node-down">invalid</span>
-          : instance?.nodePath
-          ? <code className={instance.exposed ? '' : 'dl-node-down'}>{instance.nodePath}</code>
-          : <span className="faint">{instance?.device ? 'unbound' : '—'}</span>}
+          : shown
+          ? <><code className={shown.exposed ? '' : 'dl-node-down'}>{shown.nodePath}</code>{bound.length > 1 && <span className="faint"> +{bound.length - 1}</span>}</>
+          : <span className="faint">{instances ? 'unbound' : '—'}</span>}
       </span>
     </button>
   )
@@ -64,7 +66,7 @@ export function DevicePackageList({ instances, onSelect, packages, selectedId }:
       <div className="dl-list-body">
         {packages.map((item) => (
           <PackageRow
-            instance={instances.get(item.id)}
+            instances={instances.get(item.id)}
             item={item}
             key={item.id}
             onSelect={onSelect}

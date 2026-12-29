@@ -23,6 +23,8 @@ import { AsyncState } from '../../components/AsyncState'
 import { PageHeader } from '../../components/PageHeader'
 import { Panel } from '../../components/Panel'
 import { SignalConnectionsPanel } from '../../components/SignalConnectionsPanel'
+import { useConfirmReset } from '../../hooks/useConfirmReset'
+import { useConfirmUnload } from '../../hooks/useConfirmUnload'
 import { useEventStore } from '../../stores/eventStore'
 import { AddDeviceDialog } from './AddDeviceDialog'
 import { BitfieldInspector } from './BitfieldInspector'
@@ -35,6 +37,7 @@ import { DeviceFlows } from './DeviceFlows'
 import { DeviceInstanceList } from './DeviceInstanceList'
 import { DeviceProfileCard } from './DeviceProfileCard'
 import { DeviceScenarios } from './DeviceScenarios'
+import type { Adapter } from '../../types/api'
 import { formatEndpoint } from '../../utils/endpoints'
 import { indexAdapterAssignments } from './deviceModel'
 import { RegisterMap } from './RegisterMap'
@@ -117,6 +120,8 @@ export function DevicesPage() {
   const faults = useFaults()
   const scenarios = useScenarios()
   const reset = useResetDevice()
+  const { confirmReset, confirmDialog: resetDialog } = useConfirmReset()
+  const { confirmUnload, confirmDialog: unloadDialog } = useConfirmUnload()
   const loadAdapter = useLoadAdapter()
   const unloadAdapter = useUnloadAdapter()
   const writeRegister = useWriteRegister()
@@ -184,7 +189,7 @@ export function DevicesPage() {
   const renderTabContent = () => {
     if (activeTab === 'registers') {
       if (registers.isPending) return <AsyncState kind="loading" title="Reading registers" />
-      if (registers.isError) return <AsyncState detail={registers.error.message} kind="error" title="Registers unavailable" />
+      if (registers.isError) return <AsyncState detail={registers.error.message} kind="error" onRetry={() => void refetchRegisters()} title="Registers unavailable" />
       if (registerList.length === 0) return <AsyncState kind="empty" title="No registers exposed" />
       return (
         <RegisterMap
@@ -204,6 +209,7 @@ export function DevicesPage() {
           faults={deviceFaults}
           isLoading={faults.isPending}
           isToggling={faultToggle.isPending}
+          onRetry={() => void faults.refetch()}
           onSelect={setSelectedFaultId}
           onToggle={(fault) => faultToggle.mutate({ id: fault.id, enabled: !fault.enabled })}
           selectedId={selectedFault?.id}
@@ -215,7 +221,7 @@ export function DevicesPage() {
     if (activeTab === 'flows') return deviceId ? <DeviceFlows deviceId={deviceId} /> : null
 
     if (activeTab === 'commands') {
-      return <DeviceCommandConsole commands={commands.data} errorMessage={commands.error?.message} isLoading={commands.isPending} onSelect={setSelectedCommandName} selectedName={selectedCommand?.name} />
+      return <DeviceCommandConsole commands={commands.data} errorMessage={commands.error?.message} isLoading={commands.isPending} onRetry={() => void commands.refetch()} onSelect={setSelectedCommandName} selectedName={selectedCommand?.name} />
     }
 
     if (activeTab === 'scenarios') {
@@ -228,7 +234,7 @@ export function DevicesPage() {
 
     if (activeTab === 'configuration') {
       const failure = device.error ?? adapters.error
-      if (failure && !(device.data && adapters.data)) return <AsyncState detail={failure.message} kind="error" title="Device configuration unavailable" />
+      if (failure && !(device.data && adapters.data)) return <AsyncState detail={failure.message} kind="error" onRetry={() => { void device.refetch(); void adapters.refetch() }} title="Device configuration unavailable" />
       return device.data && adapters.data
         ? (
           <>
@@ -322,9 +328,12 @@ export function DevicesPage() {
   }
 
   const adapterLifecyclePending = loadAdapter.isPending || unloadAdapter.isPending
-  const adapterUnloadable = adapterAssignment?.adapter.state === 'loaded' || adapterAssignment?.adapter.state === 'error'
-  const adapterNotReady = adapterAssignment ? !adapterUnloadable && adapterAssignment.adapter.readiness !== 'ready' : false
+  const adapterLoaded = adapterAssignment?.adapter.state === 'loaded'
+  const adapterFailed = adapterAssignment?.adapter.state === 'error'
+  const adapterNotReady = adapterAssignment ? !adapterLoaded && adapterAssignment.adapter.readiness !== 'ready' : false
   const managementError = reset.error ?? loadAdapter.error ?? unloadAdapter.error
+  const unload = async (adapter: Adapter) => { if (await confirmUnload(adapter)) unloadAdapter.mutate(adapter.id) }
+  const resetDevice = async () => { if (deviceId && await confirmReset(deviceId)) reset.mutate(deviceId) }
   const deviceActions = (
     <div aria-label="Device actions" className="dv-head-actions" role="group">
       {activeTab === 'configuration' && (
@@ -335,16 +344,16 @@ export function DevicesPage() {
       {adapterAssignment
         ? (
           <button
-            className={`button button-sm${adapterUnloadable ? ' button-danger' : ''}`}
+            className={`button button-sm${adapterLoaded ? ' button-danger' : ''}`}
             disabled={adapterLifecyclePending || adapterAssignment.adapter.state === 'loading' || adapterAssignment.adapter.state === 'unloading' || adapterNotReady}
-            onClick={() => adapterUnloadable ? unloadAdapter.mutate(adapterAssignment.adapter.id) : loadAdapter.mutate(adapterAssignment.adapter.id)}
+            onClick={() => adapterLoaded ? void unload(adapterAssignment.adapter) : loadAdapter.mutate(adapterAssignment.adapter.id)}
             title={adapterNotReady
               ? `${adapterAssignment.adapter.id} cannot load: ${adapterAssignment.adapter.readiness.replaceAll('_', ' ')}`
               : `${adapterAssignment.adapter.id} serves ${adapterAssignment.adapter.bindings.length} attached device${adapterAssignment.adapter.bindings.length === 1 ? '' : 's'}.`}
             type="button"
           >
-            {adapterUnloadable ? <PowerOff aria-hidden="true" size={12} /> : <Power aria-hidden="true" size={12} />}
-            {adapterLifecyclePending ? 'Working…' : adapterUnloadable ? 'Unload adapter' : 'Load adapter'}
+            {adapterLoaded ? <PowerOff aria-hidden="true" size={12} /> : <Power aria-hidden="true" size={12} />}
+            {adapterLifecyclePending ? 'Working…' : adapterLoaded ? 'Unload adapter' : adapterFailed ? 'Load again' : 'Load adapter'}
           </button>
         )
         : (
@@ -352,7 +361,7 @@ export function DevicesPage() {
             <Cable aria-hidden="true" size={12} /> Assign adapter
           </button>
         )}
-      <button className="button button-sm" disabled={!deviceId || reset.isPending} onClick={() => deviceId && reset.mutate(deviceId)} type="button">
+      <button className="button button-sm" disabled={!deviceId || reset.isPending} onClick={() => void resetDevice()} type="button">
         <RotateCcw aria-hidden="true" size={12} /> {reset.isPending ? 'Resetting…' : 'Reset device'}
       </button>
     </div>
@@ -381,12 +390,12 @@ export function DevicesPage() {
           />
 
           <section aria-label="Device workbench" className="dv-center">
-            {devices.isError && <AsyncState detail={devices.error.message} kind="error" title="Registry unavailable" />}
+            {devices.isError && <AsyncState detail={devices.error.message} kind="error" onRetry={() => void devices.refetch()} title="Registry unavailable" />}
             {!deviceId && !devices.isError && !devices.isPending && <AsyncState centered kind="empty" title="Select a device" detail="Pick an instance on the left, or add one from a configured model." />}
             {deviceId && (
               <>
                 {device.isPending && <AsyncState kind="loading" title="Loading device profile" />}
-                {device.isError && <AsyncState detail={device.error.message} kind="error" title="Device unavailable" />}
+                {device.isError && <AsyncState detail={device.error.message} kind="error" onRetry={() => void device.refetch()} title="Device unavailable" />}
                 {device.data && <DeviceProfileCard actions={deviceActions} assignment={adapterAssignment} currentState={state.data?.state ?? device.data.state} device={device.data} />}
                 {managementError && <div className="inline-alert error" role="alert"><strong>Device management failed</strong>&nbsp;{managementError.message}</div>}
 
@@ -433,6 +442,8 @@ export function DevicesPage() {
         </div>
       </div>
 
+      {resetDialog}
+      {unloadDialog}
       {addDialogOpen && (
         <AddDeviceDialog
           defaultDeviceId={nextDeviceId((devices.data ?? []).map((item) => item.id), deviceId)}

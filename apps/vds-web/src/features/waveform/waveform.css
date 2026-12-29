@@ -107,6 +107,7 @@
 /* Decoded packet table */
 .wfa-packets-panel > .panel-body { display: flex; flex-direction: column; overflow: hidden; }
 .wfa-packets-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.wfa-packets-scroll:focus-visible { outline-offset: -2px; }
 .wfa-packets { table-layout: fixed; min-width: 900px; }
 .wfa-packets th, .wfa-packets td { padding-left: var(--space-2); padding-right: var(--space-2); }
 .wfa-packets td { height: 24px; overflow: hidden; text-overflow: ellipsis; }

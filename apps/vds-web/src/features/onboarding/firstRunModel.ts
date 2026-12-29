@@ -1,5 +1,6 @@
 import type { Adapter, AdapterBinding, BusTelemetry, Device } from '../../types/api'
 import type { EventConnectionStatus } from '../../types/events'
+import { deviceLabels } from '../../utils/deviceLabels'
 import type { LiveTransaction } from '../transactions/transactionModel'
 
 export type ChecklistStepId = 'server' | 'device' | 'adapter' | 'transaction'
@@ -165,6 +166,7 @@ function collectMissingPrerequisites(adapters: Adapter[]): string[] {
 export function buildExampleTargets(adapters: Adapter[] | undefined, devices: Device[] | undefined): ExampleTarget[] {
   if (!adapters?.length) return []
   const deviceById = new Map((devices ?? []).map((device) => [device.id, device]))
+  const labels = deviceLabels(devices)
   const targets: ExampleTarget[] = []
 
   for (const adapter of adapters) {
@@ -175,8 +177,9 @@ export function buildExampleTargets(adapters: Adapter[] | undefined, devices: De
       const path = resolvedBindingPath(adapter, binding)
       if (!path) continue
       const device = deviceById.get(binding.device_id)
-      const deviceLabel = device?.name ?? binding.device_id
-      const fingerprint = `${binding.device_id} ${device?.model ?? ''} ${device?.name ?? ''}`
+      const deviceLabel = labels.get(binding.device_id) ?? binding.device_id
+      // The package tells what the device is; its instance ID is free text.
+      const fingerprint = device?.package_id ?? binding.device_id
 
       let command: string
       let guidePath: string
@@ -294,6 +297,7 @@ function buildDeviceStep(inputs: FirstRunInputs): ChecklistStep {
     }
   }
 
+  const labels = deviceLabels(devices)
   const active = devices.filter((device) => !isErrorDevice(device))
   const errored = devices.filter(isErrorDevice)
 
@@ -304,12 +308,12 @@ function buildDeviceStep(inputs: FirstRunInputs): ChecklistStep {
       status: 'error',
       statusLabel: 'Blocked',
       summary: `${errored.length} device${errored.length === 1 ? '' : 's'} in error state`,
-      detail: errored.map((device) => device.name ?? device.id).join(', '),
+      detail: errored.map((device) => labels.get(device.id)).join(', '),
       action: { label: 'Inspect devices', to: '/devices' },
     }
   }
 
-  const previewNames = active.slice(0, 3).map((device) => device.name ?? device.id).join(', ')
+  const previewNames = active.slice(0, 3).map((device) => labels.get(device.id)).join(', ')
   const overflow = active.length > 3 ? ` +${active.length - 3} more` : ''
   let detail: string | undefined
   if (errored.length > 0) {

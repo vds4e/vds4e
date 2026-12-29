@@ -8,6 +8,8 @@ import { queryKeys, useDevices } from '../../api/queries'
 import { AsyncState } from '../../components/AsyncState'
 import { Panel } from '../../components/Panel'
 import { transactionWallDurationUs } from '../../hooks/useSessionTransactions'
+import { deviceLabels } from '../../utils/deviceLabels'
+import { rowActivation } from '../../utils/rowActivation'
 import type { LiveTransaction } from '../transactions/transactionModel'
 import { transactionHex, transactionOperation, virtualSeconds } from './overviewModel'
 
@@ -33,7 +35,7 @@ export function RecentTransactionsPanel({ transactions }: { transactions: LiveTr
     })),
   })
   const commandsByDevice = new Map(spiDeviceIds.map((deviceId, index) => [deviceId, commandQueries[index]?.data]))
-  const names = new Map((devices.data ?? []).map((device) => [device.id, device.name ?? device.id]))
+  const names = deviceLabels(devices.data)
 
   return (
     <Panel
@@ -66,14 +68,7 @@ export function RecentTransactionsPanel({ transactions }: { transactions: LiveTr
                   <tr
                     className={`clickable${failed ? ' recent-failed' : ''}`}
                     key={transaction.id}
-                    onClick={openTransaction}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault()
-                        openTransaction()
-                      }
-                    }}
-                    tabIndex={0}
+                    {...rowActivation(() => void openTransaction())}
                   >
                     <td className="mono">
                       {failed && <CircleX aria-label="Failed" className="recent-fail-icon" size={14} />}

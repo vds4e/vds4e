@@ -16,6 +16,7 @@ import { Panel } from '../../../components/Panel'
 import { StatusBadge } from '../../../components/StatusBadge'
 import { useRunStore } from '../../../stores/runStore'
 import { formatVirtualTime, humanize } from '../../../utils/format'
+import { rowActivation } from '../../../utils/rowActivation'
 import { localFlowRepository } from '../../flows/serialization/localFlowRepository'
 import type { FlowListItem } from '../../flows/types/flow'
 import { compileScenarioFlow } from '../scenario-flows/compiler/compileScenarioFlow'
@@ -121,15 +122,7 @@ export function ScenariosPage({ deviceId, embedded = false, localScenarios = [],
                   aria-selected={active}
                   className={`clickable${active ? ' selected' : ''}`}
                   key={item.id}
-                  onClick={selectDraft}
-                  onKeyDown={(event) => {
-                    if (event.target !== event.currentTarget) return
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault()
-                      selectDraft()
-                    }
-                  }}
-                  tabIndex={0}
+                  {...rowActivation(selectDraft)}
                 >
                   <td className="dv-trunc" title={item.name}><span className="chip dv-chip-draft">draft r{item.revision}</span> <strong>{item.name}</strong></td>
                   <td className="mono dim dv-trunc" title={item.id}>{item.id}</td>
@@ -152,15 +145,7 @@ export function ScenariosPage({ deviceId, embedded = false, localScenarios = [],
                   aria-selected={active}
                   className={`clickable${active ? ' selected' : ''}`}
                   key={item.id}
-                  onClick={selectPackage}
-                  onKeyDown={(event) => {
-                    if (event.target !== event.currentTarget) return
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault()
-                      selectPackage()
-                    }
-                  }}
-                  tabIndex={0}
+                  {...rowActivation(selectPackage)}
                 >
                   <td className="dv-trunc" title={item.name}><strong>{item.name}</strong></td>
                   <td className="mono dim dv-trunc" title={item.id}>{item.id}</td>
@@ -176,7 +161,7 @@ export function ScenariosPage({ deviceId, embedded = false, localScenarios = [],
           </tbody>
         </table>
         {scenarios.isPending && <AsyncState kind="loading" title="Loading packaged scenarios" />}
-        {scenarios.isError && <AsyncState detail={scenarios.error.message} kind="error" title="Scenarios unavailable" />}
+        {scenarios.isError && <AsyncState detail={scenarios.error.message} kind="error" onRetry={() => void scenarios.refetch()} title="Scenarios unavailable" />}
         {deviceScenarios?.length === 0 && localScenarios.length === 0 && (
           <AsyncState
             detail={<>Create a scenario flow to define repeatable device interactions. <Link className="inline-link" to={`${editorBase}/new`}>Create test scenario</Link></>}
@@ -209,7 +194,7 @@ export function ScenariosPage({ deviceId, embedded = false, localScenarios = [],
           </>
         )}
         {scenario.isPending && scenarioId && <AsyncState kind="loading" title="Loading definition" />}
-        {scenario.isError && scenarioId && <AsyncState detail={scenario.error.message} kind="error" title="Definition unavailable" />}
+        {scenario.isError && scenarioId && <AsyncState detail={scenario.error.message} kind="error" onRetry={() => void scenario.refetch()} title="Definition unavailable" />}
         {scenario.data && (
           <>
             <dl className="kv-grid">

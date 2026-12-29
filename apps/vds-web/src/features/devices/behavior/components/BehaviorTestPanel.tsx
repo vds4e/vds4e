@@ -2,6 +2,7 @@ import { Activity, Play, RotateCcw, X } from 'lucide-react'
 
 import { useDeviceState, useRegisters, useResetDevice } from '../../../../api/queries'
 import { StatusBadge } from '../../../../components/StatusBadge'
+import { useConfirmReset } from '../../../../hooks/useConfirmReset'
 import { useEventStore } from '../../../../stores/eventStore'
 import { formatHex } from '../../../../utils/format'
 
@@ -12,6 +13,8 @@ export function BehaviorTestPanel({ deviceId, observing, onStart, onClose }: { d
   const deviceState = useDeviceState(observing && deviceId ? deviceId : undefined)
   const registers = useRegisters(observing && deviceId ? deviceId : undefined)
   const reset = useResetDevice()
+  const { confirmReset, confirmDialog } = useConfirmReset()
+  const resetDevice = async () => { if (await confirmReset(deviceId)) reset.mutate(deviceId) }
   if (!deviceId) {
     return <div className="flow-empty inline"><Activity aria-hidden="true" size={14} /><strong>No runtime device</strong><span>Select a runtime device to observe and reset it.</span></div>
   }
@@ -38,9 +41,9 @@ export function BehaviorTestPanel({ deviceId, observing, onStart, onClose }: { d
           <div><dt>Current state</dt><dd><code className="behavior-current-state">{deviceState.data?.state ?? 'unknown'}</code></dd></div>
           <div><dt>Event stream</dt><dd><StatusBadge status={connection} /></dd></div>
         </dl>
-        <button className="button button-sm" disabled={reset.isPending} onClick={() => reset.mutate(deviceId)} type="button"><RotateCcw size={12} /> Reset device</button>
+        <button className="button button-sm" disabled={reset.isPending} onClick={() => void resetDevice()} type="button"><RotateCcw size={12} /> Reset device</button>
         {reset.isError && <p className="flow-note text-err" role="alert">Reset failed: {reset.error.message}</p>}
-        <p className="flow-note">Command execution and manual time/event dispatch are intentionally unavailable: the Control API exposes no safe data-plane adapter.</p>
+        <p className="flow-note">This view only observes. To start a transition, send a command or write a register from an application that uses the device.</p>
       </section>
       <section className="behavior-runtime-registers">
         <header className="flow-section-title"><span>Registers</span><span className="count">{registers.data?.length ?? 0}</span></header>
@@ -78,6 +81,7 @@ export function BehaviorTestPanel({ deviceId, observing, onStart, onClose }: { d
           )}
         </div>
       </section>
+      {confirmDialog}
     </div>
   )
 }

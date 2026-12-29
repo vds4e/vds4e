@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { testDevice } from '../../test/fixtures'
 import { jsonResponse, renderRoute } from '../../test/render'
 import type { Adapter } from '../../types/api'
 import { AdaptersPage } from './AdaptersPage'
@@ -29,7 +30,7 @@ describe('adapters page', () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       if (url === '/api/v1/adapters' && !init?.method) return jsonResponse([current])
-      if (url === '/api/v1/devices') return jsonResponse([{ id: 'spi-flash-0', bus: 'spi', state: 'ready' }])
+      if (url === '/api/v1/devices') return jsonResponse([testDevice({ id: 'spi-flash-0', bus: 'spi', state: 'ready' })])
       if (url === '/api/v1/adapters/spi0/bindings' && init?.method === 'POST') {
         current = adapter({ bindings: [{ device_id: 'spi-flash-0', endpoint: 0, device_path: '/dev/spidev0.0' }] })
         return jsonResponse(current)
@@ -55,6 +56,9 @@ describe('adapters page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Load Adapter' }))
     expect(await screen.findByText('#3456')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Unload' }))
+    expect(screen.getByRole('alertdialog', { name: 'Unload adapter?' })).toHaveTextContent('/dev/spidev0.0 will disappear')
+    expect(screen.getByText('#3456')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Unload adapter' }))
     await waitFor(() => expect(screen.queryByText('#3456')).not.toBeInTheDocument())
   })
 
@@ -66,7 +70,7 @@ describe('adapters page', () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       if (url === '/api/v1/adapters') return jsonResponse([current])
-      if (url === '/api/v1/devices') return jsonResponse([{ id: 'spi-flash-0', bus: 'spi', state: 'ready' }])
+      if (url === '/api/v1/devices') return jsonResponse([testDevice({ id: 'spi-flash-0', bus: 'spi', state: 'ready' })])
       if (url === '/api/v1/adapters/spi0/load' && init?.method === 'POST') {
         return jsonResponse(
           { code: 'adapter_authorization_required', message: 'CUSE authorization required' },
@@ -84,13 +88,64 @@ describe('adapters page', () => {
     expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument()
   })
 
+  it('shows why an adapter failed and loads it again', async () => {
+    let current = adapter({
+      state: 'error',
+      error: 'The adapter helper stopped unexpectedly.',
+      bindings: [{ device_id: 'spi-flash-0', endpoint: 0, device_path: '/dev/spidev0.0' }],
+    })
+    const operations: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/v1/adapters') return jsonResponse([current])
+      if (url === '/api/v1/devices') return jsonResponse([testDevice({ id: 'spi-flash-0' })])
+      const operation = /^\/api\/v1\/adapters\/spi0\/(load|unload)$/.exec(url)?.[1]
+      if (operation && init?.method === 'POST') {
+        operations.push(operation)
+        current = { ...current, state: 'loaded', error: undefined }
+        return jsonResponse(current)
+      }
+      throw new Error(`Unexpected request ${init?.method ?? 'GET'} ${url}`)
+    }))
+    renderRoute(<AdaptersPage />, '/adapters', '/adapters')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('The adapter helper stopped unexpectedly.')
+    expect(screen.getByRole('button', { name: 'Load SPI 0 again' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Detach spi-flash-0' })).toBeDisabled()
+    expect(screen.getByText('Connections are locked after an error.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Load Again' }))
+
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    expect(operations).toEqual(['load'])
+    expect(screen.getByRole('button', { name: 'Unload' })).toBeInTheDocument()
+  })
+
+  it('shows an adapter that finishes loading later without a manual refresh', async () => {
+    const bindings = [{ device_id: 'spi-flash-0', endpoint: 0, device_path: '/dev/spidev0.0' }]
+    let current = adapter({ state: 'loading', bindings })
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url === '/api/v1/adapters') return jsonResponse([current])
+      if (url === '/api/v1/devices') return jsonResponse([testDevice({ id: 'spi-flash-0' })])
+      throw new Error(`Unexpected request ${url}`)
+    }))
+    renderRoute(<AdaptersPage />, '/adapters', '/adapters')
+
+    expect(await screen.findByRole('heading', { name: /SPI 0/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Unload' })).not.toBeInTheDocument()
+
+    current = adapter({ state: 'loaded', bindings })
+
+    expect(await screen.findByRole('button', { name: 'Unload' }, { timeout: 4_000 })).toBeEnabled()
+  })
+
   it('creates and loads a kernel GPIO controller', async () => {
     let current = [adapter()]
     let createBody: unknown
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       if (url === '/api/v1/adapters' && !init?.method) return jsonResponse(current)
-      if (url === '/api/v1/devices') return jsonResponse([{ id: 'generic-gpio-bank-32', bus: 'gpio', state: null }])
+      if (url === '/api/v1/devices') return jsonResponse([testDevice({ id: 'generic-gpio-bank-32', bus: 'gpio', state: null })])
       if (url === '/api/v1/adapters' && init?.method === 'POST') {
         createBody = JSON.parse(String(init.body))
         const gpio = adapter({
@@ -154,7 +209,7 @@ describe('adapters page', () => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       if (url === '/api/v1/adapters') return jsonResponse([current])
-      if (url === '/api/v1/devices') return jsonResponse([{ id: 'serial-sensor-0', bus: 'uart', state: 'ready' }])
+      if (url === '/api/v1/devices') return jsonResponse([testDevice({ id: 'serial-sensor-0', bus: 'uart', state: 'ready' })])
       throw new Error(`Unexpected request GET ${url}`)
     }))
     renderRoute(<AdaptersPage />, '/adapters', '/adapters')
@@ -177,8 +232,8 @@ describe('adapters page', () => {
       const url = String(input)
       if (url === '/api/v1/adapters') return jsonResponse([current])
       if (url === '/api/v1/devices') return jsonResponse([
-        { id: 'temperature-0', bus: 'i2c', state: 'ready' },
-        { id: 'eeprom-0', bus: 'i2c', state: 'ready' },
+        testDevice({ id: 'temperature-0', bus: 'i2c', state: 'ready' }),
+        testDevice({ id: 'eeprom-0', bus: 'i2c', state: 'ready' }),
       ])
       throw new Error(`Unexpected request GET ${url}`)
     }))

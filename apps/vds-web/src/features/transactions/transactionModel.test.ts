@@ -1,3 +1,4 @@
+import { testDevice } from '../../test/fixtures'
 import { describe, expect, it } from 'vitest'
 
 import { buildLiveTransactions } from './transactionModel'
@@ -22,7 +23,7 @@ describe('live transaction event pairing', () => {
     const result = buildLiveTransactions([
       domainEvent(1, { kind: 'transaction_started', transaction_id: 4, request: [0x9f, 0] }),
       domainEvent(2, { kind: 'transaction_completed', transaction_id: 4, response: [0, 0xef], result: 'success', error_code: null }),
-    ], [{ id: 'flash-0', bus: 'spi', state: 'ready' }])
+    ], [testDevice({ id: 'flash-0', bus: 'spi', state: 'ready' })])
 
     expect(result).toEqual([expect.objectContaining({
       id: 'flash-0:4',
@@ -64,7 +65,7 @@ describe('live transaction event pairing', () => {
 
     const result = buildLiveTransactions(
       [started, completed],
-      [{ id: 'gpio-bank', bus: 'gpio', state: null }],
+      [testDevice({ id: 'gpio-bank', bus: 'gpio', state: null })],
     )
 
     expect(result[0]).toMatchObject({
@@ -82,7 +83,7 @@ describe('live transaction event pairing', () => {
       domainEvent(12, { kind: 'transaction_started', transaction_id: null, request: [0x06] }),
       domainEvent(13, { kind: 'transaction_completed', transaction_id: null, response: [], result: 'success', error_code: null }),
       domainEvent(14, { kind: 'transaction_completed', transaction_id: null, response: [1], result: 'success', error_code: null }),
-    ], [{ id: 'flash-0', bus: 'spi', state: 'ready' }])
+    ], [testDevice({ id: 'flash-0', bus: 'spi', state: 'ready' })])
 
     expect(result).toEqual([
       expect.objectContaining({ id: 'flash-0:ev12', transactionId: 12, request: [0x06], response: [], status: 'success' }),

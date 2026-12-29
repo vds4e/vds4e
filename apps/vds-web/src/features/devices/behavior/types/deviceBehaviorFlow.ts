@@ -132,7 +132,8 @@ export interface BehaviorCompileResult {
   errors: CompilerIssue[]
   warnings: CompilerIssue[]
   stateNodeMap: Record<string, string>
-  transitionEdgeMap: Record<string, string>
+  /** Transitions that differ only in their guard share a key. */
+  transitionEdgeMap: Record<string, string[]>
 }
 
 /** Whether the server runs this flow in place of the packaged one. */

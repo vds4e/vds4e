@@ -2,12 +2,13 @@ import { Download } from 'lucide-react'
 
 import { StatusBadge } from '../../../../components/StatusBadge'
 import type { ScenarioResult } from '../../../../types/api'
+import { downloadFile } from '../../../../utils/download'
 import { formatVirtualTime } from '../../../../utils/format'
 import { ScenarioCoverageTable } from './ScenarioCoverageTable'
 
 export function ScenarioResultPanel({ result, onExportJunit, junitPending }: { result: ScenarioResult; onExportJunit: () => void; junitPending: boolean }) {
   const json = `${JSON.stringify(result, null, 2)}\n`
-  const download = () => { const url = URL.createObjectURL(new Blob([json], { type: 'application/json' })); const link = document.createElement('a'); link.href = url; link.download = `${result.scenario_id}.result.json`; link.click(); URL.revokeObjectURL(url) }
+  const download = () => downloadFile(json, `${result.scenario_id}.result.json`)
   return (
     <section className="scenario-result-panel" aria-label="Scenario result">
       <div className="scenario-result-summary">

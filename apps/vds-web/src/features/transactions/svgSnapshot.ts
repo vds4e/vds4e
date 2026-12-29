@@ -1,3 +1,5 @@
+import { downloadFile } from '../../utils/download'
+
 const COPIED_PROPERTIES = [
   'fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap',
   'stroke-linejoin', 'stroke-opacity', 'opacity', 'font-family', 'font-size', 'font-weight',
@@ -48,11 +50,7 @@ export function downloadSvgRegionAsPng(
     context.drawImage(image, 0, 0, width, height)
     canvas.toBlob((pngBlob) => {
       if (!pngBlob) return
-      const link = document.createElement('a')
-      link.href = URL.createObjectURL(pngBlob)
-      link.download = fileName
-      link.click()
-      URL.revokeObjectURL(link.href)
+      downloadFile(pngBlob, fileName)
     }, 'image/png')
     URL.revokeObjectURL(url)
   }

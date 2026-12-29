@@ -51,7 +51,7 @@ export function DeviceFlows({ deviceId }: { deviceId: string }) {
       title="Behavior Model"
     >
       {packagedFlow.isPending && !localFlow && <AsyncState kind="loading" title="Loading packaged behavior model" />}
-      {loadError && <AsyncState detail={loadError.message} kind="error" title="Behavior model unavailable" />}
+      {loadError && <AsyncState detail={loadError.message} kind="error" onRetry={() => void packagedFlow.refetch()} title="Behavior model unavailable" />}
       {!packagedFlow.isPending && !item && !loadError && (
         <AsyncState
           detail={<>No behavior model is defined for <code>{deviceId}</code>. <Link className="inline-link" to={editorLink}>Create the runtime logic</Link> in the visual editor.</>}

@@ -27,12 +27,13 @@ function wireSummary(command: DeviceCommand) {
 interface DeviceCommandConsoleProps {
   commands?: DeviceCommand[]
   errorMessage?: string
+  onRetry: () => void
   isLoading: boolean
   onSelect: (name: string) => void
   selectedName?: string
 }
 
-export function DeviceCommandConsole({ commands, errorMessage, isLoading, onSelect, selectedName }: DeviceCommandConsoleProps) {
+export function DeviceCommandConsole({ commands, errorMessage, isLoading, onRetry, onSelect, selectedName }: DeviceCommandConsoleProps) {
   const [filter, setFilter] = useState('')
   const visible = useMemo(() => {
     const term = filter.trim().toLowerCase()
@@ -67,7 +68,7 @@ export function DeviceCommandConsole({ commands, errorMessage, isLoading, onSele
       title="Commands"
     >
       {isLoading && <AsyncState kind="loading" title="Loading commands" />}
-      {errorMessage && <AsyncState detail={errorMessage} kind="error" title="Commands unavailable" />}
+      {errorMessage && <AsyncState detail={errorMessage} kind="error" onRetry={onRetry} title="Commands unavailable" />}
       {!isLoading && !errorMessage && !commands?.length && <AsyncState kind="empty" title="No commands defined" />}
       {commands && commands.length > 0 && (
         <div aria-label="Command table" className="dv-table-scroll" onKeyDown={moveSelection} role="region" tabIndex={0}>

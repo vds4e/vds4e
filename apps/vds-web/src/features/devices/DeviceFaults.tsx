@@ -4,11 +4,13 @@ import { AsyncState } from '../../components/AsyncState'
 import { Panel } from '../../components/Panel'
 import type { Fault } from '../../types/api'
 import { humanize } from '../../utils/format'
+import { rowActivation } from '../../utils/rowActivation'
 
 interface DeviceFaultsProps {
   faults: Fault[]
   isLoading: boolean
   errorMessage?: string
+  onRetry: () => void
   toggleErrorMessage?: string
   isToggling: boolean
   onToggle: (fault: Fault) => void
@@ -17,7 +19,7 @@ interface DeviceFaultsProps {
 }
 
 /** Fault profiles for one device: a compact table with arm/disarm toggles. */
-export function DeviceFaults({ faults, isLoading, errorMessage, toggleErrorMessage, isToggling, onToggle, selectedId, onSelect }: DeviceFaultsProps) {
+export function DeviceFaults({ faults, isLoading, errorMessage, onRetry, toggleErrorMessage, isToggling, onToggle, selectedId, onSelect }: DeviceFaultsProps) {
   const armed = faults.filter((fault) => fault.enabled).length
   return (
     <Panel
@@ -28,7 +30,7 @@ export function DeviceFaults({ faults, isLoading, errorMessage, toggleErrorMessa
       title="Fault profiles"
     >
       {isLoading && <AsyncState kind="loading" title="Loading faults" />}
-      {errorMessage && <AsyncState detail={errorMessage} kind="error" title="Faults unavailable" />}
+      {errorMessage && <AsyncState detail={errorMessage} kind="error" onRetry={onRetry} title="Faults unavailable" />}
       {!isLoading && !errorMessage && faults.length === 0 && <AsyncState kind="empty" title="No faults defined for this device" />}
       {toggleErrorMessage && <div className="inline-alert error" role="alert"><strong>Fault update failed</strong>&nbsp;{toggleErrorMessage}</div>}
       {faults.length > 0 && (
@@ -43,7 +45,7 @@ export function DeviceFaults({ faults, isLoading, errorMessage, toggleErrorMessa
                   aria-selected={fault.id === selectedId}
                   className={`clickable${fault.id === selectedId ? ' selected' : ''}${fault.enabled ? ' dv-fault-armed' : ''}`}
                   key={fault.id}
-                  onClick={() => onSelect(fault.id)}
+                  {...rowActivation(() => onSelect(fault.id))}
                 >
                   <td className="dv-col-toggle">
                     <button

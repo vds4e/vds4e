@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useEventStore } from '../../stores/eventStore'
 import { useSessionTransactions } from '../../hooks/useSessionTransactions'
+import { testDevice } from '../../test/fixtures'
 import { jsonResponse, renderRoute } from '../../test/render'
 import type { Adapter, Device } from '../../types/api'
 import { FirstRunChecklist, FirstRunReopenButton } from './FirstRunChecklist'
@@ -48,8 +49,8 @@ const uartLoaded: Adapter = {
 }
 
 const defaultDevices: Device[] = [
-  { id: 'micron-mt25ql256aba8esf-0sit', bus: 'spi', state: 'ready', name: 'Micron MT25QL256' },
-  { id: 'generic-uart-responder', bus: 'uart', state: null, name: 'Generic UART Responder' },
+  testDevice({ id: 'micron-mt25ql256aba8esf-0sit', bus: 'spi', state: 'ready', name: 'Micron MT25QL256' }),
+  testDevice({ id: 'generic-uart-responder', bus: 'uart', state: null, name: 'Generic UART Responder' }),
 ]
 
 function stubApi({

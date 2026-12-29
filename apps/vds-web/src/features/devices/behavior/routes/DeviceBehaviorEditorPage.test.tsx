@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { testDevice } from '../../../../test/fixtures'
 import { jsonResponse, renderRoute } from '../../../../test/render'
 import { localFlowRepository } from '../../../flows/serialization/localFlowRepository'
 import type { FlowDocument } from '../../../flows/types/flow'
@@ -28,7 +29,7 @@ function installApi({ applied = false, reject = false, readOnlyAction = false } 
       if (readOnlyAction) flow.nodes[0].data.entry_actions = ['temp_msb', 'temp_lsb'].map((register) => ({ kind: 'set_register', register, value: '0x10' }))
       return jsonResponse(running ? { ...flow, metadata: { ...flow.metadata, applied: true } } : flow)
     }
-    if (url === '/api/v1/devices') return jsonResponse([{ id: 'sensor', bus: 'spi', state: 'ready' }])
+    if (url === '/api/v1/devices') return jsonResponse([testDevice({ id: 'sensor', bus: 'spi', state: 'ready' })])
     if (url.endsWith('/registers')) return jsonResponse(['temp_msb', 'temp_lsb'].map((name, address) => ({ name, address, width_bits: 8, access: 'ro', value: 0 })))
     if (url.endsWith('/state')) return jsonResponse({ device_id: 'sensor', state: 'ready' })
     throw new Error(`Unexpected request ${init?.method ?? 'GET'} ${url}`)
@@ -89,15 +90,15 @@ describe('device behavior editor page', () => {
 
   it('restores the packaged flow after confirmation', async () => {
     const { sent } = installApi({ applied: true })
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
     await openEditor()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Restore packaged flow' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(sent('DELETE')).toHaveLength(0)
     await userEvent.click(screen.getByRole('button', { name: 'Restore packaged flow' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Restore' }))
 
     expect(await screen.findByText(/restarted with its packaged behavior/)).toBeInTheDocument()
-    expect(confirm).toHaveBeenCalledTimes(2)
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Restore packaged flow' })).not.toBeInTheDocument())
   })
 })
