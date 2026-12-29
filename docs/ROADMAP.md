@@ -36,7 +36,7 @@ before implementation begins.
 
 ## Device library and registry
 
-Experimental on `main`, not yet published: packing, pushing, pulling and
+Experimental since v0.2.0, with no public package yet: packing, pushing, pulling and
 installing packages as OCI artifacts
 ([ADR 0015](adr/0015-distribute-device-packages-as-oci-artifacts.md)). Remaining
 work:

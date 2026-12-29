@@ -9,12 +9,16 @@ Debian 12, and derivatives that identify one of those bases in
 systems, including Debian 13 and Ubuntu releases that ship `libfuse3-4` in
 place of `libfuse3-3`.
 
-## Installer script from a local checkout
+## Installer script
 
-The short installer address `https://get.vds4e.dev` is planned. For a released
-package, follow the [manual installation](#download-and-install-the-package-manually).
-If your checkout includes the installer, review it and preview the installation
-from the repository root:
+Install the latest release:
+
+```sh
+curl -fsSL https://vds4e.dev/install.sh | bash
+```
+
+The address redirects to `scripts/install.sh` in this repository. To review the
+script and preview the installation first, run it from a checkout:
 
 ```sh
 less scripts/install.sh
@@ -28,15 +32,16 @@ default and verifies the downloaded package before calling APT. If GitHub
 rate-limits the release lookup, retry later or specify a published tag with
 `--version`.
 
-To select a specific published version, run:
+Only the latest release keeps its package files. To name the version explicitly,
+run:
 
 ```sh
-bash scripts/install.sh --version v0.1.2
+bash scripts/install.sh --version v0.2.0
 ```
 
 | Option | Effect |
 | --- | --- |
-| `--version VERSION` | Select a release such as `0.1.2` or `v0.1.2`. |
+| `--version VERSION` | Select a release such as `0.2.0` or `v0.2.0`. |
 | `--yes` | Skip confirmation. Use this for unattended installs. |
 | `--dry-run` | Download and verify the package, simulate the APT transaction, and print the privileged commands without running them. The temporary package path is removed when the script exits. |
 | `--verbose` | Show download URLs, APT simulation output, and commands. |
@@ -53,14 +58,13 @@ succeeds without prompting. Requests for older releases are refused.
 
 Choose a tag on [GitHub Releases](https://github.com/vds4e/vds4e/releases).
 Use the same version for the package and its checksum. The following example
-uses Bash and accepts the bare filenames in current checksums as well as the
-absolute build path recorded in the v0.1.2 checksum.
+uses Bash and accepts a bare filename or a path in the checksum file.
 
 ```bash
 (
   set -euo pipefail
   export LC_ALL=C
-  version=0.1.2
+  version=0.2.0
   asset="vds4e_${version}_amd64.deb"
   url="https://github.com/vds4e/vds4e/releases/download/v$version"
   for file in "$asset" "$asset.sha256"; do
@@ -87,7 +91,8 @@ absolute build path recorded in the v0.1.2 checksum.
 
 ## Run, upgrade, and uninstall
 
-Run `vds4e` and open [the web workbench](http://127.0.0.1:8080/).
+Run `vds4e` and open [the web workbench](http://127.0.0.1:8080/). If another
+program uses port 8080, run `vds4e --control-address 127.0.0.1:8090` instead.
 If `vds-cli --help` lists `doctor`, run `vds-cli doctor` for host readiness
 checks. To opt into systemd service startup, run
 `sudo systemctl enable --now vds4e`.

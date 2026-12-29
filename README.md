@@ -146,7 +146,7 @@ uart_ping /dev/pts/N
 
 SPI, I²C, GPIO and Ethernet follow the same create, bind and load steps and need
 host kernel support and authorization; see
-[Host adapters](docs/guides/adapters.md). On `main`,
+[Host adapters](docs/guides/adapters.md).
 `vds-cli doctor [--json]` checks the host for what is missing without changing
 it.
 
@@ -244,13 +244,13 @@ a hardware description and must be reviewed and completed by the model author.
 ## Faults and scenarios
 
 [Scenarios](docs/development/scenario-format.md) are YAML files in a device package: reset, SPI transfers, clock
-advance, fault enable and disable, assertions and event waits. On `main` they
-also have `send_i2c`.
+advance, fault enable and disable, assertions and event waits. They also
+have `send_i2c`.
 
 Fault definitions target a command, register, device or state, trigger always,
 on the first N, every Nth or an exact operation, and can time out, delay, return
-an error, drop, corrupt a response, or force or stick a register value. On
-`main`, generic I²C register devices support faults too.
+an error, drop, corrupt a response, or force or stick a register value. Generic
+I²C register devices support faults too.
 
 Headless runs use a manual virtual clock, so timed operations reproduce
 independently of host speed. The live server uses a real-time clock and is
@@ -265,7 +265,7 @@ Signal outputs can be wired to GPIO lines with a
 
 `vds-cli scenario run` needs no server, Web UI or privileges, returns a non-zero
 exit status on failure and writes JSON and [JUnit](docs/development/junit-export.md)
-reports. On `main`, results also report
+reports. Results also report
 [scenario coverage](docs/development/scenario-coverage.md) of the declared
 commands, registers, states, transitions and faults. Coverage is informational
 and does not fail a run.

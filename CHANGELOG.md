@@ -7,6 +7,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Transactions can be filtered by hexadecimal bytes. The bytes must follow each
+  other within TX or within RX; the JSON export contains only the matches.
+
+- Behavior flows run on generic I2C register devices, so a sensor register can
+  change over time.
+- **Apply to device** in the behavior editor runs an edited flow without a server
+  restart (`PUT /api/v1/devices/{id}/flow`); **Restore packaged** undoes it.
+- `vds-server --control-address` and `VDS_CONTROL_PORT` for `run.sh` and `dev.sh`
+  choose another control port.
+- A Timer, Delay, Timeout or Interval node can start a state: State → Timer →
+  State.
+- The flow editor says why a connection was refused, for example from a NOT to a
+  State.
+
+### Changed
+- Scheduled device events run at their deadline without a topology, and appear in
+  the event stream.
+- A behavior flow on a device runtime that cannot run it is a load error.
+- A behavior flow with a timing node of zero duration is a load error.
+- Web UI pages use the full width; panels are separated by a line instead of
+  differing gaps.
+- An occupied control port is reported with the address and the option to change
+  it. The systemd service no longer restarts in a loop in that case.
+- `GET /api/v1/runs/{run_id}/result` and `/result/junit` answer
+  `run_without_result` with the reason when a run ended without a result.
+  `run_not_complete` now only means that the run is still going.
+- A cancelled scenario run reports the result `skipped` instead of `passed`.
+- `vds-cli device-package list` no longer falls back to the token owner's
+  packages, and `package install` says when it could not register a package in
+  the server configuration.
+
+### Fixed
+- The behavior editor lists the errors found with the device's registers under
+  Problems, not only their number.
+- The behavior editor's Test view marked every successful state transition as
+  failed.
+- Loading an I2C adapter is refused when `/dev/i2c-N` already exists, so it can
+  no longer take over a host bus or report a foreign node as its own.
+- An adapter whose helper could not be stopped stays loaded and can be unloaded
+  again, instead of being reported as unloaded.
+- Ethernet TAP start failures show the helper's message instead of always
+  asking for privileges.
+- The UART adapter no longer uses a full CPU core after an application closes
+  the PTY.
+- A rejected SPI wire configuration no longer counts as a transaction in flight.
+- A client that resumes the event stream before the retained events receives the
+  documented resynchronization notice.
+- The Web UI showed version 0.1.2 in the 0.2.0 package.
+- A refused package upload names the missing registry write access.
+- Web UI: an unattached SPI device is no longer shown as assigned; a failed
+  reassignment restores the previous one; failed local saves keep the document
+  unsaved; blocked UART and Ethernet adapters, unreadable snapshots, a lost event
+  stream and failed copies are reported; signal scopes and waveform exports are
+  marked as synthesized.
+
 ## [0.2.0] - 2026-12-28
 
 ### Added
