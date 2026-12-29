@@ -30,4 +30,15 @@ When to validate is set by [AGENTS.md](../../../AGENTS.md#test-execution-cadence
 - A web test timeout: run that file alone (`npm --prefix apps/vds-web run test:run -- <file>`). If it passes alone, report both results; if it times out again, or keeps recurring, investigate it as a defect instead of blaming load.
 - The toolchain is pinned in `rust-toolchain.toml`; `device_docs.py` needs PyYAML and the installer lint requires ShellCheck.
 
+Before a push, `cargo clippy` must have passed on the exact commit being pushed: two
+consecutive pushes to `main` failed on a function that had grown past the
+`too_many_lines` limit. Split such a function; do not raise the limit.
+CI stops at Clippy, so a red Clippy step can hide failing tests behind it.
+Workflow changes need `--rust` too: `apps/vds-server/tests/publication.rs` checks
+the release and publish workflows.
+
+When `adapters/` or `device-models/examples/` changed, run
+`tools/sync_mirrors.py` to update the sibling `adapters` and `devices`
+repositories; `--check` also compares the registry catalog with the manifests.
+
 Not covered: the root build (`./configure`, `./build.sh`), and the privileged ABI tests, which run only on request ([vds4e-adapter-validation](../vds4e-adapter-validation/SKILL.md)). CI does not build the GPIO example, so a change there needs the root build.

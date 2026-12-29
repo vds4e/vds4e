@@ -57,6 +57,10 @@ The `.sha256` file must name the bare file. Copy the package and checksum into a
 parsing block from [Installing a release](../../../docs/guides/installation.md#download-and-install-the-package-manually)
 against the same two files.
 
+## GHCR status
+
+Packages are published by a separate, manual workflow; its failure does not affect the Debian release. Read the last run with `gh run list -w publish-device-packages.yml`. Without a token, compare the answer of `https://ghcr.io/token?scope=repository:vds4e/vds4e-<id>:pull&service=ghcr.io` with that for a name that cannot exist: a token means public, `UNAUTHORIZED` suggests an existing private package, `DENIED` is also the answer for a missing one. Causes and the fix for "denied write access": [Releases](../../../docs/guides/releases.md#device-packages).
+
 ## Limits and report
 
 Extraction does not test maintainer scripts, the systemd unit, installation on a clean system or upgrade. Test those in a disposable VM, container or chroot for each supported base, including an upgrade from the published version with an edited `/etc/vds4e/vds-server.yaml`; else list them as not verified. Never extract with `dpkg-deb -x` onto a root filesystem: it replaces the `/lib` link. Report: package name and size, checksum result, one row per check, and a release / no-release recommendation with blockers.

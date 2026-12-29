@@ -36,3 +36,7 @@ The obligations are in [CONTRIBUTING](../../../CONTRIBUTING.md#documentation-exp
 1. Run `.agents/skills/vds4e-precommit/check.sh --docs` (links, anchors, missing READMEs, generated tables).
 2. Compare README tables with `device-models/examples/`, `adapters/`, `examples/` and `vds-cli --help`. The checker does not.
 3. `CHANGELOG.md` records the change under Unreleased; after a release, move the *on `main`* marks and the version in install commands.
+
+## Isolated workbench for screenshots and visual checks
+
+A plain `vds-server` restores the user's adapters, may ask for authorization and writes to `~/.vds4e`. Set `HOME`, `VDS4E_ADAPTER_STATE` and `VDS4E_DEVICE_STORE` to scratch paths, and use a scratch `unix_socket` and a free `control_address`. `VDS4E_WEB_ROOT` is `build/web`; `apps/vds-web/dist` may hold an old build. Start a packaged scenario to get traffic.

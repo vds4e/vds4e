@@ -30,6 +30,7 @@ if [ $want_changed -eq 1 ]; then
     [ -z "$f" ] && continue
     case "$f" in
       crates/*|apps/vds-server/*|apps/vds-cli/*|config/*|schemas/*|Cargo.*) want_rust=1 ;;
+      .github/workflows/*) want_rust=1 ;; # tests/publication.rs reads the workflows
       apps/vds-web/*) want_web=1 ;;
       examples/*) want_native=1 ;;
       adapters/*/*.c|adapters/*/*.h|adapters/*/CMakeLists.txt) want_native=1; want_asan=1 ;;
@@ -60,7 +61,7 @@ adapter() { # adapter <name> <build dir> <extra C and linker flags>
 
 quality_guardrails() {
   python3 - <<'PY'
-import pathlib, re, sys, yaml
+import json, pathlib, re, sys, yaml
 
 errors = []
 root = pathlib.Path(".")
@@ -91,6 +92,16 @@ for ts in sorted((root / "apps/vds-web/src").rglob("*.ts*")):
 # 4. No third-party unverified distributor JPEGs in device-models/examples.
 for jpg in sorted((root / "device-models/examples").rglob("*.jpg")):
     errors.append(f"{jpg}: unverified JPEG asset in bundled device-models")
+
+# 5. One version: the Web UI shows the one in package.json.
+versions = {
+    "Cargo.toml": re.search(r'\[workspace\.package\][^\[]*?^version = "([^"]+)"', (root / "Cargo.toml").read_text(), re.M | re.S)[1],
+    "apps/vds-web/package.json": json.loads((root / "apps/vds-web/package.json").read_text())["version"],
+    "apps/vds-web/package-lock.json": json.loads((root / "apps/vds-web/package-lock.json").read_text())["version"],
+    ".github/release-version": (root / ".github/release-version").read_text().strip(),
+}
+if len(set(versions.values())) != 1:
+    errors.append(f"versions differ: {versions}")
 
 if errors:
     for err in errors:
