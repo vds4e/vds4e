@@ -95,10 +95,11 @@ session. The VDS4E server and Web UI still run as your normal user. Use
 
 If the packaged `vds4e` service is running, `./run.sh` stops it first, because both
 use the same data socket and device names, and starts it again when the
-workspace ends. It uses the control port from `/etc/vds4e/vds-server.yaml`, if that file
-exists.
+workspace ends. If `/etc/vds4e/vds-server.yaml` exists, the Web UI and the
+forwarded API use its port, for example 8090, and the server itself listens on the
+next one.
 
-The script starts:
+Without that file, the script starts:
 
 - Web UI: `http://127.0.0.1:4174`
 - Control API: `http://127.0.0.1:8080/api/v1/health`

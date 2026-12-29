@@ -41,14 +41,19 @@ case "$ADAPTER_AUTH" in
 esac
 
 # The packaged service uses the same data socket and device names, so it stops
-# while the workspace runs. Its control port is then free for the workspace.
+# while the workspace runs. Its port is then free for the workspace.
 SERVICE=vds4e.service
 SERVICE_CONFIG="${VDS4E_SERVICE_CONFIG:-/etc/vds4e/vds-server.yaml}"
 DATA_SOCKET=/tmp/vds4e.sock
 
-if [[ -z "${VDS_CONTROL_PORT:-}" && -r "$SERVICE_CONFIG" ]]; then
-  VDS_CONTROL_PORT="$(sed -nE 's/^[[:space:]]*control_address:.*:([0-9]+)["'"'"']?[[:space:]]*(#.*)?$/\1/p' "$SERVICE_CONFIG" | head -n 1)"
-  export VDS_CONTROL_PORT="${VDS_CONTROL_PORT:-8080}"
+# The Web UI takes the address of the service. It forwards the API, which listens
+# on the next port.
+if [[ -r "$SERVICE_CONFIG" ]]; then
+  service_port="$(sed -nE 's/^[[:space:]]*control_address:.*:([0-9]+)["'"'"']?[[:space:]]*(#.*)?$/\1/p' "$SERVICE_CONFIG" | head -n 1)"
+  if [[ -n "$service_port" ]]; then
+    export VDS_WEB_PORT="${VDS_WEB_PORT:-$service_port}"
+    export VDS_CONTROL_PORT="${VDS_CONTROL_PORT:-$((service_port + 1))}"
+  fi
 fi
 
 # Starts the service again after the workspace has ended. It runs as root in its

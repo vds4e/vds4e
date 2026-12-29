@@ -45,8 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stores the user. Members of the new `vds4e` system group can open them too;
   removing or purging the package keeps the group.
 - An upgrade of the Debian package restarts a running service.
-- `run.sh` stops the packaged service while the workspace runs, uses its control
-  port and starts it again at the end.
+- `run.sh` stops the packaged service while the workspace runs, shows the Web UI on
+  the service's port and starts the service again at the end.
 - The devices API returns the name, model and source package of each device.
 - The Debian package installs a desktop tray icon that starts at login, shows
   the system service status, and offers start, stop, restart, and quit controls.

@@ -33,11 +33,11 @@ exec 9>"$TMPDIR/vds4e-dev-$UID.lock"
 flock -n 9 || exit 9
 trap 'exit 130' INT TERM
 (trap '' INT TERM HUP; tail --pid=$$ -s 0.1 -f /dev/null; sleep 0.5; echo "server ended" >> "$STATE/calls") &
-echo "dev ${VDS_CONTROL_PORT:-default}" >> "$STATE/calls"
+echo "dev ${VDS_WEB_PORT:-default} ${VDS_CONTROL_PORT:-default}" >> "$STATE/calls"
 [ -z "$WAIT" ] || { sleep 30 9>&- & wait $!; }
 exit 3
 """
-TAKEOVER = ["stop", "dev 8090", "server ended", "start"]
+TAKEOVER = ["stop", "dev 8090 8091", "server ended", "start"]
 
 
 class Workspace(unittest.TestCase):
@@ -103,7 +103,7 @@ class Workspace(unittest.TestCase):
     def test_ctrl_c_and_its_repetition(self):
         self.activate()
         process = self.start(WAIT="1")
-        self.wait_for("dev 8090")
+        self.wait_for("dev 8090 8091")
         for _ in range(2):
             os.killpg(process.pid, signal.SIGINT)
         self.assertEqual(process.wait(15), 130)
@@ -115,7 +115,7 @@ class Workspace(unittest.TestCase):
                 (self.directory / "calls").unlink(missing_ok=True)
                 self.activate()
                 process = self.start(WAIT="1")
-                self.wait_for("dev 8090")
+                self.wait_for("dev 8090 8091")
                 process.send_signal(number)
                 process.wait(15)
                 self.assert_taken_over()
@@ -125,7 +125,7 @@ class Workspace(unittest.TestCase):
         master, terminal = pty.openpty()
         process = self.start(terminal=terminal, WAIT="1")
         os.close(terminal)
-        self.wait_for("dev 8090")
+        self.wait_for("dev 8090 8091")
         os.close(master)
         process.wait(15)
         self.assert_taken_over()
@@ -143,19 +143,19 @@ class Workspace(unittest.TestCase):
         self.assertEqual(self.start().wait(15), 3)
         self.wait_for("server ended")
         time.sleep(0.5)
-        self.assertEqual(self.calls(), ["dev 8090", "server ended"])
+        self.assertEqual(self.calls(), ["dev 8090 8091", "server ended"])
 
     def test_the_port_can_be_chosen_and_has_a_default(self):
         self.assertEqual(self.start(VDS_CONTROL_PORT="9000").wait(15), 3)
         self.wait_for("server ended")
         self.config.unlink()
         self.assertEqual(self.start().wait(15), 3)
-        self.wait_for("dev default")
+        self.wait_for("dev default default")
         deadline = time.monotonic() + 15
         while self.calls().count("server ended") < 2:
             self.assertLess(time.monotonic(), deadline)
             time.sleep(0.01)
-        self.assertEqual(self.calls()[::2], ["dev 9000", "dev default"])
+        self.assertEqual(self.calls()[::2], ["dev 8090 9000", "dev default default"])
 
 
 if __name__ == "__main__":
