@@ -31,6 +31,7 @@ jobs:
 
       - name: Publish all example device packages
         env:
+          VDS_REGISTRY_TOKEN: ${{ secrets.VDS_REGISTRY_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY_OWNER: ${{ github.repository_owner }}
         run: scripts/publish-all-packages.sh "$REPOSITORY_OWNER"
