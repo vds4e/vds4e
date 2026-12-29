@@ -10,7 +10,6 @@
 .page.wfa-page > .page-body {
   display: grid;
   grid-template-rows: minmax(220px, 1fr) minmax(150px, 32%);
-  gap: var(--space-2);
   overflow: hidden;
 }
 

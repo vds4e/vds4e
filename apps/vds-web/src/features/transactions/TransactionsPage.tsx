@@ -181,7 +181,7 @@ export function TransactionsPage() {
         </div>
       </PageHeader>
 
-      <div className="page-body fill txa-body">
+      <div className="page-body fill panes">
         <Panel
           actions={(
             <button

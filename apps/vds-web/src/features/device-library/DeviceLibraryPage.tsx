@@ -270,7 +270,7 @@ export function DeviceLibraryPage() {
         </div>
       )}
 
-      <div className="page-body fill dl-body">
+      <div className="page-body fill">
         {loading && <AsyncState kind="loading" title="Loading device catalog" />}
         {!loading && tab === 'installed' && installedError && (
           <AsyncState
@@ -282,7 +282,7 @@ export function DeviceLibraryPage() {
           />
         )}
         {!loading && tab === 'installed' && !installedError && selected && (
-          <div className="dl-layout">
+          <div className="dl-layout panes">
             <DevicePackageList
               instances={instances}
               onSelect={setSelectedId}
@@ -316,7 +316,7 @@ export function DeviceLibraryPage() {
           />
         )}
         {!loading && tab === 'registry' && !registryError && selectedRegistry && (
-          <div className="dl-layout">
+          <div className="dl-layout panes">
             <RegistryPackageList
               installedIds={installedIds}
               installingId={installingId}

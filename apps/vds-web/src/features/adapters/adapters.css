@@ -1,6 +1,5 @@
 /* Adapters: host-integration topology (tree + inspector). Prefix: adp- */
-.adp-body { padding: var(--space-2); }
-.adp-layout { display: grid; flex: 1 1 auto; grid-template-columns: minmax(320px, 400px) minmax(0, 1fr); gap: var(--space-2); min-height: 0; }
+.adp-layout { display: grid; flex: 1 1 auto; grid-template-columns: minmax(320px, 400px) minmax(0, 1fr); min-height: 0; }
 .adp-tree-panel, .adp-inspector { min-height: 0; }
 
 /* ---------- Tree ---------- */

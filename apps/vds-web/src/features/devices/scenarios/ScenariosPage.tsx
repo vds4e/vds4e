@@ -282,7 +282,7 @@ export function ScenariosPage({ deviceId, embedded = false, localScenarios = [],
   return (
     <div className="page dv-scn-page">
       <PageHeader context={<code>{deviceId}</code>} title="Test Scenarios" />
-      <div className="page-body fill flush">
+      <div className="page-body fill">
         <div className="dv-scn">
           {list}
           {inspectorTarget ? createPortal(inspector, inspectorTarget) : inspector}

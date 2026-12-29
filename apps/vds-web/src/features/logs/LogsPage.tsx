@@ -227,7 +227,7 @@ export function LogsPage() {
         )}
       </PageHeader>
 
-      <div className="page-body fill flush">
+      <div className="page-body fill">
         <div className="logs-table">
           <div aria-hidden="true" className="logs-row logs-head">
             <span>#</span>

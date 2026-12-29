@@ -37,14 +37,14 @@ export function OverviewPage() {
       />
       <div className="page-body overview-body">
         {firstRun.visible && <FirstRunChecklist onDismiss={firstRun.dismiss} summary={firstRun.summary} />}
-        <div className="overview-top">
+        <div className="overview-top panes">
           <LiveDevicePath transactions={transactions} />
-          <div className="overview-side">
+          <div className="overview-side panes">
             <ScenarioRunPanel />
             <AttentionPanel transactions={transactions} />
           </div>
         </div>
-        <div className="overview-bottom">
+        <div className="overview-bottom panes">
           <RecentTransactionsPanel transactions={transactions} />
           <BusTimelinePanel transactions={transactions} />
         </div>

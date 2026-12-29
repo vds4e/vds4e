@@ -370,7 +370,7 @@ export function DevicesPage() {
         title="Devices"
       />
 
-      <div className="page-body fill flush">
+      <div className="page-body fill">
         <div className={`dv-workbench${deviceId ? '' : ' no-device'}`}>
           <DeviceInstanceList
             assignments={assignments}

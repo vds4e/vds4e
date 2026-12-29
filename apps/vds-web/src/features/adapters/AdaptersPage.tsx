@@ -167,8 +167,8 @@ export function AdaptersPage() {
           : 'Host bus adapters and Linux device nodes'}
         title="Adapters"
       />
-      <div className="page-body fill adp-body">
-        <div className="adp-layout">
+      <div className="page-body fill">
+        <div className="adp-layout panes">
           <Panel
             aria-label="Adapter topology"
             as="aside"

@@ -42,7 +42,6 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) 292px;
   grid-template-rows: minmax(170px, 1fr) minmax(300px, 44%);
-  gap: var(--space-2);
   overflow: hidden;
 }
 .txa-list { grid-column: 1; grid-row: 1; }

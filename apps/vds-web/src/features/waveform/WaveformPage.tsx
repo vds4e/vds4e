@@ -237,7 +237,7 @@ export function WaveformPage() {
         </div>
       </PageHeader>
 
-      <div className="page-body fill wfa-body">
+      <div className="page-body fill panes">
         <section aria-label="Waveform workspace" className={`panel wfa-workspace${sidebarOpen ? '' : ' no-channels'}`}>
           {sidebarOpen && (
             <ChannelList
