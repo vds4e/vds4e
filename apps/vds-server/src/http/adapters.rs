@@ -379,10 +379,11 @@ impl AdapterDriver for SystemEthernetTapDriver {
         if name != format!("vds{}", adapter.bus_number) {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(AdapterError::AuthorizationRequired(
-                "Ethernet TAP interface was not created; check /dev/net/tun and CAP_NET_ADMIN"
-                    .to_owned(),
-            ));
+            let mut stderr = String::new();
+            if let Some(mut output) = child.stderr.take() {
+                let _ = output.read_to_string(&mut stderr);
+            }
+            return Err(tap_startup_error(stderr.trim()));
         }
         if let Some(stderr) = child.stderr.take() {
             let adapter_id = adapter.id.clone();
@@ -426,12 +427,12 @@ impl AdapterDriver for SystemEthernetTapDriver {
         ))
     }
     fn unload(&self, adapter: &AdapterSnapshot) -> Result<(), AdapterError> {
-        if let Some(mut managed) = self
+        let mut children = self
             .children
             .lock()
-            .map_err(|_| AdapterError::Process("Ethernet adapter lock poisoned".to_owned()))?
-            .remove(&adapter.id)
-        {
+            .map_err(|_| AdapterError::Process("Ethernet adapter lock poisoned".to_owned()))?;
+        // The handle stays until the helper has stopped, so a failed unload can be retried.
+        if let Some(managed) = children.get_mut(&adapter.id) {
             if managed
                 .child
                 .try_wait()
@@ -458,8 +459,41 @@ impl AdapterDriver for SystemEthernetTapDriver {
                 }
             }
             let _ = managed.child.wait();
+            children.remove(&adapter.id);
         }
         Ok(())
+    }
+}
+
+/// The CUSE helper changes the owner of its node, so it must never find a foreign one there.
+/// The helper of a server that just stopped exits a moment later, so its node gets time to go.
+fn refuse_existing_node(path: &str) -> Result<(), AdapterError> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while Path::new(path).exists() {
+        if std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            continue;
+        }
+        return Err(AdapterError::Conflict(format!(
+            "'{path}' already exists; it may be a host I2C bus, so choose another bus number"
+        )));
+    }
+    Ok(())
+}
+
+/// The helper's own message decides whether privileges are the problem.
+fn tap_startup_error(stderr: &str) -> AdapterError {
+    if stderr.is_empty() || stderr.contains("not permitted") || stderr.contains("denied") {
+        AdapterError::AuthorizationRequired(format!(
+            "Ethernet TAP interface was not created; check /dev/net/tun and CAP_NET_ADMIN{}",
+            if stderr.is_empty() {
+                String::new()
+            } else {
+                format!(": {stderr}")
+            }
+        ))
+    } else {
+        AdapterError::Process(format!("Ethernet TAP helper failed to start: {stderr}"))
     }
 }
 
@@ -601,12 +635,12 @@ impl AdapterDriver for SystemUartPtyDriver {
     }
 
     fn unload(&self, adapter: &AdapterSnapshot) -> Result<(), AdapterError> {
-        if let Some(mut managed) = self
+        let mut children = self
             .children
             .lock()
-            .map_err(|_| AdapterError::Process("UART adapter lock is poisoned".to_owned()))?
-            .remove(&adapter.id)
-        {
+            .map_err(|_| AdapterError::Process("UART adapter lock is poisoned".to_owned()))?;
+        // The handle stays until the helper has stopped, so a failed unload can be retried.
+        if let Some(managed) = children.get_mut(&adapter.id) {
             if managed
                 .child
                 .try_wait()
@@ -620,6 +654,7 @@ impl AdapterDriver for SystemUartPtyDriver {
                 })?;
             }
             let _ = managed.child.wait();
+            children.remove(&adapter.id);
         }
         Ok(())
     }
@@ -1141,6 +1176,8 @@ impl AdapterDriver for SystemI2cCuseDriver {
                 self.executable.display()
             )));
         }
+        let path = Self::bus_path(adapter);
+        refuse_existing_node(&path)?;
         if !Path::new("/dev/cuse").exists() {
             SystemCuseDriver::authorize_cuse()?;
         }
@@ -1180,7 +1217,6 @@ impl AdapterDriver for SystemI2cCuseDriver {
             device_id: adapter.id.clone(),
             privileged,
         };
-        let path = Self::bus_path(adapter);
         let deadline = Instant::now() + Duration::from_secs(120);
         while !Path::new(&path).exists() {
             if let Some(status) = managed.child.try_wait().map_err(|error| {
@@ -1232,13 +1268,13 @@ impl AdapterDriver for SystemI2cCuseDriver {
     }
 
     fn unload(&self, adapter: &AdapterSnapshot) -> Result<(), AdapterError> {
-        if let Some(mut children) = self
+        let mut children = self
             .children
             .lock()
-            .map_err(|_| AdapterError::Process("I2C adapter lock is poisoned".to_owned()))?
-            .remove(&adapter.id)
-        {
-            SystemCuseDriver::stop_children(&mut children)?;
+            .map_err(|_| AdapterError::Process("I2C adapter lock is poisoned".to_owned()))?;
+        if let Some(managed) = children.get_mut(&adapter.id) {
+            SystemCuseDriver::stop_children(managed)?;
+            children.remove(&adapter.id);
         }
         Ok(())
     }
@@ -1493,13 +1529,13 @@ impl AdapterDriver for SystemGpioSimDriver {
     }
 
     fn unload(&self, adapter: &AdapterSnapshot) -> Result<(), AdapterError> {
-        let mut managed = self
+        let mut children = self
             .children
             .lock()
-            .map_err(|_| AdapterError::Process("GPIO adapter lock is poisoned".to_owned()))?
-            .remove(&adapter.id);
-        if let Some(managed) = managed.as_mut() {
+            .map_err(|_| AdapterError::Process("GPIO adapter lock is poisoned".to_owned()))?;
+        if let Some(managed) = children.get_mut(&adapter.id) {
             Self::stop_chip(managed)?;
+            children.remove(&adapter.id);
         }
         Ok(())
     }
@@ -2580,6 +2616,64 @@ mod tests {
         fn unload(&self, _adapter: &AdapterSnapshot) -> Result<(), AdapterError> {
             Ok(())
         }
+    }
+
+    #[test]
+    fn tap_startup_errors_name_the_real_cause() {
+        for denied in ["", "TUNSETIFF: Operation not permitted"] {
+            assert!(matches!(
+                tap_startup_error(denied),
+                AdapterError::AuthorizationRequired(_)
+            ));
+        }
+        let error = tap_startup_error("could not connect to VDS4E Unix socket");
+        assert!(
+            matches!(&error, AdapterError::Process(message) if message.contains("Unix socket"))
+        );
+    }
+
+    #[test]
+    fn i2c_never_takes_over_an_existing_device_node() {
+        let mut adapter = AdapterSnapshot::spi("i2c0".to_owned(), "I2C 0".to_owned(), 0, None);
+        // Any path that exists on the test host stands in for a host I2C bus.
+        let error = refuse_existing_node("/dev/null").expect_err("node exists");
+        assert!(matches!(error, AdapterError::Conflict(_)));
+        adapter.bus_number = u16::MAX;
+        assert!(refuse_existing_node(&SystemI2cCuseDriver::bus_path(&adapter)).is_ok());
+    }
+
+    #[test]
+    fn i2c_waits_for_the_node_of_a_stopped_server() {
+        let node = std::env::temp_dir().join(format!("vds4e-old-node-{}", std::process::id()));
+        std::fs::write(&node, "").unwrap();
+        let stopping = node.clone();
+        let helper = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            std::fs::remove_file(stopping).unwrap();
+        });
+
+        assert!(refuse_existing_node(node.to_str().unwrap()).is_ok());
+        helper.join().unwrap();
+    }
+
+    #[test]
+    fn unloading_a_uart_adapter_stops_and_forgets_its_helper() {
+        let driver = SystemUartPtyDriver {
+            executable: PathBuf::new(),
+            socket_path: PathBuf::new(),
+            children: Mutex::new(HashMap::new()),
+        };
+        let adapter = AdapterSnapshot::spi("uart0".to_owned(), "UART 0".to_owned(), 0, None);
+        let child = Command::new("sleep").arg("60").spawn().expect("sleep");
+        driver.children.lock().expect("lock").insert(
+            adapter.id.clone(),
+            ManagedUartPty {
+                child,
+                device_path: "/dev/pts/7".to_owned(),
+            },
+        );
+        driver.unload(&adapter).expect("unload");
+        assert!(driver.children.lock().expect("lock").is_empty());
     }
 
     #[test]

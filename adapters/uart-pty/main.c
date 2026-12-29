@@ -7,6 +7,7 @@
 #include <sys/select.h>
 #include <sys/stat.h>
 #include <termios.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "adapter_bridge.h"
@@ -96,7 +97,13 @@ int main(int argc, char **argv) {
 
 		uint8_t tx[BUFFER_SIZE];
 		const ssize_t received = read(master, tx, sizeof(tx));
-		if (received < 0 && (errno == EINTR || errno == EIO)) continue;
+		if (received < 0 && errno == EIO) {
+			/* No application has the slave open; select() would return at once. */
+			const struct timespec pause = { .tv_sec = 0, .tv_nsec = 50000000L };
+			(void) nanosleep(&pause, NULL);
+			continue;
+		}
+		if (received < 0 && errno == EINTR) continue;
 		if (received <= 0) continue;
 		uint8_t rx[BUFFER_SIZE];
 		size_t rx_length = 0U;
