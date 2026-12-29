@@ -126,16 +126,15 @@ With `vds4e` running, create a UART adapter, bind the bundled responder and load
 it (the same steps are available on the **Adapters** page):
 
 ```shell
-API=http://127.0.0.1:8080/api/v1
-curl -s -H 'content-type: application/json' $API/adapters \
-  -d '{"id":"uart0","name":"UART 0","bus_type":"uart","bus_number":0}'
-curl -s -H 'content-type: application/json' $API/adapters/uart0/bindings \
-  -d '{"device_id":"generic-uart-responder","endpoint":0}'
-curl -s -X POST $API/adapters/uart0/load
+vds-cli adapter create uart0 --bus uart --bus-number 0
+vds-cli adapter bind uart0 generic-uart-responder
+vds-cli adapter load uart0
 ```
 
-The last response reports `"device_path": "/dev/pts/N"`. Point the example
-client at that path. From source, build it with
+The last command prints the device path, `/dev/pts/N`. `vds-cli adapter` is newer
+than v0.2.0; with that release use the page or the
+[control API](docs/guides/api.md#host-adapters). Point the example client at the
+printed path. From source, build it with
 `./examples/run_all.sh --build-only` and run
 `examples/generic-uart-embedded/uart_ping`:
 
@@ -235,9 +234,10 @@ connecting the peripheral's `irq` output (driven by bit 0 of a placeholder
 before the command succeeds. Pass `--include-disabled` to include
 `status = "disabled"` nodes.
 
-The `vds-importer` crate can also draft models from CMSIS-SVD register
-descriptions. Drafts are starting points: device behavior is not extracted from
-a hardware description and must be reviewed and completed by the model author.
+`vds-cli import svd` drafts I²C register packages from CMSIS-SVD files; see the
+[command-line guide](docs/guides/cli.md#import-hardware-descriptions). Drafts are
+starting points: device behavior is not extracted from a hardware description
+and must be reviewed and completed by the model author.
 
 </details>
 

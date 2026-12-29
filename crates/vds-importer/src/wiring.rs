@@ -117,6 +117,7 @@ impl VirtualBoardDraft {
                     format!("Line {offset}, driven by the host")
                 },
                 bitfields: vec![],
+                write_event: None,
             });
         }
         DeviceModel {
@@ -164,6 +165,7 @@ pub fn add_interrupt_output(model: &mut DeviceModel) {
         access: AccessType::Rw,
         description: "Draft interrupt level: bit 0 drives the irq output. Replace with the device's interrupt condition.".to_owned(),
         bitfields: vec![],
+        write_event: None,
     });
     device
         .signals

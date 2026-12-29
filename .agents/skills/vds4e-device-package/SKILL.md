@@ -11,7 +11,7 @@ Read first: the [Device Package SDK](../../../docs/development/device-package-sd
 2. **Scaffold** with `vds-cli device-package new` (syntax in the SDK).
 3. **Model from the datasheet**, not from what one driver happens to do: reset values, access modes including read-clear, commands, states, timed operations, faults. Cite title, revision and section in the package docs. Only publicly documented parts; copy no material that may not be redistributed.
 4. **Write scenarios** for every declared command, transition and fault. Take action names, field names, error codes and JSON shapes from the schemas and the code (`code()` in `crates/vds-core/src/device.rs`, `crates/vds-scenario/src/`), never from memory or prose.
-5. **Validate** with `cargo run -p vds-cli -- device-package validate <dir>`. This checks package integrity only; the runtime model contract is checked at load time.
+5. **Validate** with `cargo run -p vds-cli -- device-package validate <dir>`. This checks the manifest, loads the runtime model with its behavior flow, and starts the runtime driver. It does not run scenarios.
 6. **Execute every scenario on the real engine.** Schema-valid scenarios can still fail. With a configuration that lists the package:
 
    ```shell

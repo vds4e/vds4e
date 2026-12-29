@@ -144,11 +144,9 @@ cargo run --locked -p vds-cli -- device-package validate \
   device-models/local/tutorial-temp-sensor
 ```
 
-Validation checks the package contract and safe package-local paths.
-
-For an executable package, server startup is also important: structural package
-validation alone does not prove that a runtime driver exists. In this tutorial
-the selected `generic-i2c-register` driver is implemented.
+Validation checks the package contract, safe package-local paths and the runtime
+model. The first line of a valid package starts with `valid DevicePackage:`, and
+the model line ends with `(runtime validated)`.
 
 ## 5. Add the package to the server config
 
@@ -186,37 +184,16 @@ curl -sS \
 
 ## 6. Create a Linux I²C bus
 
-You can do this from the Web UI's adapter workflow, or directly through the
-control API.
+Use the Web UI's **Adapters** page, or `vds-cli adapter` in a second terminal.
 
-Create bus 90:
-
-```shell
-curl -sS -X POST http://127.0.0.1:8080/api/v1/adapters \
-  -H 'content-type: application/json' \
-  -d '{
-    "id": "tutorial-i2c90",
-    "name": "Tutorial I2C Bus",
-    "bus_type": "i2c",
-    "bus_number": 90
-  }' | jq
-```
-
-Attach the sensor at `0x48`. Adapter endpoints are JSON integers, therefore
-`0x48` is sent as decimal `72`:
+Create bus 90, attach the sensor at address `0x48` and load the adapter:
 
 ```shell
-curl -sS -X POST \
-  http://127.0.0.1:8080/api/v1/adapters/tutorial-i2c90/bindings \
-  -H 'content-type: application/json' \
-  -d '{"device_id":"tutorial-temp-sensor","endpoint":72}' | jq
-```
-
-Load the adapter:
-
-```shell
-curl -sS -X POST \
-  http://127.0.0.1:8080/api/v1/adapters/tutorial-i2c90/load | jq
+cargo run --locked -p vds-cli -- adapter create tutorial-i2c90 \
+  --bus i2c --bus-number 90 --name "Tutorial I2C Bus"
+cargo run --locked -p vds-cli -- adapter bind tutorial-i2c90 \
+  tutorial-temp-sensor --endpoint 0x48
+cargo run --locked -p vds-cli -- adapter load tutorial-i2c90
 ```
 
 The load step may require host authorization because the I²C adapter uses CUSE.

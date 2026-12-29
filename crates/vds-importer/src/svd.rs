@@ -6,7 +6,7 @@
 use std::{fs, path::Path};
 
 use serde::{Deserialize, Serialize};
-use vds_device_model::{DeviceDefinition, DeviceModel, I2cBusDefinition, SpiBusDefinition};
+use vds_device_model::{DeviceDefinition, DeviceModel, I2cBusDefinition};
 use vds_registers::{AccessType, BitFieldDefinition, RegisterDefinition};
 
 use crate::{
@@ -187,159 +187,164 @@ impl SvdPeripheral {
             .collect()
     }
 
-    /// Creates a schema-valid declarative `DeviceModel` stub based on this peripheral.
+    /// Drafts a declarative `DeviceModel` from the registers of this peripheral.
     ///
-    /// Supported `bus` types: `"i2c"`, `"spi"`, `"gpio"`.
+    /// Only `"i2c"` can be drafted: one register per byte, least significant
+    /// byte first, at the SVD offsets. The register address is as wide as the
+    /// highest offset needs. [`Self::undrafted_fields`] lists the bit fields a
+    /// draft leaves out.
     ///
     /// # Errors
-    /// Returns `ImporterError::Conversion` if the bus type or model is invalid.
-    #[allow(clippy::too_many_lines)]
+    /// Returns `ImporterError::Conversion` for another bus, a peripheral without
+    /// registers, or an offset beyond 32 bits.
     pub fn to_device_model(&self, bus: &str) -> Result<DeviceModel> {
-        let id = sanitize_identifier(&self.name);
-        let name = self
-            .description
-            .clone()
-            .unwrap_or_else(|| format!("{} Peripheral", self.name));
-
         match bus {
-            "i2c" => {
-                // Generic I2C register driver requires 8-bit width registers.
-                // We convert 16/32-bit registers into byte-wide registers.
-                let mut registers = Vec::new();
-                for reg in &self.registers {
-                    if reg.size == 8 {
-                        registers.push(reg.to_vds_register(None));
-                    } else {
-                        // Split into 8-bit chunks
-                        let bytes = usize::from(reg.size / 8);
-                        for byte_idx in 0..bytes {
-                            let shift = byte_idx * 8;
-                            let byte_val = (reg.reset_value >> shift) & 0xFF;
-                            let byte_name = if bytes == 1 {
-                                reg.name.clone()
-                            } else {
-                                format!("{}_{byte_idx}", reg.name)
-                            };
-                            let byte_offset =
-                                reg.address_offset + u64::try_from(byte_idx).unwrap_or(0);
-
-                            // Find matching bitfields in this byte range
-                            let mut byte_fields = Vec::new();
-                            let byte_start = u8::try_from(shift).unwrap_or(0);
-                            let byte_end = byte_start + 8;
-                            for f in &reg.fields {
-                                if f.lsb >= byte_start && (f.lsb + f.width) <= byte_end {
-                                    byte_fields.push(BitFieldDefinition {
-                                        name: f.name.clone(),
-                                        lsb: f.lsb - byte_start,
-                                        width: f.width,
-                                        access: f.access,
-                                        description: f.description.clone().unwrap_or_default(),
-                                        read_clear: false,
-                                    });
-                                }
-                            }
-
-                            registers.push(RegisterDefinition {
-                                name: byte_name,
-                                address: byte_offset,
-                                width_bits: 8,
-                                reset_value: byte_val,
-                                access: reg.access,
-                                description: reg.description.clone().unwrap_or_default(),
-                                bitfields: byte_fields,
-                            });
-                        }
-                    }
-                }
-
-                // Ensure at least one register exists for generic-i2c-register
-                if registers.is_empty() {
-                    registers.push(RegisterDefinition {
-                        name: "ID".to_string(),
-                        address: 0,
-                        width_bits: 8,
-                        reset_value: 0,
-                        access: AccessType::Ro,
-                        description: "Default identification register".to_string(),
-                        bitfields: vec![],
-                    });
-                }
-
-                let device = DeviceDefinition {
-                    id,
-                    name,
-                    bus: "i2c".to_string(),
-                    model: "generic-i2c-register".to_string(),
-                    spi: None,
-                    i2c: Some(I2cBusDefinition {
-                        register_address_bytes: 1,
-                        auto_increment: true,
-                        write_cycle_us: None,
-                        write_protect: false,
-                    }),
-                    gpio: None,
-                    uart: None,
-                    ethernet: None,
-                    commands: vec![],
-                    memory: None,
-                    registers,
-                    busy: None,
-                    state_machine: None,
-                    faults: vec![],
-                    signals: None,
-                    signal_bindings: vec![],
-                };
-
-                Ok(DeviceModel {
-                    schema_version: 1,
-                    device,
-                    signal_graph: None,
-                    package_root: None,
-                })
-            }
+            "i2c" => {}
             "spi" => {
-                let registers = self.to_vds_registers(false);
-                let device = DeviceDefinition {
-                    id,
-                    name,
-                    bus: "spi".to_string(),
-                    model: "generic-spi-command".to_string(),
-                    spi: Some(SpiBusDefinition {
-                        mode: 0,
-                        transfer_bits: 8,
-                        max_frequency_hz: Some(10_000_000),
-                        supports_dtr: false,
-                    }),
-                    i2c: None,
-                    gpio: None,
-                    uart: None,
-                    ethernet: None,
-                    commands: vec![],
-                    memory: None,
-                    registers,
-                    busy: None,
-                    state_machine: None,
-                    faults: vec![],
-                    signals: None,
-                    signal_bindings: vec![],
-                };
-
-                Ok(DeviceModel {
-                    schema_version: 1,
-                    device,
-                    signal_graph: None,
-                    package_root: None,
-                })
+                return Err(ImporterError::Conversion(
+                    "an SVD file does not describe SPI commands; write the model's commands from the datasheet"
+                        .to_string(),
+                ));
             }
-            other => Err(ImporterError::Conversion(format!(
-                "unsupported bus type '{other}' for SVD stub generation"
+            other => {
+                return Err(ImporterError::Conversion(format!(
+                    "unsupported bus type '{other}' for SVD stub generation"
+                )));
+            }
+        }
+        let device = DeviceDefinition {
+            id: sanitize_identifier(&self.name),
+            name: self
+                .description
+                .clone()
+                .unwrap_or_else(|| format!("{} Peripheral", self.name)),
+            bus: "i2c".to_string(),
+            model: "generic-i2c-register".to_string(),
+            spi: None,
+            i2c: Some(I2cBusDefinition {
+                register_address_bytes: self.i2c_register_address_bytes()?,
+                auto_increment: true,
+                write_cycle_us: None,
+                write_protect: false,
+            }),
+            gpio: None,
+            uart: None,
+            ethernet: None,
+            commands: vec![],
+            memory: None,
+            registers: self.to_byte_registers(),
+            busy: None,
+            state_machine: None,
+            faults: vec![],
+            signals: None,
+            signal_bindings: vec![],
+        };
+        Ok(DeviceModel {
+            schema_version: 1,
+            device,
+            signal_graph: None,
+            package_root: None,
+        })
+    }
+
+    /// Describes each bit field that an I2C draft leaves out because its bits
+    /// do not exist in its register.
+    #[must_use]
+    pub fn undrafted_fields(&self) -> Vec<String> {
+        self.registers
+            .iter()
+            .flat_map(|register| {
+                register
+                    .fields
+                    .iter()
+                    .filter(|field| !register.contains(field))
+                    .map(|field| {
+                        format!(
+                            "{}.{}.{}: bit field left out: lsb {}, width {} does not fit the {}-bit register",
+                            self.name, register.name, field.name, field.lsb, field.width, register.size
+                        )
+                    })
+            })
+            .collect()
+    }
+
+    /// Converts the registers to one 8-bit register per byte.
+    pub(crate) fn to_byte_registers(&self) -> Vec<RegisterDefinition> {
+        self.registers
+            .iter()
+            .flat_map(SvdRegister::to_byte_registers)
+            .collect()
+    }
+
+    /// Bytes of register address needed to reach the last register byte.
+    pub(crate) fn i2c_register_address_bytes(&self) -> Result<u8> {
+        let last = self
+            .registers
+            .iter()
+            .map(|register| {
+                register
+                    .address_offset
+                    .saturating_add(u64::from(register.byte_count()) - 1)
+            })
+            .max()
+            .ok_or_else(|| ImporterError::Conversion("no registers".to_string()))?;
+        match last {
+            0..=0xFF => Ok(1),
+            0x100..=0xFFFF => Ok(2),
+            0x1_0000..=0xFF_FFFF => Ok(3),
+            0x100_0000..=0xFFFF_FFFF => Ok(4),
+            _ => Err(ImporterError::Conversion(format!(
+                "register offset {last:#x} exceeds 32 bits"
             ))),
         }
     }
 }
 
 impl SvdRegister {
+    /// Bytes the register occupies, at least one.
+    fn byte_count(&self) -> u8 {
+        self.size.div_ceil(8).max(1)
+    }
+
+    /// Whether all bits of the field exist in this register.
+    fn contains(&self, field: &SvdField) -> bool {
+        field.width > 0 && u16::from(field.lsb) + u16::from(field.width) <= u16::from(self.size)
+    }
+
+    /// Splits the register into bytes, least significant byte first.
+    fn to_byte_registers(&self) -> Vec<RegisterDefinition> {
+        let count = self.byte_count();
+        (0..count)
+            .map(|index| RegisterDefinition {
+                name: if count == 1 {
+                    self.name.clone()
+                } else {
+                    format!("{}_{index}", self.name)
+                },
+                address: self.address_offset.saturating_add(u64::from(index)),
+                width_bits: 8,
+                reset_value: if count == 1 {
+                    // A value too large for the byte must fail the load check.
+                    self.reset_value
+                } else {
+                    self.reset_value
+                        .checked_shr(u32::from(index) * 8)
+                        .unwrap_or(0)
+                        & 0xFF
+                },
+                access: self.access,
+                description: self.description.clone().unwrap_or_default(),
+                bitfields: self
+                    .fields
+                    .iter()
+                    .filter(|field| self.contains(field))
+                    .filter_map(|field| field.part_in_byte(index))
+                    .collect(),
+                write_event: None,
+            })
+            .collect()
+    }
+
     /// Converts this register into a VDS4E `RegisterDefinition`.
     #[must_use]
     pub fn to_vds_register(&self, base_address: Option<u64>) -> RegisterDefinition {
@@ -355,11 +360,32 @@ impl SvdRegister {
             access: self.access,
             description: self.description.clone().unwrap_or_default(),
             bitfields: self.fields.iter().map(SvdField::to_vds_bitfield).collect(),
+            write_event: None,
         }
     }
 }
 
 impl SvdField {
+    /// The part of this field inside one byte of its register. A part of a
+    /// field that crosses a byte is named after its bits: `LIMIT[7:4]`.
+    fn part_in_byte(&self, index: u8) -> Option<BitFieldDefinition> {
+        let byte = u16::from(index) * 8;
+        let lsb = u16::from(self.lsb);
+        let end = lsb + u16::from(self.width);
+        let start = lsb.max(byte);
+        let stop = end.min(byte + 8);
+        if start >= stop {
+            return None;
+        }
+        let mut part = self.to_vds_bitfield();
+        if (start, stop) != (lsb, end) {
+            part.name = format!("{}[{}:{}]", self.name, stop - 1 - lsb, start - lsb);
+        }
+        part.lsb = u8::try_from(start - byte).ok()?;
+        part.width = u8::try_from(stop - start).ok()?;
+        Some(part)
+    }
+
     /// Converts this field into a VDS4E `BitFieldDefinition`.
     #[must_use]
     pub fn to_vds_bitfield(&self) -> BitFieldDefinition {

@@ -88,9 +88,9 @@ responsibilities of the VDS4E device runtime.
   an x86_64 target SDK/sysroot and connecting it to VDS4E host adapters.
 - Analyze kernel configuration and driver-probe logs to identify missing device
   interfaces and suggest compatible model packages.
-- Import CMSIS-SVD register metadata where applicable.
-- Generate schema-valid peripheral stubs from DTS, SVD, or reviewed datasheet
-  metadata while keeping device semantics out of ABI adapters.
+- Generate schema-valid peripheral stubs from reviewed datasheet metadata, as
+  `vds-cli import dts` and `vds-cli import svd` do from DTS and CMSIS-SVD files,
+  while keeping device semantics out of ABI adapters.
 - Define an optional full-system backend abstraction without redefining VDS4E
   as an ARM binary or CPU emulator.
 

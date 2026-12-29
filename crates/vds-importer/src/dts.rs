@@ -232,6 +232,7 @@ impl DeviceStubDraft {
                             self.name
                         ),
                         bitfields: vec![],
+                        write_event: None,
                     },
                     RegisterDefinition {
                         name: "CONTROL".to_string(),
@@ -241,6 +242,7 @@ impl DeviceStubDraft {
                         access: AccessType::Rw,
                         description: "Control register".to_string(),
                         bitfields: vec![],
+                        write_event: None,
                     },
                     RegisterDefinition {
                         name: "STATUS".to_string(),
@@ -250,6 +252,7 @@ impl DeviceStubDraft {
                         access: AccessType::Ro,
                         description: "Status register".to_string(),
                         bitfields: vec![],
+                        write_event: None,
                     },
                 ];
 
@@ -384,6 +387,7 @@ impl DeviceStubDraft {
                         access: AccessType::Rw,
                         description: format!("State register for line {i}"),
                         bitfields: vec![],
+                        write_event: None,
                     });
                 }
 

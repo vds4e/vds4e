@@ -6,17 +6,17 @@
 use std::{
     collections::HashMap,
     fs,
-    io::Write as _,
     net::{Ipv4Addr, SocketAddr},
     os::unix::fs::DirBuilderExt as _,
     path::{Path, PathBuf},
-    process::{Command, Output, Stdio},
+    process::Command,
     sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 use vds_core::device_package::DevicePackage;
 
 use crate::{
+    http::{Credential, request},
     package::{MAX_PACKAGE_BYTES, extract_device_package, pack_device_package},
     sha256::{sha256_file, sha256_hex},
 };
@@ -199,81 +199,6 @@ fn curl(registry: &str) -> Command {
         command.args(["--noproxy", "*"]);
     }
     command
-}
-
-enum Credential<'a> {
-    Basic(&'a str, &'a str),
-    Bearer(&'a str),
-}
-
-impl Credential<'_> {
-    /// The credential as a curl config line.
-    fn config(&self) -> Result<String, String> {
-        let (option, value) = match self {
-            Self::Basic(user, token) => ("user", format!("{user}:{token}")),
-            Self::Bearer(token) => ("header", format!("Authorization: Bearer {token}")),
-        };
-        if value.chars().any(char::is_control) {
-            return Err("the registry credential contains control characters".to_owned());
-        }
-        let value = value.replace('\\', "\\\\").replace('"', "\\\"");
-        Ok(format!("{option} = \"{value}\"\n"))
-    }
-}
-
-/// Runs curl. A credential is passed as a config on stdin, because other local
-/// users can read process arguments.
-fn run_curl(command: &mut Command, credential: Option<&Credential>) -> Result<Output, String> {
-    let failed = |err: std::io::Error| format!("failed to invoke curl: {err}");
-    let config = credential.map(Credential::config).transpose()?;
-    if config.is_some() {
-        command.args(["--config", "-"]);
-    }
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(failed)?;
-    if let (Some(mut stdin), Some(config)) = (child.stdin.take(), config) {
-        stdin.write_all(config.as_bytes()).map_err(failed)?;
-    }
-    child.wait_with_output().map_err(failed)
-}
-
-struct Response {
-    status: u16,
-    body: Vec<u8>,
-}
-
-impl Response {
-    /// A short excerpt of the body for error messages.
-    fn excerpt(&self) -> String {
-        let text = String::from_utf8_lossy(&self.body);
-        let excerpt = text.trim().chars().take(200).collect::<String>();
-        format!("HTTP {} {excerpt}", self.status)
-    }
-}
-
-/// Performs one request and reports the final HTTP status.
-fn request(
-    command: &mut Command,
-    url: &str,
-    credential: Option<&Credential>,
-) -> Result<Response, String> {
-    command.args(["--write-out", "\n%{http_code}"]).arg(url);
-    let output = run_curl(command, credential)?;
-    if !output.status.success() {
-        return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
-    }
-    let mut body = output.stdout;
-    let split = body.iter().rposition(|byte| *byte == b'\n').unwrap_or(0);
-    let status = std::str::from_utf8(&body[split..])
-        .ok()
-        .and_then(|text| text.trim().parse().ok())
-        .ok_or_else(|| "curl did not report an HTTP status".to_owned())?;
-    body.truncate(split);
-    Ok(Response { status, body })
 }
 
 /// A private temporary directory, removed when dropped.
@@ -863,6 +788,42 @@ pub struct RegistryPackageInfo {
     pub package_type: Option<String>,
 }
 
+/// Prints the published packages of an owner as a table or as JSON.
+///
+/// # Errors
+/// Returns an error if querying the GitHub Packages API fails.
+pub fn print_packages(owner: &str, json: bool, token: Option<&str>) -> Result<(), String> {
+    let packages = list_packages(owner, token)?;
+    let image = |name: &str| format!("ghcr.io/{owner}/{name}");
+    if json {
+        let packages = packages
+            .iter()
+            .map(|package| {
+                serde_json::json!({
+                    "name": package.name,
+                    "image": image(&package.name),
+                    "html_url": package.html_url,
+                })
+            })
+            .collect::<Vec<_>>();
+        return crate::print_json(&serde_json::json!({
+            "schema_version": 1,
+            "owner": owner,
+            "packages": packages,
+        }));
+    }
+    if packages.is_empty() {
+        println!("no VDS4E packages found for '{owner}'");
+    } else {
+        println!("{:<32} {:<50}", "PACKAGE", "IMAGE");
+        println!("{:-<32} {:-<50}", "", "");
+        for package in &packages {
+            println!("{:<32} {:<50}", package.name, image(&package.name));
+        }
+    }
+    Ok(())
+}
+
 /// Lists all published VDS4E packages under a GitHub user or organization.
 ///
 /// # Errors
@@ -906,24 +867,13 @@ pub fn list_packages(owner: &str, token: Option<&str>) -> Result<Vec<RegistryPac
         .filter(|pkg| pkg.name.starts_with("vds4e-") || pkg.name.contains("device"))
         .collect();
 
-    if vds_packages.is_empty() {
-        println!("no VDS4E packages found for '{owner}'");
-    } else {
-        println!("{:<32} {:<50}", "PACKAGE", "IMAGE");
-        println!("{:-<32} {:-<50}", "", "");
-        for pkg in &vds_packages {
-            let image_ref = format!("ghcr.io/{owner}/{}", pkg.name);
-            println!("{:<32} {:<50}", pkg.name, image_ref);
-        }
-    }
-
     Ok(vds_packages)
 }
 
 #[cfg(test)]
 mod tests {
     use std::{
-        io::{BufRead as _, BufReader, Read as _},
+        io::{BufRead as _, BufReader, Read as _, Write as _},
         net::{TcpListener, TcpStream},
         sync::{Arc, Mutex},
     };

@@ -60,7 +60,8 @@ pub fn export_model_yaml(model: &DeviceModel) -> Result<String> {
 /// Merges a Device Tree peripheral stub with register definitions from an SVD peripheral.
 ///
 /// Connectivity (bus type, address) comes from the DTS stub, while register maps
-/// and bitfields are imported from SVD.
+/// and bitfields are imported from SVD. I2C devices get one register per byte,
+/// as in [`SvdPeripheral::to_device_model`].
 ///
 /// # Errors
 /// Returns [`ImporterError`] if the resulting device model cannot be formed.
@@ -69,9 +70,14 @@ pub fn merge_stub_and_svd(
     peripheral: &SvdPeripheral,
 ) -> Result<DeviceModel> {
     let mut model = stub.to_device_model()?;
-    let registers = peripheral.to_vds_registers(false);
-    if !registers.is_empty() {
-        model.device.registers = registers;
+    if peripheral.registers.is_empty() {
+        return Ok(model);
+    }
+    if let Some(i2c) = &mut model.device.i2c {
+        i2c.register_address_bytes = peripheral.i2c_register_address_bytes()?;
+        model.device.registers = peripheral.to_byte_registers();
+    } else {
+        model.device.registers = peripheral.to_vds_registers(false);
     }
     Ok(model)
 }

@@ -10,37 +10,18 @@ use std::{
 use serde::Serialize;
 use vds_core::{config::ServerConfig, device_package::DevicePackage, topology::Topology};
 
-const DEFAULT_CONFIG: &str = crate::DEFAULT_CONFIG_PATH;
-const SYSTEM_CONFIG: &str = crate::SYSTEM_CONFIG_PATH;
+const DEFAULT_CONFIG: &str = crate::config::DEFAULT_CONFIG_PATH;
+const SYSTEM_CONFIG: &str = crate::config::SYSTEM_CONFIG_PATH;
 const STORE_FIX: &str = "Set VDS4E_DEVICE_STORE to a directory the server user can read and write, with a writable parent.";
 
-#[derive(Debug)]
-pub(super) struct Arguments {
+#[derive(Debug, clap::Args)]
+pub struct Arguments {
+    /// Print the report as JSON
+    #[arg(long)]
     json: bool,
+    /// Server configuration [default: config/vds-server.yaml, then /etc/vds4e/vds-server.yaml]
+    #[arg(long, value_name = "PATH")]
     config: Option<PathBuf>,
-}
-
-impl Arguments {
-    pub(super) fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Self>, String> {
-        let mut json = false;
-        let mut config = None;
-        while let Some(arg) = args.next() {
-            match arg.as_str() {
-                "--json" => json = true,
-                "--config" => {
-                    let path = args
-                        .next()
-                        .filter(|path| !path.is_empty() && !path.starts_with("--"))
-                        .map(PathBuf::from)
-                        .ok_or_else(|| "--config requires a path".to_owned())?;
-                    config = Some(path);
-                }
-                "--help" | "-h" => return Ok(None),
-                _ => return Err(format!("unknown doctor argument: {arg}")),
-            }
-        }
-        Ok(Some(Self { json, config }))
-    }
 }
 
 /// Map absolute host paths and relative server paths independently so tests
@@ -181,7 +162,7 @@ struct Report {
     buses: Vec<Bus>,
 }
 
-pub(super) fn run(args: &Arguments) -> ExitCode {
+pub fn run(args: &Arguments) -> ExitCode {
     let host = Host {
         root: PathBuf::from("/"),
         cwd: env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),

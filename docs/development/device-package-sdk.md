@@ -60,6 +60,10 @@ package loading and uses it as the authoritative runtime state machine and
 typed signal graph. See
 [ADR 0007](../adr/0007-compile-device-behavior-flows-into-typed-runtime-graphs.md).
 
+In a `generic-i2c-register` model, `write_event: <name>` on a writable register
+sends an event to the flow after each application write, for example to start a
+measurement. See the [I2C guide](../guides/i2c.md#behavior) for an example.
+
 File Read paths are package-relative. File Write paths must be under
 `runtime-data/`; absolute paths, parent traversal, and symlink escapes are
 rejected.
@@ -134,8 +138,11 @@ authoritative check that a configured runtime driver is executable.
 6. Start the server and run package scenarios against the authoritative
    runtime.
 
-The scaffold writes a starting model; the validator checks package integrity,
-while server startup also validates the runtime model contract.
+The scaffold writes a starting model. The validator checks package integrity,
+the runtime model and the behavior flow, as server startup does. For CAN, USB
+and custom packages it checks the manifest only and warns that the server cannot
+load them. The [CLI guide](../guides/cli.md) describes the options and the JSON
+output.
 
 ## Documenting a package
 

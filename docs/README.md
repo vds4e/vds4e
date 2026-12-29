@@ -18,6 +18,7 @@ need more detail than the project README.
 | --- | --- |
 | Browse the bundled device models | [Device model index](device-models/README.md) |
 | Choose a Linux-facing endpoint | [Host adapter index](guides/adapters.md) |
+| Use the command line | [`vds-cli` guide](guides/cli.md) |
 | Write a scenario | [Scenario format](development/scenario-format.md) |
 | Work with one bus | [SPI](guides/spi.md), [I²C](guides/i2c.md), [GPIO](guides/gpio.md), [UART](guides/uart.md), [Ethernet TAP](guides/ethernet.md) |
 | Connect device signals to GPIO | [Topology guide](guides/topology.md) |
