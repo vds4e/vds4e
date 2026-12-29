@@ -2,8 +2,8 @@
 
 [Documentation](../README.md) · [Getting started](getting-started.md) · [Adapters](adapters.md) · [Device models](../device-models/README.md) · [Troubleshooting](troubleshooting.md)
 
-See [device-node permissions](spi.md#device-node-permissions) for when `sudo` is
-required. The supported ioctls and error codes are listed in the
+See [device-node permissions](spi.md#device-node-permissions) for who can open
+the node. With the packaged service, join the `vds4e` group. The supported ioctls and error codes are listed in the
 [I2C adapter reference](../../adapters/i2c-cuse/README.md).
 
 ## Create `/dev/i2c-N`
@@ -87,8 +87,36 @@ A state action does not change a register held by `stuck_at`.
 ## Behavior
 
 A [behavior flow](../device-models/device-behavior-flow-reference.md#supported-runtimes)
-can change registers over time on `generic-i2c-register` devices. Only scheduled
-events drive it; register reads and writes do not send events.
+can change registers on `generic-i2c-register` devices, over time or when an
+application writes a register. For the second case, name an event in
+`model/device.yaml`:
+
+```yaml
+- { name: ctrl_meas, address: 0xF4, width_bits: 8, reset_value: 0, access: rw, write_event: measure }
+```
+
+and use it as the trigger of a transition in the flow:
+
+```yaml
+- id: start
+  kind: device_behavior.transition
+  source: state-sleep
+  sourceHandle: out
+  target: state-measuring
+  targetHandle: in
+  data: { trigger_type: command, trigger: measure, priority: 0, guard_enabled: true, guard_register: ctrl_meas, guard_equals: "0x01", guard_mask: "0x03" }
+  ui: {}
+```
+
+- Every accepted write sends the event, also when the value does not change. The
+  guard sees the new value.
+- If no transition accepts the event, the write succeeds and nothing else happens.
+  A misspelled event name is therefore not reported.
+- Reads, state actions and register changes through the control API send no event.
+- The register must be writable by the application.
+
+The [BME280 package](../../device-models/examples/bosch-bme280/docs/README.md#forced-mode)
+uses this for forced measurements.
 
 ## Scenarios
 

@@ -4,20 +4,32 @@
 
 ## Device-node permissions
 
-Which commands need `sudo` depends on how the host exposes the node:
+VDS4E gives each node it creates mode `0660`. The owner depends on how the
+server runs:
 
-- The SPI and I2C CUSE adapters run as privileged helpers. The node is created
-  with permissions chosen by the host device manager (SPI) or by the adapter
-  (I2C sets ownership and mode `0660` where it can determine the invoking
-  user). If `open(2)` fails with `EACCES`, run the client with `sudo` or add a
-  udev rule for persistent non-root access. Do not make device nodes
-  world-writable.
-- `/dev/gpiochipX` is a normal kernel node. Access follows the host policy for
-  GPIO character devices, commonly a dedicated group or root.
-- The UART PTY adapter is unprivileged.
+| Server | Owner of the nodes |
+| --- | --- |
+| `run.sh`, `dev.sh`, or `vds4e` started by you | you and your primary group |
+| systemd service of the Debian package | `root` and the `vds4e` group |
 
-Examples in these guides omit `sudo` and note it only where it is usually
-required. Add `sudo` if your host policy denies access.
+This applies to `/dev/spidevX.Y`, `/dev/i2c-N` and `/dev/gpiochipX`. The UART
+adapter needs no privileges when you start the server, and its `/dev/pts/N` is
+then an ordinary terminal of yours; in the service it follows the table.
+
+To use the devices of the service without `sudo`, join the group once:
+
+```shell
+sudo usermod -aG vds4e "$USER"
+```
+
+Log out and in again, then check with `id -nG`. Group members can read from and
+write to every virtual device of the service. The package creates the group and
+adds nobody to it.
+
+The adapters change a node only after matching its device number with the device
+they created, so real SPI, I2C and GPIO hardware keeps its permissions. A udev
+rule on your host that matches these nodes is applied after the adapter and
+wins. Do not make device nodes world-writable.
 
 ## Create `/dev/spidevX.Y`
 
@@ -131,8 +143,8 @@ TX: A0 00 00 00
 RX: DE AD BE EF
 ```
 
-Use the host's normal udev/group policy to grant non-root access instead of
-making the device node world-writable.
+If `open` fails with `Permission denied`, see
+[device-node permissions](#device-node-permissions).
 
 ## Run the Micron Embedded Linux example
 

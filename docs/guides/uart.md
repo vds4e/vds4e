@@ -2,8 +2,10 @@
 
 [Documentation](../README.md) · [Getting started](getting-started.md) · [Adapters](adapters.md) · [Device models](../device-models/README.md) · [Troubleshooting](troubleshooting.md)
 
-The [UART PTY adapter](../../adapters/uart-pty/README.md) creates an unprivileged
-standard TTY endpoint. Create a UART adapter in the Web UI, attach
+The [UART PTY adapter](../../adapters/uart-pty/README.md) creates a standard
+TTY endpoint. It belongs to you when you start the server yourself. With the
+packaged service it belongs to `root` and the `vds4e` group; see
+[device-node permissions](spi.md#device-node-permissions). Create a UART adapter in the Web UI, attach
 `generic-uart-responder`, and load it. Use the reported PTY slave path rather
 than assuming its numeric suffix:
 

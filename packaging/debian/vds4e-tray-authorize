@@ -1,6 +1,9 @@
 #!/bin/sh
 
 set -eu
+# Character ranges below mean ASCII.
+LC_ALL=C
+export LC_ALL
 
 if [ "$#" -ne 1 ] || [ "$(id -u)" -ne 0 ]; then
     echo 'Usage: sudo /usr/sbin/vds4e-tray-authorize USER' >&2
@@ -22,6 +25,8 @@ fi
 umask 077
 rule=$(mktemp /etc/sudoers.d/.vds4e-tray.XXXXXXXX)
 trap 'rm -f -- "$rule"' EXIT
+# dash skips the EXIT trap when a signal ends the shell.
+trap 'exit 1' HUP INT TERM
 cat > "$rule" <<EOF
 # Manage the packaged VDS4E service from the tray.
 $user ALL=(root) NOPASSWD: NOSETENV: /usr/bin/systemctl --no-pager start vds4e.service, /usr/bin/systemctl --no-pager stop vds4e.service, /usr/bin/systemctl --no-pager restart vds4e.service

@@ -69,7 +69,10 @@ install -D -m 0644 "$ROOT_DIR/LICENSE" \
 # Copied data trees can inherit group-writable modes from a shared checkout.
 chmod -R go-w "$PACKAGE_ROOT/usr" "$PACKAGE_ROOT/etc" "$PACKAGE_ROOT/lib"
 
-printf '%s\n' '/etc/vds4e/vds-server.yaml' > "$DEBIAN_DIR/conffiles"
+printf '%s\n' \
+  '/etc/vds4e/vds-server.yaml' \
+  '/etc/xdg/autostart/vds4e-tray.desktop' \
+  > "$DEBIAN_DIR/conffiles"
 
 INSTALLED_SIZE="$(du -sk "$PACKAGE_ROOT/usr" "$PACKAGE_ROOT/etc" "$PACKAGE_ROOT/lib" | awk '{sum += $1} END {print sum}')"
 cat > "$DEBIAN_DIR/control" <<EOF
@@ -80,7 +83,7 @@ Priority: optional
 Architecture: $ARCH
 Maintainer: VDS4E maintainers <noreply@github.com>
 Homepage: https://github.com/vds4e/vds4e
-Depends: libc6 (>= 2.35), libgcc-s1, libfuse3-3, libgpiod2, curl
+Depends: libc6 (>= 2.35), libgcc-s1, libfuse3-3, libgpiod2, curl, passwd
 Recommends: kmod, gpiod, i2c-tools, python3-gi, python3-yaml, gir1.2-ayatanaappindicator3-0.1
 Suggests: spi-tools, gnome-shell-extension-appindicator, sudo
 Installed-Size: $INSTALLED_SIZE
@@ -94,6 +97,10 @@ EOF
 cat > "$DEBIAN_DIR/postinst" <<'EOF'
 #!/bin/sh
 set -e
+# Members may open the devices of the system service. Nobody is added here.
+if [ "$1" = "configure" ] && ! getent group vds4e >/dev/null; then
+  groupadd --system vds4e
+fi
 if command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload >/dev/null 2>&1 || true
 fi
@@ -116,6 +123,8 @@ EOF
 cat > "$DEBIAN_DIR/postrm" <<'EOF'
 #!/bin/sh
 set -e
+# The vds4e group stays, also on purge: its ID could be given to a new group
+# while sessions of former members still hold it.
 if command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload >/dev/null 2>&1 || true
 fi

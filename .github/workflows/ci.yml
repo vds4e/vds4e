@@ -85,6 +85,20 @@ jobs:
       - name: Test with offline fixtures
         run: bash tests/install/run.sh
 
+  packaging:
+    name: Debian packaging scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-yaml shellcheck sudo
+      - name: Lint
+        run: shellcheck --severity=warning packaging/debian/build-deb.sh packaging/debian/vds4e-tray-authorize tests/packaging/*.sh
+      - name: Test without root
+        run: bash tests/packaging/run.sh
+
   quality:
     name: Static quality guardrails
     runs-on: ubuntu-latest
@@ -113,7 +127,7 @@ jobs:
               default) flags="" ;;
               asan-ubsan) flags="-fsanitize=address,undefined -fno-omit-frame-pointer -g" ;;
             esac
-            for adapter in spi-cuse i2c-cuse gpio-sim uart-pty ethernet-tap; do
+            for adapter in bridge spi-cuse i2c-cuse gpio-sim uart-pty ethernet-tap; do
               echo "::group::$variant / $adapter"
               build_dir="$RUNNER_TEMP/build-$variant-$adapter"
               cmake -S "adapters/$adapter" -B "$build_dir" \
@@ -191,13 +205,13 @@ jobs:
         with:
           name: debian-packages
           path: dist
-      - name: Clean APT install, smoke test, conffile-preserving upgrade, and purge
+      - name: Clean APT install, smoke test, group, conffile-preserving upgrade, and purge
         shell: bash
         run: |
           set -euo pipefail
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates curl
+          apt-get install -y --no-install-recommends ca-certificates curl sudo
 
           base_deb="$(ls dist/vds4e_*_amd64.deb | grep -v '+upgrade1' | head -n 1)"
           upgrade_deb="$(ls dist/vds4e_*+upgrade1_amd64.deb | head -n 1)"
@@ -213,6 +227,29 @@ jobs:
           vds4e --check-config
           vds-cli --help >/dev/null
           bme280_read --self-test
+
+          # The device group exists, is a system group and has no members.
+          group="$(getent group vds4e)"
+          gid="$(cut -d: -f3 <<< "$group")"
+          test "$gid" -lt 1000
+          test -z "$(cut -d: -f4 <<< "$group")"
+
+          # Every packaged file under /etc is a conffile.
+          autostart=/etc/xdg/autostart/vds4e-tray.desktop
+          conffiles="$(dpkg-query -W -f '${Conffiles}\n' vds4e)"
+          dpkg-query -L vds4e | grep '^/etc/' | while read -r path; do
+            [ -d "$path" ] || grep -qF " $path " <<< "$conffiles"
+          done
+          grep -qF " $autostart " <<< "$conffiles"
+
+          # The tray rule is accepted by the installed sudo.
+          useradd --create-home tray-user
+          /usr/sbin/vds4e-tray-authorize tray-user
+          visudo -c
+          runuser -u tray-user -- sudo -n -l -- /usr/bin/systemctl --no-pager restart vds4e.service
+          if runuser -u tray-user -- sudo -n -l -- /usr/bin/systemctl --no-pager restart ssh.service; then
+            exit 1
+          fi
 
           # 2. Packaged server HTTP smoke test
           VDS4E_WEB_ROOT=/usr/share/vds4e/web \
@@ -239,13 +276,26 @@ jobs:
 
           # 3. Conffile-preserving upgrade
           printf '\n# user-local customization preserved across upgrade\n' >> /etc/vds4e/vds-server.yaml
+          rm "$autostart"
+          usermod -aG vds4e tray-user
           apt-get -o Dpkg::Options::=--force-confdef \
             -o Dpkg::Options::=--force-confold install -y "./$upgrade_deb"
           grep -q 'user-local customization preserved across upgrade' /etc/vds4e/vds-server.yaml
           vds4e --check-config
+          test ! -e "$autostart"
+          test "$(getent group vds4e)" = "vds4e:x:$gid:tray-user"
+          test -f /etc/sudoers.d/99-vds4e-tray-tray-user
 
           # 4. Clean remove and purge
           apt-get remove -y vds4e
           test -f /etc/vds4e/vds-server.yaml
+          test ! -e /etc/sudoers.d/99-vds4e-tray-tray-user
           apt-get purge -y vds4e
           test ! -f /etc/vds4e/vds-server.yaml
+          test ! -e "$autostart"
+          # The group is kept on purpose, and a new installation reuses it.
+          test "$(getent group vds4e)" = "vds4e:x:$gid:tray-user"
+          apt-get install -y "./$base_deb"
+          test "$(getent group vds4e)" = "vds4e:x:$gid:tray-user"
+          test -f "$autostart"
+          apt-get purge -y vds4e

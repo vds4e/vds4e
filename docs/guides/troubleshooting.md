@@ -55,19 +55,26 @@ The helper requires sufficient privileges to create the endpoint.
 
 ## Permission denied opening a device node
 
-Device-node permissions are controlled by the host. Do not solve this by making
-the node world-writable.
-
-Check the node:
+Do not solve this by making the node world-writable. Check who owns the node and
+which groups your session has:
 
 ```shell
 ls -l /dev/spidev0.0
 ls -l /dev/i2c-0
 ls -l /dev/gpiochip0
+id -nG
 ```
 
-Use the host's normal group/udev policy for persistent non-root access. For a
-one-off diagnosis, run the client with the privileges required by that host.
+- **`root vds4e`**: the packaged service created the node. Run
+  `sudo usermod -aG vds4e "$USER"`, then log out and in again.
+- **`root root`**: the helper found no `vds4e` group, or a release before the
+  group created the node. Install the current package and run
+  `sudo systemctl restart vds4e`.
+- **Another group**: a udev rule of your host set it. Join that group or change
+  the rule.
+
+[Device-node permissions](spi.md#device-node-permissions) lists the owner for
+each way to start the server.
 
 ## No `/dev/gpiochipX` appears
 
@@ -85,6 +92,12 @@ If supported by the host:
 ```shell
 sudo modprobe gpio-sim
 ```
+
+A helper that was killed leaves its device under
+`/sys/kernel/config/gpio-sim/vds4e-*`. The next start with the same name removes
+it. The helper refuses with `already exists and was left unchanged` when another
+helper still runs with that name, or when the device has a layout VDS4E does not
+create. Unload the other adapter, or remove the device yourself.
 
 Do not assume the numeric `gpiochipX` suffix. Linux assigns it dynamically;
 use the path reported by the adapter.

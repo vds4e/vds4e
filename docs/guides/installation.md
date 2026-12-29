@@ -97,6 +97,21 @@ If `vds-cli --help` lists `doctor`, run `vds-cli doctor` for host readiness
 checks. To opt into systemd service startup, run
 `sudo systemctl enable --now vds4e`.
 
+### Use the devices of the service
+
+The service runs as root. Its device nodes belong to `root` and the `vds4e`
+system group with mode `0660`. The package creates the group but adds nobody to
+it. To run applications against the devices without `sudo`, add yourself, then
+log out and in again:
+
+```sh
+sudo usermod -aG vds4e "$USER"
+```
+
+See [device-node permissions](spi.md#device-node-permissions). When you upgrade
+from a release without the group, restart the service once with
+`sudo systemctl restart vds4e`.
+
 ### Desktop service indicator
 
 The upcoming Debian package includes **VDS4E Tray**. On a desktop with
@@ -116,7 +131,9 @@ sudo /usr/sbin/vds4e-tray-authorize "$(id -un)"
 ```
 
 **Quit** stops the service and closes the tray application. To disable automatic
-tray startup, turn off **VDS4E Tray** in your desktop's startup settings.
+tray startup, turn off **VDS4E Tray** in your desktop's startup settings. To
+disable it for all users, delete `/etc/xdg/autostart/vds4e-tray.desktop`; upgrades
+do not restore it.
 
 ### Upgrading and uninstalling
 
@@ -131,8 +148,10 @@ source installation shadows the package in `PATH`, use `/usr/bin/vds4e` to
 launch the packaged server.
 
 Use `sudo apt-get remove vds4e` to uninstall while retaining the dpkg
-conffile. Use `sudo apt-get purge vds4e` if you also want to remove that
-configuration.
+conffiles. Use `sudo apt-get purge vds4e` if you also want to remove that
+configuration. Both keep the `vds4e` group, because its numeric ID could
+otherwise be given to a new group while a session of a former member still holds
+it. To delete the group, run `sudo groupdel vds4e` and log out its members.
 
 The installer never loads kernel modules, enables or starts services, sends
 telemetry, or edits your VDS4E configuration. It downloads from GitHub and
