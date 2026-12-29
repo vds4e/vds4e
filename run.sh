@@ -6,6 +6,8 @@
 #   ./run.sh
 #   VDS_WEB_PORT=4200 ./run.sh
 #   VDS_WEB_HOST=127.0.0.1 ./run.sh  # Restrict access to this machine.
+#
+# A running vds4e service is stopped first and started again at the end.
 
 set -Eeuo pipefail
 
@@ -37,5 +39,43 @@ case "$ADAPTER_AUTH" in
     exit 1
     ;;
 esac
+
+# The packaged service uses the same data socket and device names, so it stops
+# while the workspace runs. Its control port is then free for the workspace.
+SERVICE=vds4e.service
+SERVICE_CONFIG="${VDS4E_SERVICE_CONFIG:-/etc/vds4e/vds-server.yaml}"
+DATA_SOCKET=/tmp/vds4e.sock
+
+if [[ -z "${VDS_CONTROL_PORT:-}" && -r "$SERVICE_CONFIG" ]]; then
+  VDS_CONTROL_PORT="$(sed -nE 's/^[[:space:]]*control_address:.*:([0-9]+)["'"'"']?[[:space:]]*(#.*)?$/\1/p' "$SERVICE_CONFIG" | head -n 1)"
+  export VDS_CONTROL_PORT="${VDS_CONTROL_PORT:-8080}"
+fi
+
+# Starts the service again after the workspace has ended. It runs as root in its
+# own session, so it needs no password at the end and survives a closed terminal.
+# The server and dev.sh hold the lock file open as long as they run.
+RESTORE_SERVICE='
+  tail --pid="$1" -s 0.2 -f /dev/null
+  if [ -e "$2" ]; then exec 9<"$2"; flock 9; fi
+  systemctl start "$3"
+'
+service_state="$(systemctl show --property=ActiveState --value "$SERVICE" 2>/dev/null || true)"
+case "$service_state" in
+  active | activating | reloading)
+    echo "Stopping $SERVICE. It starts again when this workspace ends."
+    # dev.sh replaces this script below and keeps its process ID. The watcher
+    # starts first, so an interrupted stop is undone as well.
+    "$ADAPTER_AUTH" sh -c '
+      setsid --fork sh -c "$1" vds4e-restore "$2" "$3" "$4" </dev/null >/dev/null 2>&1 &&
+        systemctl stop "$4"
+    ' vds4e-stop "$RESTORE_SERVICE" "$$" "${TMPDIR:-/tmp}/vds4e-dev-${UID}.lock" "$SERVICE"
+    ;;
+esac
+
+# Older releases leave a socket of root behind, which only root can replace.
+if [[ -S "$DATA_SOCKET" && ! -O "$DATA_SOCKET" ]] &&
+  listeners="$(ss -Hlx "src = $DATA_SOCKET" 2>/dev/null)" && [[ -z "$listeners" ]]; then
+  "$ADAPTER_AUTH" rm -f -- "$DATA_SOCKET"
+fi
 
 exec "$ROOT_DIR/dev.sh" "$@"

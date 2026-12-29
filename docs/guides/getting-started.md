@@ -93,6 +93,11 @@ session. The VDS4E server and Web UI still run as your normal user. Use
 `VDS4E_ADAPTER_AUTH=pkexec ./run.sh` to retain separate Polkit prompts, or run
 `./dev.sh` directly.
 
+If the packaged `vds4e` service is running, `./run.sh` stops it first, because both
+use the same data socket and device names, and starts it again when the
+workspace ends. It uses the control port from `/etc/vds4e/vds-server.yaml`, if that file
+exists.
+
 The script starts:
 
 - Web UI: `http://127.0.0.1:4174`
