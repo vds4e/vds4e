@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- The Debian package installs a desktop tray icon that starts at login, shows
+  the system service status, and offers start, stop, restart, and quit controls.
+  Administrators can authorize a desktop account once for these service controls.
 - Transactions can be filtered by hexadecimal bytes. The bytes must follow each
   other within TX or within RX; the JSON export contains only the matches.
 

@@ -1,0 +1,223 @@
+#!/usr/bin/python3
+"""Desktop status and controls for the packaged VDS4E system service."""
+
+import ipaddress
+import os
+from pathlib import Path
+import sys
+
+try:
+    import gi
+    import yaml
+
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("AyatanaAppIndicator3", "0.1")
+    from gi.repository import AyatanaAppIndicator3, Gio, GLib, Gtk
+except (ImportError, ValueError) as error:
+    sys.exit(f"VDS4E tray dependencies are unavailable: {error}")
+
+
+UNIT = "vds4e.service"
+CONFIG = Path("/etc/vds4e/vds-server.yaml")
+ICON_DIR = Path(__file__).resolve().parents[1] / "share/icons/hicolor/scalable/apps"
+STATUS_ARGUMENTS = ["show", "--property=LoadState,ActiveState,SubState"]
+STATUS_LABELS = {
+    "active": "Running",
+    "inactive": "Stopped",
+    "failed": "Failed",
+    "activating": "Starting",
+    "deactivating": "Stopping",
+    "reloading": "Reloading",
+}
+
+
+def workbench_url():
+    config = yaml.safe_load(CONFIG.read_text(encoding="utf-8"))
+    address = config.get("server", {}).get("control_address", "127.0.0.1:8080")
+    host, port = address.rsplit(":", 1)
+    if not 0 < int(port) <= 65535:
+        raise ValueError("Invalid control port")
+    ip = ipaddress.ip_address(host.strip("[]"))
+    if ip.is_unspecified:
+        host = "[::1]" if ip.version == 6 else "127.0.0.1"
+    else:
+        host = f"[{ip}]" if ip.version == 6 else str(ip)
+    return f"http://{host}:{int(port)}/"
+
+
+def run_command(command, callback):
+    try:
+        process = Gio.Subprocess.new(
+            command,
+            Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE,
+        )
+    except GLib.Error as error:
+        callback(False, "", error.message)
+        return
+
+    def finished(process, result):
+        try:
+            _, stdout, stderr = process.communicate_utf8_finish(result)
+        except GLib.Error as error:
+            callback(False, "", error.message)
+            return
+        callback(process.get_successful(), stdout, stderr.strip())
+
+    process.communicate_utf8_async(None, None, finished)
+
+
+def systemctl(arguments, callback):
+    command = ["/usr/bin/systemctl", "--no-pager", *arguments, UNIT]
+    if arguments[0] == "show":
+        run_command(command, callback)
+        return
+
+    sudo = ["/usr/bin/sudo", "-n", "-k"]
+
+    def authorized(success, _stdout, _stderr):
+        if success:
+            run_command([*sudo, "--", *command], callback)
+        else:
+            run_command(command, callback)
+
+    run_command([*sudo, "-l", "--", *command], authorized)
+
+
+def service_properties(stdout):
+    return dict(line.split("=", 1) for line in stdout.splitlines() if "=" in line)
+
+
+class Tray(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="dev.vds4e.Tray")
+        self.indicator = None
+        self.state = "unknown"
+        self.action = None
+        self.reading_status = False
+
+    def do_activate(self):
+        if self.indicator is not None:
+            return
+
+        self.hold()
+        self.indicator = AyatanaAppIndicator3.Indicator.new(
+            "vds4e", "vds4e", AyatanaAppIndicator3.IndicatorCategory.APPLICATION_STATUS
+        )
+        self.indicator.set_icon_theme_path(str(ICON_DIR))
+        menu = Gtk.Menu()
+        self.status_item = Gtk.MenuItem(label="")
+        self.status_item.set_sensitive(False)
+        menu.append(self.status_item)
+        menu.append(Gtk.SeparatorMenuItem())
+
+        workbench = Gtk.MenuItem(label="Open Workbench")
+        workbench.connect("activate", self.open_workbench)
+        menu.append(workbench)
+
+        self.service_items = {}
+        for action in ("start", "stop", "restart"):
+            item = Gtk.MenuItem(label=f"{action.capitalize()} Service")
+            item.connect("activate", self.control_service, action)
+            self.service_items[action] = item
+            menu.append(item)
+
+        menu.append(Gtk.SeparatorMenuItem())
+        self.quit_item = Gtk.MenuItem(label="Quit")
+        self.quit_item.connect("activate", self.quit_service)
+        menu.append(self.quit_item)
+
+        self.render_status("Checking…")
+        menu.show_all()
+        self.indicator.set_menu(menu)
+        self.indicator.set_status(AyatanaAppIndicator3.IndicatorStatus.ACTIVE)
+        self.refresh_status()
+        GLib.timeout_add_seconds(3, self.refresh_status)
+
+    def render_status(self, label):
+        self.status_item.set_label(f"Service: {label}")
+        self.indicator.set_title(f"VDS4E · {label}")
+        idle = self.action is None
+        self.service_items["start"].set_sensitive(idle and self.state in {"inactive", "failed"})
+        self.service_items["stop"].set_sensitive(idle and self.state in {"active", "activating", "reloading"})
+        self.service_items["restart"].set_sensitive(idle and self.state == "active")
+        self.quit_item.set_sensitive(idle)
+
+    def refresh_status(self):
+        if self.action is None and not self.reading_status:
+            self.reading_status = True
+            systemctl(STATUS_ARGUMENTS, self.status_read)
+        return GLib.SOURCE_CONTINUE
+
+    def status_read(self, success, stdout, _stderr):
+        self.reading_status = False
+        if self.action is not None:
+            return
+        properties = service_properties(stdout)
+        if properties.get("LoadState") == "not-found":
+            self.state = "not-found"
+            label = "Unavailable"
+        elif success and properties.get("LoadState") == "loaded":
+            self.state = properties.get("ActiveState", "unknown")
+            label = STATUS_LABELS.get(self.state, "Unknown")
+            if properties.get("SubState") == "auto-restart":
+                label = "Restarting"
+        else:
+            self.state = "unknown"
+            label = "Unavailable"
+        self.render_status(label)
+
+    def control_service(self, _item, action, quit_after=False):
+        self.action = action
+        self.render_status({"start": "Starting…", "stop": "Stopping…", "restart": "Restarting…"}[action])
+
+        def completed(success, _stdout, stderr):
+            self.action = None
+            if success and quit_after:
+                self.quit()
+                return
+            self.refresh_status()
+            if not success:
+                self.show_error(
+                    f"Could not {action} the VDS4E service",
+                    stderr or "Check the service status with systemctl status vds4e.",
+                )
+
+        systemctl([action], completed)
+
+    def quit_service(self, item):
+        self.action = "stop"
+        self.render_status("Stopping…")
+
+        def checked(success, stdout, _stderr):
+            properties = service_properties(stdout)
+            if properties.get("LoadState") == "not-found" or (
+                success and properties.get("ActiveState") == "inactive"
+            ):
+                self.quit()
+            else:
+                self.control_service(item, "stop", quit_after=True)
+
+        systemctl(STATUS_ARGUMENTS, checked)
+
+    def open_workbench(self, _item):
+        try:
+            Gio.AppInfo.launch_default_for_uri(workbench_url(), None)
+        except (AttributeError, OSError, ValueError, GLib.Error, yaml.YAMLError) as error:
+            self.show_error("Could not open the Workbench", str(error))
+
+    def show_error(self, message, detail):
+        dialog = Gtk.MessageDialog(
+            message_type=Gtk.MessageType.ERROR,
+            buttons=Gtk.ButtonsType.CLOSE,
+            text=message,
+        )
+        self.add_window(dialog)
+        dialog.format_secondary_text(detail)
+        dialog.connect("response", lambda window, _response: window.destroy())
+        dialog.present()
+
+
+if __name__ == "__main__":
+    if os.geteuid() == 0:
+        sys.exit("Run the VDS4E tray from your desktop user session.")
+    sys.exit(Tray().run(sys.argv))

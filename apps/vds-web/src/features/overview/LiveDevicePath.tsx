@@ -9,7 +9,7 @@ import { useNow } from '../../hooks/useNow'
 import type { Adapter, Device } from '../../types/api'
 import { humanize } from '../../utils/format'
 import type { LiveTransaction } from '../transactions/transactionModel'
-import { buildDevicePath, linkActivity, unboundDevices, type LinkActivity } from './overviewModel'
+import { buildDevicePath, linkActivity, type LinkActivity } from './overviewModel'
 
 const deviceIcons: Record<string, LucideIcon> = { spi: Cpu, i2c: MemoryStick, gpio: Columns4 }
 
@@ -63,7 +63,6 @@ export function LiveDevicePath({ transactions }: { transactions: LiveTransaction
   const devices = useDevices()
   const now = useNow(1_000)
   const groups = buildDevicePath(adapters.data, devices.data)
-  const unbound = unboundDevices(adapters.data, devices.data)
   const containerRef = useRef<HTMLDivElement>(null)
   const [connectors, setConnectors] = useState<Connector[]>([])
   const [size, setSize] = useState({ width: 0, height: 0 })
@@ -200,12 +199,6 @@ export function LiveDevicePath({ transactions }: { transactions: LiveTransaction
               ]
             })}
           </div>
-          {unbound.length > 0 && (
-            <p className="ldp-unbound">
-              {unbound.length} device{unbound.length === 1 ? ' is' : 's are'} not bound to an adapter: {unbound.map((device) => device.id).join(', ')}.{' '}
-              <Link className="inline-link" to="/adapters">Bind in Adapters</Link>
-            </p>
-          )}
         </div>
       )}
     </Panel>

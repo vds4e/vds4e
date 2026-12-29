@@ -58,7 +58,7 @@ describe('OverviewPage', () => {
     expect(within(path).getByText('Loaded · Ready')).toBeInTheDocument()
     expect(within(path).getByText('SPI NOR')).toBeInTheDocument()
     expect(within(path).getByText('TX 9F / RX 20 BA 19')).toBeInTheDocument()
-    expect(within(path).getByText(/eeprom\./)).toBeInTheDocument()
+    expect(path).not.toHaveTextContent(/not bound to an adapter/)
 
     const scenario = screen.getByRole('region', { name: 'Scenario run' })
     expect(within(scenario).getByText('jedec')).toBeInTheDocument()

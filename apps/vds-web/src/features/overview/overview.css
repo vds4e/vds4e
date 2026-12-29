@@ -18,7 +18,11 @@
 
 /* ── Live device path ──────────────────────────────────────────────── */
 .overview-path > .panel-body { overflow: auto; }
-.ldp { position: relative; padding: var(--space-2) var(--space-4) var(--space-4); }
+.ldp {
+  --ldp-columns: 176px minmax(77px, 1fr) minmax(200px, 240px) minmax(77px, 1fr) minmax(220px, 300px);
+  position: relative;
+  padding: var(--space-2) var(--space-4) var(--space-4);
+}
 .ldp-wires { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
 .ldp-wire-base { fill: none; stroke: var(--border-strong); stroke-width: 1.5; }
 .ldp-wire.wire-trunk .ldp-wire-base { stroke: color-mix(in srgb, var(--text-muted) 55%, transparent); }
@@ -29,11 +33,11 @@
 .ldp-wire.wire-failed .ldp-wire-flow { stroke: var(--err); }
 @keyframes ldp-flow { to { stroke-dashoffset: -26.1; } }
 
-.ldp-columns { position: relative; display: grid; grid-template-columns: 176px 44px minmax(200px, 240px) minmax(110px, 1fr) minmax(220px, 300px); height: 26px; margin-bottom: var(--space-2); color: var(--text-muted); font-size: var(--fs-sm); }
-.ldp-col-runtime { grid-column: 3 / span 2; padding-left: var(--space-1); }
+.ldp-columns { position: relative; display: grid; grid-template-columns: var(--ldp-columns); height: 26px; margin-bottom: var(--space-2); color: var(--text-muted); font-size: var(--fs-sm); }
+.ldp-col-runtime { grid-column: 3; text-align: center; }
 .ldp-col-devices { grid-column: 5; padding-left: var(--space-1); }
 
-.ldp-grid { position: relative; display: grid; grid-template-columns: 176px 44px minmax(200px, 240px) minmax(110px, 1fr) minmax(220px, 300px); grid-auto-rows: minmax(84px, auto); row-gap: var(--space-3); }
+.ldp-grid { position: relative; display: grid; grid-template-columns: var(--ldp-columns); grid-auto-rows: minmax(84px, auto); row-gap: var(--space-3); }
 .ldp-box { position: relative; z-index: 1; display: flex; align-items: center; gap: var(--space-3); min-width: 0; padding: var(--space-3) var(--space-4); color: var(--text); background: var(--bg-2); border: 1px solid var(--border-strong); border-radius: var(--radius); }
 a.ldp-box:hover { border-color: var(--accent-border); background: var(--bg-3); }
 .ldp-box-icon { flex: 0 0 auto; color: var(--text-muted); }
@@ -46,7 +50,9 @@ a.ldp-box:hover { border-color: var(--accent-border); background: var(--bg-3); }
 .ldp-app strong { white-space: normal; font-size: var(--fs-lg); line-height: 1.25; }
 .ldp-app span { color: var(--text-muted); font-size: var(--fs-sm); }
 
-.ldp-adapter { grid-column: 3; align-self: center; }
+.ldp-adapter { grid-column: 3; place-self: center; justify-content: center; width: min(100%, 220px); }
+.ldp-adapter .ldp-box-text { text-align: center; }
+.ldp-adapter .ldp-status { justify-content: center; }
 .ldp-adapter .ldp-status { white-space: normal; }
 .ldp-device { grid-column: 5; align-self: center; }
 .ldp-device-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
@@ -65,7 +71,6 @@ a.ldp-box:hover { border-color: var(--accent-border); background: var(--bg-3); }
 .ldp-link-label.link-down { color: var(--text-faint); }
 .ldp-edge-glyph { width: 34px; height: 12px; color: var(--bus-gpio); }
 
-.ldp-unbound { margin-top: var(--space-4); color: var(--text-muted); font-size: var(--fs-sm); }
 .ldp-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: var(--space-4); }
 
 /* ── Scenario run ──────────────────────────────────────────────────── */
@@ -138,8 +143,11 @@ a.ldp-box:hover { border-color: var(--accent-border); background: var(--bg-3); }
 .tl-empty { position: absolute; top: 50%; left: var(--space-2); transform: translateY(-50%); color: var(--text-faint); font-size: var(--fs-sm); }
 
 @media (max-width: 1480px) {
-  .ldp-columns, .ldp-grid { grid-template-columns: 150px 32px minmax(180px, 220px) minmax(90px, 1fr) minmax(200px, 260px); }
-  .ldp { padding-right: var(--space-3); padding-left: var(--space-3); }
+  .ldp {
+    --ldp-columns: 150px minmax(61px, 1fr) minmax(180px, 220px) minmax(61px, 1fr) minmax(200px, 260px);
+    padding-right: var(--space-3);
+    padding-left: var(--space-3);
+  }
 }
 @media (max-width: 1280px) {
   .overview-top, .overview-bottom { grid-template-columns: minmax(0, 1fr); }

@@ -48,6 +48,16 @@ install -D -m 0644 "$ROOT_DIR/config/topology.example.yaml" \
   "$PACKAGE_ROOT/usr/share/vds4e/topology.example.yaml"
 install -D -m 0644 "$ROOT_DIR/packaging/debian/vds4e.service" \
   "$PACKAGE_ROOT/lib/systemd/system/vds4e.service"
+install -D -m 0755 "$ROOT_DIR/packaging/debian/vds4e-tray" \
+  "$PACKAGE_ROOT/usr/bin/vds4e-tray"
+install -D -m 0755 "$ROOT_DIR/packaging/debian/vds4e-tray-authorize" \
+  "$PACKAGE_ROOT/usr/sbin/vds4e-tray-authorize"
+install -D -m 0644 "$ROOT_DIR/packaging/debian/vds4e-tray.desktop" \
+  "$PACKAGE_ROOT/usr/share/applications/vds4e-tray.desktop"
+install -D -m 0644 "$ROOT_DIR/packaging/debian/vds4e-tray.desktop" \
+  "$PACKAGE_ROOT/etc/xdg/autostart/vds4e-tray.desktop"
+install -D -m 0644 "$ROOT_DIR/packaging/debian/vds4e.svg" \
+  "$PACKAGE_ROOT/usr/share/icons/hicolor/scalable/apps/vds4e.svg"
 
 install -D -m 0644 "$ROOT_DIR/README.md" \
   "$PACKAGE_ROOT/usr/share/doc/vds4e/README.md"
@@ -71,14 +81,14 @@ Architecture: $ARCH
 Maintainer: VDS4E maintainers <noreply@github.com>
 Homepage: https://github.com/vds4e/vds4e
 Depends: libc6 (>= 2.35), libgcc-s1, libfuse3-3, libgpiod2, curl
-Recommends: kmod, gpiod, i2c-tools
-Suggests: spi-tools
+Recommends: kmod, gpiod, i2c-tools, python3-gi, python3-yaml, gir1.2-ayatanaappindicator3-0.1
+Suggests: spi-tools, gnome-shell-extension-appindicator, sudo
 Installed-Size: $INSTALLED_SIZE
 Description: Virtual Device Simulator for Embedded Linux
  VDS4E runs native Embedded Linux applications against virtual SPI, I2C,
  GPIO, UART, and Ethernet devices exposed through normal Linux interfaces.
  The package includes the server, CLI, host adapters, Web UI, schemas,
- bundled device models, and example tools.
+ bundled device models, example tools, and a desktop service indicator.
 EOF
 
 cat > "$DEBIAN_DIR/postinst" <<'EOF'
@@ -93,9 +103,12 @@ EOF
 cat > "$DEBIAN_DIR/prerm" <<'EOF'
 #!/bin/sh
 set -e
-if [ "$1" = "remove" ] && command -v systemctl >/dev/null 2>&1; then
-  systemctl stop vds4e.service >/dev/null 2>&1 || true
-  systemctl disable vds4e.service >/dev/null 2>&1 || true
+if [ "$1" = "remove" ]; then
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl stop vds4e.service >/dev/null 2>&1 || true
+    systemctl disable vds4e.service >/dev/null 2>&1 || true
+  fi
+  rm -f /etc/sudoers.d/99-vds4e-tray-*
 fi
 exit 0
 EOF

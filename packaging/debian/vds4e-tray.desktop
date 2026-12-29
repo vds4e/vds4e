@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=VDS4E Tray
+Comment=Monitor and control the VDS4E service
+Exec=/usr/bin/vds4e-tray
+TryExec=/usr/bin/vds4e-tray
+Icon=vds4e
+Terminal=false
+Categories=Development;

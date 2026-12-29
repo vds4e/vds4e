@@ -352,6 +352,12 @@ install_package() {
     if ! VDS4E_CONFIG="$config" PATH="/usr/bin:$PATH" vds4e --check-config; then
         die 10 "The package is installed, but $config failed validation. Review the output and rerun vds4e --check-config after correcting the configuration."
     fi
+    # Launch in the invoking user's desktop session after installation.
+    if (( EUID != 0 )) && [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} &&
+        -n ${DBUS_SESSION_BUS_ADDRESS:-} && -x /usr/bin/vds4e-tray ]] &&
+        command -v gio >/dev/null; then
+        gio launch /usr/share/applications/vds4e-tray.desktop >/dev/null 2>&1 || true
+    fi
     next_steps
 }
 

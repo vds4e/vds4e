@@ -62,11 +62,6 @@ export function buildDevicePath(adapters: Adapter[] | undefined, devices: Device
     }))
 }
 
-export function unboundDevices(adapters: Adapter[] | undefined, devices: Device[] | undefined) {
-  const bound = new Set((adapters ?? []).flatMap((adapter) => adapter.bindings.map((binding) => binding.device_id)))
-  return (devices ?? []).filter((device) => !bound.has(device.id))
-}
-
 export type LinkActivity =
   | { kind: 'down'; label: string }
   | { kind: 'idle'; label: string }

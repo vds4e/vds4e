@@ -12,7 +12,6 @@ import {
   linkActivity,
   mergeScenarioSteps,
   transactionOperation,
-  unboundDevices,
   virtualSeconds,
 } from './overviewModel'
 
@@ -50,7 +49,6 @@ describe('live device path', () => {
     const groups = buildDevicePath([spiAdapter(), spiAdapter({ id: 'empty', bindings: [] })], devices)
     expect(groups).toHaveLength(1)
     expect(groups[0].links.map((link) => link.binding.device_id)).toEqual(['flash', 'nor'])
-    expect(unboundDevices([spiAdapter()], devices).map((device) => device.id)).toEqual(['eeprom'])
   })
 
   it('labels a link by its last traffic, idle, or down', () => {

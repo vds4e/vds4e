@@ -97,6 +97,29 @@ If `vds-cli --help` lists `doctor`, run `vds-cli doctor` for host readiness
 checks. To opt into systemd service startup, run
 `sudo systemctl enable --now vds4e`.
 
+### Desktop service indicator
+
+The upcoming Debian package includes **VDS4E Tray**. On a desktop with
+AppIndicator or StatusNotifier support, it appears in the notification area at
+login. The installer script also opens it after installation when run from your
+graphical session. You can reopen it from the application menu after quitting.
+GNOME Shell desktops may require the AppIndicator extension.
+
+The menu reports the state of the systemd service and offers **Open Workbench**,
+**Start Service**, **Stop Service**, **Restart Service**, and **Quit**.
+System service actions can prompt for administrator authentication. An
+administrator can authorize a desktop account once for password-free start,
+stop and restart of this service:
+
+```sh
+sudo /usr/sbin/vds4e-tray-authorize "$(id -un)"
+```
+
+**Quit** stops the service and closes the tray application. To disable automatic
+tray startup, turn off **VDS4E Tray** in your desktop's startup settings.
+
+### Upgrading and uninstalling
+
 To upgrade, rerun the installer with the latest stable release or a newer
 explicit version. APT refreshes indexes only when its initial simulation
 cannot resolve dependencies. The installer keeps modified
