@@ -137,4 +137,42 @@ describe('live transactions workspace', () => {
     expect(await screen.findByText('spi-flash-0 · #7')).toBeInTheDocument()
     expect(screen.getByText('Selection locked')).toBeInTheDocument()
   })
+
+  it('filters by hex bytes in TX or RX and exports only the matches', async () => {
+    const user = userEvent.setup()
+    mockApi()
+    let exported: Blob | undefined
+    vi.stubGlobal('URL', class extends URL {
+      static createObjectURL = (blob: Blob) => { exported = blob; return 'blob:capture' }
+      static revokeObjectURL = () => undefined
+    })
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
+    useEventStore.getState().setConnection('connected')
+    useEventStore.getState().acceptEvents([
+      event({ event_id: 1, event_type: 'transaction_started', payload: { kind: 'transaction_started', transaction_id: 7, request: [0x9f, 0] } }),
+      event({ event_id: 2, event_type: 'transaction_completed', payload: { kind: 'transaction_completed', transaction_id: 7, response: [0x20, 0xba], result: 'success', error_code: null } }),
+      event({ event_id: 3, event_type: 'transaction_started', payload: { kind: 'transaction_started', transaction_id: 8, request: [0x05] } }),
+      event({ event_id: 4, event_type: 'transaction_completed', payload: { kind: 'transaction_completed', transaction_id: 8, response: [0x01], result: 'success', error_code: null } }),
+    ])
+    renderRoute(<TransactionsPage />, '/transactions', '/transactions')
+    const search = await screen.findByRole('searchbox', { name: /hexadecimal/ })
+    expect(screen.getByText('2 shown')).toBeInTheDocument()
+
+    await user.type(search, '20ba')
+    expect(screen.getByText('1 shown')).toBeInTheDocument()
+    expect(screen.getByText('spi-flash-0 · #7')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Export' }))
+    const capture = JSON.parse(await exported!.text()) as { transactionId: number }[]
+    expect(capture.map((transaction) => transaction.transactionId)).toEqual([7])
+    click.mockRestore()
+
+    await user.clear(search)
+    await user.type(search, 'ff')
+    expect(screen.getByText('No matching transactions')).toBeInTheDocument()
+
+    await user.type(search, '0')
+    expect(screen.getByText(/^Not applied/)).toBeInTheDocument()
+    expect(search).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('2 shown')).toBeInTheDocument()
+  })
 })

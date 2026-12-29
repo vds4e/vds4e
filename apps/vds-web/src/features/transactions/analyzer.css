@@ -30,8 +30,10 @@
 .txa-page .page-bar-content, .wfa-page .page-bar-content { overflow: hidden; }
 .txa-page .page-bar-title, .wfa-page .page-bar-title { flex: 0 0 auto; }
 .anl-filters select { min-width: 112px; }
-@media (max-width: 1180px) {
+@media (max-width: 1560px) {
   .anl-capture-cursor, .anl-btn-text { display: none; }
+}
+@media (max-width: 1180px) {
   .anl-device-select { width: 140px; }
 }
 
@@ -215,3 +217,13 @@
 .bus-signal-scope .gpio-value-label.low { fill: var(--text-faint); }
 .bus-signal-scope .gpio-value-indicator.high { fill: var(--signal-high); }
 .bus-signal-scope .gpio-value-indicator.low { fill: var(--signal-low); }
+
+.txa-byte-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--fs-xs);
+}
+.txa-byte-filter input { min-width: 0; flex: 1 1 24ch; height: var(--control-h-sm); }

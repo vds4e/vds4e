@@ -6,7 +6,8 @@ import { useAdapters, useBusTelemetry, useDevices } from '../../api/queries'
 import { AsyncState } from '../../components/AsyncState'
 import { PageHeader } from '../../components/PageHeader'
 import { Panel } from '../../components/Panel'
-import { useEventStore } from '../../stores/eventStore'
+import { isStreamDown, useEventStore } from '../../stores/eventStore'
+import { matchesByteFilter, parseByteFilter } from './byteFilter'
 import { CaptureControls } from './CaptureControls'
 import { TelemetryInspector } from './TelemetryInspector'
 import { TransactionDetail } from './TransactionDetail'
@@ -39,6 +40,8 @@ export function TransactionsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const lockedId = searchParams.get('transaction')
   const [busFilter, setBusFilter] = useState(() => searchParams.get('bus')?.toLowerCase() ?? 'all')
+  const [hex, setHex] = useState('')
+  const bytes = useMemo(() => parseByteFilter(hex), [hex])
   const [deviceFilter, setDeviceFilter] = useState('all')
   const [directionFilter, setDirectionFilter] = useState<DirectionFilter>('all')
   const [failuresOnly, setFailuresOnly] = useState(() => searchParams.get('result') === 'failed')
@@ -58,15 +61,21 @@ export function TransactionsPage() {
     () => buildLiveTransactions(visibleEvents, devices.data ?? []),
     [devices.data, visibleEvents],
   )
-  const filteredTransactions = useMemo(
+  const busTransactions = useMemo(
     () => transactions.filter((transaction) =>
       (transaction.busType.toLowerCase() !== 'gpio' || (transaction.gpioEdges?.length ?? 0) > 0) &&
-      (busFilter === 'all' || transaction.busType.toLowerCase() === busFilter) &&
+      (busFilter === 'all' || transaction.busType.toLowerCase() === busFilter),
+    ),
+    [busFilter, transactions],
+  )
+  const filteredTransactions = useMemo(
+    () => busTransactions.filter((transaction) =>
       (deviceFilter === 'all' || transaction.deviceId === deviceFilter) &&
       (directionFilter === 'all' || transactionDirection(transaction) === directionFilter) &&
-      (!failuresOnly || transaction.status === 'error'),
+      (!failuresOnly || transaction.status === 'error') &&
+      (bytes === null || matchesByteFilter(transaction, bytes)),
     ),
-    [busFilter, deviceFilter, directionFilter, failuresOnly, transactions],
+    [busTransactions, bytes, deviceFilter, directionFilter, failuresOnly],
   )
   const errorCount = useMemo(
     () => filteredTransactions.reduce((count, transaction) => count + (transaction.status === 'error' ? 1 : 0), 0),
@@ -202,17 +211,36 @@ export function TransactionsPage() {
           meta={capturing ? 'capturing' : `frozen at #${pausedAtEventId}`}
           title="Capture"
         >
-          {connectionStatus === 'disconnected' && events.length === 0 && (
+          <div className="txa-byte-filter">
+            <input
+              aria-describedby={bytes === null ? 'txa-byte-filter-hint' : undefined}
+              aria-invalid={bytes === null}
+              aria-label="Search TX or RX bytes in hexadecimal"
+              onChange={(event) => setHex(event.target.value)}
+              placeholder="Hex bytes in TX or RX, e.g. 9F 00"
+              spellCheck={false}
+              type="search"
+              value={hex}
+            />
+            {bytes === null && (
+              <span className="text-warn" id="txa-byte-filter-hint" role="status">Not applied: enter whole hex bytes, e.g. 9F 00</span>
+            )}
+          </div>
+          {isStreamDown(connectionStatus) && events.length === 0 && (
             <AsyncState detail={`Replay cursor #${lastEventId}`} kind="disconnected" title="Capture stream disconnected" />
           )}
-          {!(connectionStatus === 'disconnected' && events.length === 0) && filteredTransactions.length === 0 && (
-            <AsyncState
-              detail={busFilter === 'gpio'
-                ? 'Only LOW → HIGH and HIGH → LOW line changes appear here.'
-                : 'Open a /dev node from your application, or run a scenario, to generate traffic.'}
-              kind="empty"
-              title={busFilter === 'gpio' ? 'Waiting for a GPIO edge' : 'Waiting for bus traffic'}
-            />
+          {!(isStreamDown(connectionStatus) && events.length === 0) && filteredTransactions.length === 0 && (
+            busTransactions.length > 0
+              ? <AsyncState detail={`The filters hide all ${busTransactions.length} captured transactions.`} kind="empty" title="No matching transactions" />
+              : (
+                <AsyncState
+                  detail={busFilter === 'gpio'
+                    ? 'Only LOW → HIGH and HIGH → LOW line changes appear here.'
+                    : 'Open a /dev node from your application, or run a scenario, to generate traffic.'}
+                  kind="empty"
+                  title={busFilter === 'gpio' ? 'Waiting for a GPIO edge' : 'Waiting for bus traffic'}
+                />
+              )
           )}
           {filteredTransactions.length > 0 && (
             <TransactionTable
