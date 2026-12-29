@@ -4,6 +4,7 @@ use std::{
     collections::{HashMap, HashSet, VecDeque},
     fs::{self, OpenOptions},
     io::{BufRead, BufReader},
+    os::unix::fs::MetadataExt as _,
     path::{Path, PathBuf},
     process::{Child, ChildStderr, ChildStdout, Command, ExitStatus, Stdio},
     sync::{
@@ -1169,6 +1170,11 @@ impl SystemCuseDriver {
     }
 
     fn elevated_command(program: impl AsRef<std::ffi::OsStr>) -> Result<Command, AdapterError> {
+        // The packaged service is already root and must not need pkexec.
+        let is_root = fs::metadata("/proc/self").is_ok_and(|process| process.uid() == 0);
+        if is_root {
+            return Ok(Command::new(program));
+        }
         let mut command = Command::new(Self::authorization_program()?);
         if Self::uses_sudo_authorization() {
             // run.sh obtains the credential once with `sudo -v`; helpers must
