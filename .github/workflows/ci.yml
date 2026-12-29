@@ -188,6 +188,30 @@ jobs:
           path: dist/vds4e_*_amd64.deb*
           retention-days: 1
 
+  device-access:
+    name: Device access of the root server
+    needs: debian-package-build
+    # The kernel of this image has cuse; linux-modules-extra adds gpio-sim.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: debian-packages
+          path: dist
+      - name: Install the kernel modules and tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            "linux-modules-extra-$(uname -r)" libfuse3-3 gpiod spi-tools iputils-ping
+          sudo groupadd --system vds4e
+      - name: Check the packaged programs
+        run: |
+          deb="$(ls dist/vds4e_*_amd64.deb | grep -v '+upgrade1' | head -n 1)"
+          dpkg-deb -x "$deb" "$RUNNER_TEMP/vds4e"
+          sudo tests/e2e/privileged.py --bin-dir "$RUNNER_TEMP/vds4e/usr/bin" --fail-on-skip
+
   debian-apt-matrix:
     name: Clean APT install & upgrade (${{ matrix.distro }})
     needs: debian-package-build

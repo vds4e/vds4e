@@ -12,6 +12,7 @@ These tests are slow and privileged; [AGENTS.md](../../../AGENTS.md#test-executi
 1. **Preconditions.** Read the adapter's README (`adapters/<name>/README.md`, "Requirements"). Report what is missing; do not work around it or change host configuration permanently.
 2. **Inventory** before creating anything: existing `/dev/spidev*`, `/dev/i2c-*`, `/dev/gpiochip*`, interfaces, and the modules already loaded. Choose unused numbers. Run tools only against nodes this run created: `i2cdetect` or a write on a physical bus can disturb real hardware.
 3. **Automated suites** ([tests/e2e/drdy](../../../tests/e2e/drdy/README.md)): `run-native.sh`, or `run-qemu.sh` when the host kernel lacks `gpio-sim` or CUSE or must not be touched. Keep the guest log.
+   For node ownership, helper crashes, unload and server restarts of a root server, run `sudo tests/e2e/privileged.py`; it cleans up after itself and leaves the installed service alone.
 4. **Fill the gaps by hand.** The suites do not cover SMBus block sizes, SPI modes other than 0, multi-line GPIO bias or debounce, UART framing errors, or Ethernet traffic other than ARP and ICMP Echo. Start the server (`./run.sh`), start the adapter as its README shows, and use the standard tools from the guide in `docs/guides/`. A gap worth checking twice belongs in `devices.sh`.
 5. **Clean up** only what the run started: stop processes by PID, unload adapters, remove the interfaces and controllers it created, unload only modules it loaded.
 

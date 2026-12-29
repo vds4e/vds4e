@@ -19,13 +19,15 @@ for adapter in spi-cuse i2c-cuse gpio-sim uart-pty ethernet-tap; do
   cp "$WORK/build-$adapter/vds4e-$adapter" "$WORK/bin/"
 done
 
-# The tool and the kernel headers must match: older distributions lack newer SPI flags.
-mkdir -p "$WORK/uapi/linux/spi"
-fetch() { [ -s "$2" ] || { curl -fsSL -o "$2.part" "$LINUX_URL/$1" && mv "$2.part" "$2"; }; }
-fetch tools/spi/spidev_test.c "$WORK/spidev_test.c"
-fetch include/uapi/linux/spi/spi.h "$WORK/uapi/linux/spi/spi.h"
-fetch include/uapi/linux/spi/spidev.h "$WORK/uapi/linux/spi/spidev.h"
-gcc -O2 -isystem "$WORK/uapi" -o "$WORK/bin/spidev_test" "$WORK/spidev_test.c"
+if [ -z "${SKIP_SPIDEV_TEST:-}" ]; then  # needs network access once
+  # The tool and the kernel headers must match: older distributions lack newer SPI flags.
+  mkdir -p "$WORK/uapi/linux/spi"
+  fetch() { [ -s "$2" ] || { curl -fsSL -o "$2.part" "$LINUX_URL/$1" && mv "$2.part" "$2"; }; }
+  fetch tools/spi/spidev_test.c "$WORK/spidev_test.c"
+  fetch include/uapi/linux/spi/spi.h "$WORK/uapi/linux/spi/spi.h"
+  fetch include/uapi/linux/spi/spidev.h "$WORK/uapi/linux/spi/spidev.h"
+  gcc -O2 -isystem "$WORK/uapi" -o "$WORK/bin/spidev_test" "$WORK/spidev_test.c"
+fi
 for example in bosch-bme280-embedded/bme280_read atmel-at24c256-embedded/at24c256_tool \
   micron-mt25ql256-embedded/mt25ql256_tool generic-uart-embedded/uart_ping; do
   gcc -O2 -std=c11 -D_DEFAULT_SOURCE -o "$WORK/bin/$(basename "$example")" "$REPO/examples/$example.c"

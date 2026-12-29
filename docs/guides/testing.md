@@ -105,6 +105,21 @@ sudo -E env "PATH=$PATH" tests/e2e/drdy/run-qemu.sh
 
 See [the E2E README](../../tests/e2e/drdy/README.md) for host requirements.
 
+### Device access of a root server
+
+```shell
+sudo apt install gpiod spi-tools iputils-ping
+sudo tests/e2e/privileged.py
+```
+
+The script builds the programs as your user and starts its own root server like
+the packaged unit; an installed `vds4e` service is not used or stopped. It checks
+for each bus that you can use the device without `sudo`, also 20 s after loading,
+after `kill -9` of the helper and after a server restart, and that unloading
+leaves nothing behind. Missing kernel modules or tools give `SKIP`; the group
+checks need the `vds4e` group. Use `--bin-dir /usr/bin` to test the installed
+programs instead of building.
+
 ## GitHub Actions policy
 
 The normal **Build and Test** workflow runs automatically on pushes to
