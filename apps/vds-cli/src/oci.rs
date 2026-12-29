@@ -350,6 +350,7 @@ pub fn fetch_bearer_token(
 fn fetch_manifest(
     target: &OciReference,
     bearer_token: Option<&str>,
+    treat_denied_as_missing: bool,
 ) -> Result<Option<OciManifest>, String> {
     let url = format!(
         "{}/v2/{}/manifests/{}",
@@ -380,6 +381,7 @@ fn fetch_manifest(
             .map(Some)
             .map_err(|err| format!("invalid OCI manifest received: {err}")),
         404 => Ok(None),
+        403 if treat_denied_as_missing => Ok(None),
         _ => Err(failed(response.excerpt())),
     }
 }
@@ -514,7 +516,7 @@ pub fn push_device_package(
 
     let bearer_token = fetch_bearer_token(target, "pull,push", token)?;
 
-    if let Some(published) = fetch_manifest(target, bearer_token.as_deref())? {
+    if let Some(published) = fetch_manifest(target, bearer_token.as_deref(), true)? {
         if package_layer(&published)?.digest != layer_digest {
             let archive = scratch.0.join("published.tar.gz");
             let extracted = scratch.0.join("published");
@@ -563,6 +565,14 @@ pub fn push_device_package(
     );
     annotations.insert("dev.vds4e.package.id".to_owned(), config.id.clone());
     annotations.insert("dev.vds4e.package.bus".to_owned(), config.bus.clone());
+    let source_repo = std::env::var("GITHUB_REPOSITORY")
+        .ok()
+        .filter(|repo| !repo.trim().is_empty())
+        .map_or_else(
+            || "https://github.com/vds4e/vds4e".to_owned(),
+            |repo| format!("https://github.com/{}", repo.trim()),
+        );
+    annotations.insert("org.opencontainers.image.source".to_owned(), source_repo);
 
     let oci_manifest = OciManifest {
         schema_version: 2,
@@ -723,7 +733,7 @@ pub fn pull_device_package(
     }
 
     let bearer_token = fetch_bearer_token(target, "pull", token)?;
-    let manifest = fetch_manifest(target, bearer_token.as_deref())?
+    let manifest = fetch_manifest(target, bearer_token.as_deref(), false)?
         .ok_or_else(|| format!("{} was not found", target.full_name()))?;
     let scratch = Scratch::new()?;
     let archive = scratch.0.join("layer.tar.gz");
