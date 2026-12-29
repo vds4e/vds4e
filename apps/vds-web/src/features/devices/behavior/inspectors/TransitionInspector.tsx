@@ -1,20 +1,24 @@
+import { useId } from 'react'
+
 import { useRegisters } from '../../../../api/queries'
 import { useFlowStore } from '../../../flows/store/flowStore'
 import type { EdgeInspectorProps } from '../../../flows/types/flow'
-import { behaviorSettings, TIME_UNITS } from '../types/deviceBehaviorFlow'
+import { behaviorSettings, declaredWriteEvents, TIME_UNITS } from '../types/deviceBehaviorFlow'
 
 function value(value: unknown) {
   return typeof value === 'string' || typeof value === 'number' ? String(value) : ''
 }
 
-function BlurField({ label, value: current, disabled, type = 'text', mono = false, placeholder, onCommit }: { label: string; value: string; disabled: boolean; type?: string; mono?: boolean; placeholder?: string; onCommit: (value: string) => void }) {
-  return <label className="flow-field"><span>{label}</span><input className={mono ? 'mono' : undefined} defaultValue={current} disabled={disabled} key={`${label}-${current}`} onBlur={(event) => { if (event.target.value !== current) onCommit(event.target.value) }} placeholder={placeholder} spellCheck={mono ? false : undefined} type={type} /></label>
+function BlurField({ label, value: current, disabled, type = 'text', mono = false, placeholder, suggestions = [], onCommit }: { label: string; value: string; disabled: boolean; type?: string; mono?: boolean; placeholder?: string; suggestions?: string[]; onCommit: (value: string) => void }) {
+  const listId = useId()
+  return <label className="flow-field"><span>{label}</span><input className={mono ? 'mono' : undefined} defaultValue={current} disabled={disabled} key={`${label}-${current}`} list={suggestions.length ? listId : undefined} onBlur={(event) => { if (event.target.value !== current) onCommit(event.target.value) }} placeholder={placeholder} spellCheck={mono ? false : undefined} type={type} />{suggestions.length > 0 && <datalist id={listId}>{suggestions.map((suggestion) => <option key={suggestion} value={suggestion} />)}</datalist>}</label>
 }
 
 export function TransitionInspector({ edge, readOnly, updateData }: EdgeInspectorProps) {
   const document = useFlowStore((state) => state.document)
   const settings = behaviorSettings(document)
   const registers = useRegisters(settings.device_id || undefined)
+  const writeEvents = edge.data.trigger_type === 'command' ? declaredWriteEvents(registers.data ?? []) : []
   const guardEnabled = edge.data.guard_enabled === true
   const delayEnabled = typeof edge.data.delay_value === 'number' && edge.data.delay_value > 0
   const selectedRegister = value(edge.data.guard_register)
@@ -25,7 +29,7 @@ export function TransitionInspector({ edge, readOnly, updateData }: EdgeInspecto
         <option value="event">Runtime event</option>
         <option value="command">Command or register write</option>
       </select></label>
-      <BlurField disabled={readOnly} label="Event identifier" mono onCommit={(trigger) => updateData({ trigger })} value={value(edge.data.trigger)} />
+      <BlurField disabled={readOnly} label="Event identifier" mono onCommit={(trigger) => updateData({ trigger })} suggestions={writeEvents} value={value(edge.data.trigger)} />
       <BlurField disabled={readOnly} label="Priority" mono onCommit={(priority) => updateData({ priority: Number(priority) })} type="number" value={value(edge.data.priority)} />
       <label className="flow-field"><span>Register guard</span><select disabled={readOnly} onChange={(event) => updateData({ guard_enabled: event.target.value === 'true' })} value={guardEnabled ? 'true' : 'false'}>
         <option value="false">Disabled</option>

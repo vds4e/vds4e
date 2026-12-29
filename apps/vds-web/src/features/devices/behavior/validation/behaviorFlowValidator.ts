@@ -4,6 +4,7 @@ import { validateFlowDocument } from '../../../flows/validation/validator'
 import { behaviorFlowRules } from './behaviorRules'
 import {
   BEHAVIOR_TRANSITION_EDGE,
+  declaredWriteEvents,
   parseInteger,
   stateActions,
   transitionEvent,
@@ -24,13 +25,14 @@ function validateValue(value: unknown, register: DeviceRegister) {
 
 /**
  * Transitions of an I2C device whose event has no source. Events come from
- * register writes (command triggers) and from delays of the same state.
+ * register writes and from delays of the same state. While the registers are
+ * unknown, a command trigger counts as a register write.
  */
-function unsentI2cTransitions(document: FlowDocument) {
+function unsentI2cTransitions(document: FlowDocument, writeEvents: Set<string> | null) {
   const transitions = document.edges.filter((edge) => edge.kind === BEHAVIOR_TRANSITION_EDGE)
   const isScheduled = (edge: FlowEdgeDocument) => typeof edge.data.delay_value === 'number' && edge.data.delay_value > 0
-  const written = new Set(transitions.filter((edge) => edge.data.trigger_type === 'command').map(transitionEvent))
-  return transitions.filter((edge) => !written.has(transitionEvent(edge)) && !transitions.some((other) =>
+  const written = writeEvents ?? new Set(transitions.filter((edge) => edge.data.trigger_type === 'command').map(transitionEvent))
+  return transitions.filter((edge) => !written.has(transitionEvent(edge)) && edge.data.trigger_type !== 'command' && !transitions.some((other) =>
     other.source === edge.source && isScheduled(other) && transitionEvent(other) === transitionEvent(edge)))
 }
 
@@ -98,7 +100,14 @@ export function validateBehaviorFlow(document: FlowDocument, resources: Behavior
       issues.push(resourceIssue('behavior-unsupported-bus', `${bus.toUpperCase()} devices do not run behavior flows. Only generic SPI and I2C register devices do.`, {}))
     }
     if (bus === 'i2c') {
-      unsentI2cTransitions(document).forEach((edge) => {
+      const writeEvents = resources.registers ? new Set(declaredWriteEvents(resources.registers)) : null
+      document.edges.filter((edge) => edge.kind === BEHAVIOR_TRANSITION_EDGE && edge.data.trigger_type === 'command').forEach((edge) => {
+        const event = transitionEvent(edge)
+        if (!writeEvents || !event || writeEvents.has(event)) return
+        const declared = writeEvents.size ? `Declared: ${[...writeEvents].join(', ')}.` : 'The model declares none.'
+        issues.push({ ruleId: 'behavior-unknown-write-event', severity: 'warning', message: `No register declares write_event ${event}, so no register write starts this transition. ${declared}`, edgeId: edge.id })
+      })
+      unsentI2cTransitions(document, writeEvents).forEach((edge) => {
         issues.push({ ruleId: 'behavior-event-never-sent', severity: 'warning', message: `This transition never runs: nothing sends ${transitionEvent(edge) || 'its event'} in this state. Enable Scheduled event, or set Trigger type to Command or register write if a register declares it as write_event.`, edgeId: edge.id })
       })
     }

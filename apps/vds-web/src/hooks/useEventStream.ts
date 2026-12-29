@@ -75,7 +75,14 @@ export function useEventStream() {
         storeTimer ??= setTimeout(flushEvents, 50)
       },
       onStatus: (status, attempt) => useEventStore.getState().setConnection(status, attempt),
-      onResyncRequired: () => {
+      onResyncRequired: (notice) => {
+        if (notice.resume_event_id <= notice.after_event_id) {
+          // The waiting batch still has the old IDs; storing it would bring the old cursor back.
+          eventBatch = []
+          if (storeTimer) clearTimeout(storeTimer)
+          storeTimer = undefined
+          useEventStore.getState().restartEvents(notice.resume_event_id)
+        }
         useEventStore.getState().markResyncRequired()
         void queryClient.invalidateQueries()
       },

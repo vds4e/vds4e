@@ -9,17 +9,19 @@ interface BehaviorRuntimeState {
   map: BehaviorRuntimeMap
   currentState: string
   lastProcessedEventId: number
+  restartCount: number
   /** False until the events recorded before observation started are applied. */
   live: boolean
   statuses: Record<string, FlowRuntimeStatus>
   configure: (deviceId: string, map: BehaviorRuntimeMap) => void
   hydrate: (state: string | undefined) => void
-  applyEvents: (events: DomainEvent[]) => void
+  /** `restartCount` tells how often the event IDs restarted. */
+  applyEvents: (events: DomainEvent[], restartCount?: number) => void
   clear: () => void
 }
 
 const emptyMap: BehaviorRuntimeMap = { stateNodeMap: {}, transitionEdgeMap: {}, pendingEdgeMap: {}, initialState: '' }
-const initial = { deviceId: '', map: emptyMap, currentState: '', lastProcessedEventId: 0, live: false, statuses: {} as Record<string, FlowRuntimeStatus> }
+const initial = { deviceId: '', map: emptyMap, currentState: '', lastProcessedEventId: 0, restartCount: 0, live: false, statuses: {} as Record<string, FlowRuntimeStatus> }
 
 export const useBehaviorRuntimeStore = create<BehaviorRuntimeState>((set, get) => ({
   ...initial,
@@ -33,10 +35,11 @@ export const useBehaviorRuntimeStore = create<BehaviorRuntimeState>((set, get) =
       ...Object.fromEntries((get().map.pendingEdgeMap?.[currentState] ?? []).map((edgeId) => [edgeId, 'pending' as const])),
     } : {} })
   },
-  applyEvents: (events) => {
+  applyEvents: (events, restartCount = 0) => {
     const state = get()
     if (!state.deviceId) return
-    let cursor = state.lastProcessedEventId
+    const startCursor = restartCount === state.restartCount ? state.lastProcessedEventId : 0
+    let cursor = startCursor
     let statuses = { ...state.statuses }
     let currentState = state.currentState
     // A short state can begin and end within one batch; both transitions stay visible.
@@ -56,8 +59,8 @@ export const useBehaviorRuntimeStore = create<BehaviorRuntimeState>((set, get) =
       }
       cursor = Math.max(cursor, event.event_id)
     })
-    if (cursor !== state.lastProcessedEventId) set({ lastProcessedEventId: cursor, statuses, currentState, live: true })
-    else if (!state.live) set({ live: true })
+    if (cursor !== startCursor) set({ lastProcessedEventId: cursor, restartCount, statuses, currentState, live: true })
+    else if (!state.live || restartCount !== state.restartCount) set({ lastProcessedEventId: cursor, restartCount, live: true })
   },
   clear: () => set(initial),
 }))

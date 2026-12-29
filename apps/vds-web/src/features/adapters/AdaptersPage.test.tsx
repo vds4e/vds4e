@@ -139,6 +139,31 @@ describe('adapters page', () => {
     expect(await screen.findByRole('button', { name: 'Unload' }, { timeout: 4_000 })).toBeEnabled()
   })
 
+  it('shows an adapter that waits for its startup load and cancels it', async () => {
+    let current = adapter({ restore_pending: true, bindings: [{ device_id: 'spi-flash-0', endpoint: 0, device_path: '/dev/spidev0.0' }] })
+    const operations: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url === '/api/v1/adapters') return jsonResponse([current])
+      if (url === '/api/v1/devices') return jsonResponse([testDevice({ id: 'spi-flash-0' })])
+      if (url === '/api/v1/adapters/spi0/unload' && init?.method === 'POST') {
+        operations.push('unload')
+        current = { ...current, restore_pending: false }
+        return jsonResponse(current)
+      }
+      throw new Error(`Unexpected request ${init?.method ?? 'GET'} ${url}`)
+    }))
+    renderRoute(<AdaptersPage />, '/adapters', '/adapters')
+
+    expect(await screen.findByText('Waiting to load')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cancel loading SPI 0' })).toBeEnabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel Loading' }))
+
+    await waitFor(() => expect(screen.queryByText('Waiting to load')).not.toBeInTheDocument())
+    expect(operations).toEqual(['unload'])
+    expect(screen.getByRole('button', { name: 'Load Adapter' })).toBeEnabled()
+  })
+
   it('creates and loads a kernel GPIO controller', async () => {
     let current = [adapter()]
     let createBody: unknown

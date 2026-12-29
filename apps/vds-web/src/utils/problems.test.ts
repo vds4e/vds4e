@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { testDevice } from '../test/fixtures'
-import type { Adapter, BusTelemetry, Device, Fault } from '../types/api'
+import type { Adapter, BusTelemetry, Device, EventStoreHealth, Fault } from '../types/api'
 import type { DomainEvent } from '../types/events'
 import { collectProblems, countProblems } from './problems'
 
@@ -73,6 +73,21 @@ describe('collectProblems', () => {
     expect(problems.find((problem) => problem.id === 'events-flash')?.message).toBe('2 error events in session')
     expect(problems.find((problem) => problem.id === 'adapter-auth-gpio0')?.detail).toBe('sudo modprobe gpio-sim')
     expect(countProblems(problems)).toEqual({ errors: 2, warnings: 5 })
+  })
+
+  it('reports an adapter that the server still loads as waiting', () => {
+    const problems = (overrides: Partial<Adapter>) => collectProblems({ connectionStatus: 'connected', adapters: [adapter({ state: 'unloaded', ...overrides })], events: [] })
+    expect(problems({ restore_pending: true })).toEqual([expect.objectContaining({ id: 'adapter-waiting-spi0', severity: 'info', message: 'Adapter is waiting to load' })])
+    expect(problems({ restore_pending: false })).toEqual([expect.objectContaining({ id: 'adapter-unloaded-spi0', severity: 'warning' })])
+  })
+
+  it('reports events that the event store lost', () => {
+    const problems = (eventStore: Partial<EventStoreHealth>) => collectProblems({
+      connectionStatus: 'connected', events: [], eventStore: { enabled: true, degraded: false, dropped_events: 0, failed_batches: 0, ...eventStore },
+    })
+    expect(problems({})).toEqual([])
+    expect(problems({ degraded: true, dropped_events: 3 })).toEqual([expect.objectContaining({ severity: 'warning', source: 'vds-server', message: '3 events were not saved to disk' })])
+    expect(problems({ degraded: true, failed_batches: 1 })).toEqual([expect.objectContaining({ message: 'The event store had 1 failed operation' })])
   })
 
   it('flags an unreachable control API', () => {

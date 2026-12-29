@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -103,6 +103,20 @@ describe('live transactions workspace', () => {
     expect(pause).toBeEnabled()
     await user.click(screen.getByRole('button', { name: 'Clear' }))
     expect(screen.getByText('Waiting for bus traffic')).toBeInTheDocument()
+  })
+
+  it('shows new transactions after a cleared capture and a server restart', async () => {
+    mockApi()
+    const start = (event_id: number, transaction_id: number) => event({ event_id, event_type: 'transaction_started', payload: { kind: 'transaction_started', transaction_id, request: [0x9f] } })
+    useEventStore.getState().setConnection('connected')
+    useEventStore.getState().acceptEvent(start(5_000, 7))
+    renderRoute(<TransactionsPage />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear' }))
+    expect(screen.getByText('Waiting for bus traffic')).toBeInTheDocument()
+
+    act(() => useEventStore.getState().restartEvents(1))
+    act(() => useEventStore.getState().acceptEvent(start(1, 3)))
+    expect(await screen.findByText('spi-flash-0 · #3')).toBeInTheDocument()
   })
 
   it('selects and locks the transaction named by the ?transaction= deep link', async () => {

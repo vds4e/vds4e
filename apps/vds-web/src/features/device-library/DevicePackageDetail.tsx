@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { useDeviceCommands, useDeviceTemplates, useRegisters } from '../../api/queries'
 import { BusTag } from '../../components/BusTag'
 import { StatusBadge } from '../../components/StatusBadge'
+import { adapterStateLabel } from '../adapters/adapterModel'
 import type { LibraryPackage } from './deviceLibraryCatalog'
 import { PackageThumb } from './DevicePackageList'
 import type { PackageInstance } from './packageInstances'
@@ -36,7 +37,7 @@ function InstanceFacts({ instance }: { instance: PackageInstance }) {
         <dt>Adapter</dt>
         <dd>
           {adapter
-            ? <><Link className="dl-link mono" to={`/adapters?adapter=${encodeURIComponent(adapter.id)}`}>{adapter.id}</Link><span className="faint"> · {adapter.state}</span></>
+            ? <><Link className="dl-link mono" to={`/adapters?adapter=${encodeURIComponent(adapter.id)}`}>{adapter.id}</Link><span className="faint"> · {adapterStateLabel(adapter)}</span></>
             : <span className="faint">not attached</span>}
         </dd>
       </div>

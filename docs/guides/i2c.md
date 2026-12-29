@@ -111,7 +111,8 @@ and use it as the trigger of a transition in the flow:
 - Every accepted write sends the event, also when the value does not change. The
   guard sees the new value.
 - If no transition accepts the event, the write succeeds and nothing else happens.
-  A misspelled event name is therefore not reported.
+  The server therefore does not report a misspelled event name; the behavior
+  editor warns about a trigger name that no register declares.
 - Reads, state actions and register changes through the control API send no event.
 - The register must be writable by the application.
 

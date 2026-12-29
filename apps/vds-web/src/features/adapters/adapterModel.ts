@@ -81,6 +81,11 @@ export function parseEndpoint(busType: string, raw: string): number | null {
   return parsed
 }
 
+/** The state in words; an adapter that the server still loads at startup is waiting, not unloaded. */
+export function adapterStateLabel(adapter: Pick<Adapter, 'state' | 'restore_pending'>) {
+  return adapter.restore_pending ? 'waiting to load' : adapter.state
+}
+
 export function adapterStateTone(state: string) {
   if (state === 'loaded') return 'ok'
   if (state === 'error') return 'err'

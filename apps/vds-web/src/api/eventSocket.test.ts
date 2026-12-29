@@ -89,10 +89,10 @@ describe('event stream reconnect', () => {
     stream.start()
     sockets[0].emit('open')
     sockets[0].emit('message', {
-      data: JSON.stringify({ resync_required: { oldest_available: 25 } }),
+      data: JSON.stringify({ resync_required: { after_event_id: 12, resume_event_id: 25 } }),
     } as MessageEvent<string>)
 
-    expect(onResyncRequired).toHaveBeenCalledWith({ oldest_available: 25 })
+    expect(onResyncRequired).toHaveBeenCalledWith({ after_event_id: 12, resume_event_id: 25 })
     expect(onEvent).not.toHaveBeenCalled()
     stream.stop()
   })

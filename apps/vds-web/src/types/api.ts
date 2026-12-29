@@ -6,6 +6,18 @@ export interface ApiErrorBody {
 export interface Health {
   status: 'ok' | string
   system?: SystemMetrics
+  event_store: EventStoreHealth
+}
+
+/** Event history on disk; the counters start at zero with the server. */
+export interface EventStoreHealth {
+  enabled: boolean
+  /** Whether events were lost or a write failed. */
+  degraded: boolean
+  /** Events that were sent to clients but not written. */
+  dropped_events: number
+  /** Write and cleanup operations that failed. */
+  failed_batches: number
 }
 
 export interface ClockSnapshot {
@@ -86,6 +98,8 @@ export interface Adapter {
   bus_type: string
   driver: string
   state: AdapterState
+  /** Unloaded for now; the server still loads it as part of its startup. */
+  restore_pending?: boolean
   readiness: AdapterReadiness
   bus_number: number
   line_count?: number | null
@@ -123,6 +137,8 @@ export interface DeviceRegister {
   access: string
   value: number
   reset_value?: number
+  /** Event that an application write to this I2C register sends to the behavior flow. */
+  write_event?: string
   description?: string
   bitfields?: DeviceRegisterBitField[]
 }

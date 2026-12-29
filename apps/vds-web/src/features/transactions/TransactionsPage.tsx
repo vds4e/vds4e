@@ -6,6 +6,7 @@ import { useAdapters, useBusTelemetry, useDevices } from '../../api/queries'
 import { AsyncState } from '../../components/AsyncState'
 import { PageHeader } from '../../components/PageHeader'
 import { Panel } from '../../components/Panel'
+import { useEventRestart } from '../../hooks/useEventRestart'
 import { isStreamDown, useEventStore } from '../../stores/eventStore'
 import { downloadFile } from '../../utils/download'
 import { matchesByteFilter, parseByteFilter } from './byteFilter'
@@ -48,6 +49,10 @@ export function TransactionsPage() {
   const [failuresOnly, setFailuresOnly] = useState(() => searchParams.get('result') === 'failed')
   const [pausedAtEventId, setPausedAtEventId] = useState<number | null>(null)
   const [clearedThroughEventId, setClearedThroughEventId] = useState(0)
+  useEventRestart((restartedAt) => {
+    setClearedThroughEventId(0)
+    setPausedAtEventId((current) => current === null ? null : restartedAt)
+  })
   const capturing = pausedAtEventId === null
 
   const visibleEvents = useMemo(

@@ -34,6 +34,19 @@ describe('event replay cursor', () => {
     })
   })
 
+  it('starts over when the server counts its events from the beginning', () => {
+    useEventStore.getState().reset()
+    useEventStore.getState().setConnection('connected')
+    useEventStore.getState().acceptEvents([event(4_999), event(5_000)])
+    useEventStore.getState().selectEvent(5_000)
+
+    useEventStore.getState().restartEvents(1)
+    expect(useEventStore.getState()).toMatchObject({ events: [], lastEventId: 0, selectedEventId: null, connectionStatus: 'connected' })
+
+    useEventStore.getState().acceptEvent(event(1))
+    expect(useEventStore.getState().events.map((item) => item.event_id)).toEqual([1])
+  })
+
   it('commits a high-volume event batch with one store update', () => {
     useEventStore.getState().reset()
     let updates = 0

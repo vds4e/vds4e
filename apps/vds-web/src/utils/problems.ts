@@ -1,4 +1,4 @@
-import type { Adapter, BusTelemetry, Device, Fault } from '../types/api'
+import type { Adapter, BusTelemetry, Device, EventStoreHealth, Fault } from '../types/api'
 import type { DomainEvent, EventConnectionStatus } from '../types/events'
 import { adapterAccessHint } from './adapterAccess'
 import { getEventSeverity } from './events'
@@ -24,6 +24,7 @@ export interface ProblemInputs {
   devices?: Device[]
   faults?: Fault[]
   telemetry?: BusTelemetry[]
+  eventStore?: EventStoreHealth
   events: DomainEvent[]
   /** Snapshots whose last request failed; their problems below may be missing or stale. */
   failedSnapshots?: string[]
@@ -66,6 +67,21 @@ export function collectProblems(inputs: ProblemInputs): Problem[] {
     problems.push({ id: `snapshot-${name}`, severity: 'warning', source: 'vds-server', message: `Could not read ${name}`, detail: 'Shown values may be missing or out of date.' })
   }
 
+  const { eventStore } = inputs
+  if (eventStore && (eventStore.degraded || eventStore.dropped_events > 0)) {
+    const { dropped_events: dropped, failed_batches: failed } = eventStore
+    problems.push({
+      id: 'event-store',
+      severity: 'warning',
+      source: 'vds-server',
+      message: dropped > 0
+        ? `${dropped} event${dropped === 1 ? ' was' : 's were'} not saved to disk`
+        : `The event store had ${failed} failed operation${failed === 1 ? '' : 's'}`,
+      detail: dropped > 0 ? 'Live views received them, but they are missing after a server restart.' : 'No events were lost so far. Check the free disk space.',
+      to: '/logs',
+    })
+  }
+
   for (const adapter of inputs.adapters ?? []) {
     const to = adapterRoute(adapter.id)
     if (adapter.state === 'error') {
@@ -74,6 +90,8 @@ export function collectProblems(inputs: ProblemInputs): Problem[] {
       problems.push({ id: `adapter-auth-${adapter.id}`, severity: 'warning', source: adapter.id, message: 'Kernel adapter needs OS authorization', detail: adapterAccessHint(adapter), to })
     } else if (adapter.readiness === 'unavailable') {
       problems.push({ id: `adapter-unavailable-${adapter.id}`, severity: 'warning', source: adapter.id, message: `${adapter.driver} driver unavailable on this host`, to })
+    } else if (adapter.restore_pending) {
+      problems.push({ id: `adapter-waiting-${adapter.id}`, severity: 'info', source: adapter.id, message: 'Adapter is waiting to load', detail: 'The server is still loading the adapters of its last session.', to })
     } else if (adapter.state === 'unloaded' && adapter.bindings.length > 0) {
       const paths = adapter.bindings.map((binding) => binding.device_path).join(', ')
       problems.push({ id: `adapter-unloaded-${adapter.id}`, severity: 'warning', source: adapter.id, message: 'Adapter not loaded — device nodes are not exposed', detail: paths, to })

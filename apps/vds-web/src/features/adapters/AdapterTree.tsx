@@ -4,7 +4,7 @@ import type { KeyboardEvent } from 'react'
 import { AsyncState } from '../../components/AsyncState'
 import { BusTag } from '../../components/BusTag'
 import type { Adapter } from '../../types/api'
-import { adapterNodePath, adapterStateTone, bindingEndpointLabel, bindingNodePath } from './adapterModel'
+import { adapterNodePath, adapterStateLabel, adapterStateTone, bindingEndpointLabel, bindingNodePath } from './adapterModel'
 
 export interface AdapterTreeSelection {
   adapterId: string
@@ -63,6 +63,7 @@ export function AdapterTree({
         const loaded = adapter.state === 'loaded'
         const transitioning = adapter.state === 'loading' || adapter.state === 'unloading'
         const failed = adapter.state === 'error'
+        const waiting = adapter.restore_pending === true
         const loadLabel = failed ? 'Load again' : 'Load adapter'
         const select = () => onSelect({ adapterId: adapter.id })
 
@@ -83,7 +84,7 @@ export function AdapterTree({
                 onClick={(event) => { event.stopPropagation(); select() }}
                 type="button"
               >
-                <i aria-hidden="true" className={`status-dot ${adapterStateTone(adapter.state)}`} />
+                <i aria-hidden="true" className={`status-dot ${waiting ? 'warn' : adapterStateTone(adapter.state)}`} />
                 <BusTag bus={adapter.bus_type} />
                 <strong className="adp-tree-name truncate">{adapter.name}</strong>
                 <code className="adp-tree-id truncate">{adapter.id}</code>
@@ -94,19 +95,19 @@ export function AdapterTree({
                     size={12}
                   />
                 )}
-                <span className={`adp-tree-state adp-state-${adapter.state}`}>{adapter.state}</span>
+                <span className={`adp-tree-state adp-state-${waiting ? 'loading' : adapter.state}`}>{adapterStateLabel(adapter)}</span>
               </button>
               <button
-                aria-label={loaded ? `Unload ${adapter.name}` : failed ? `Load ${adapter.name} again` : `Load ${adapter.name}`}
+                aria-label={waiting ? `Cancel loading ${adapter.name}` : loaded ? `Unload ${adapter.name}` : failed ? `Load ${adapter.name} again` : `Load ${adapter.name}`}
                 className="icon-button sm adp-tree-power"
-                disabled={busy || transitioning || (!loaded && (adapter.bindings.length === 0 || adapter.readiness === 'unavailable'))}
-                onClick={(event) => { event.stopPropagation(); if (loaded) onUnload(adapter.id); else onLoad(adapter.id) }}
-                title={loaded ? 'Unload adapter' : loadLabel}
+                disabled={busy || transitioning || (!loaded && !waiting && (adapter.bindings.length === 0 || adapter.readiness === 'unavailable'))}
+                onClick={(event) => { event.stopPropagation(); if (loaded || waiting) onUnload(adapter.id); else onLoad(adapter.id) }}
+                title={waiting ? 'Cancel loading' : loaded ? 'Unload adapter' : loadLabel}
                 type="button"
               >
                 {transitioning
                   ? <LoaderCircle aria-hidden="true" className="spin" size={13} />
-                  : loaded
+                  : loaded || waiting
                     ? <PowerOff aria-hidden="true" size={13} />
                     : failed
                       ? <RotateCcw aria-hidden="true" size={13} />

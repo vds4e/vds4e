@@ -12,10 +12,14 @@ interface EventState {
   selectedEventId: number | null
   resyncRequired: boolean
   resyncCount: number
+  /** How often the event IDs restarted; IDs remembered before that are void. */
+  restartCount: number
   acceptEvent: (event: DomainEvent) => void
   acceptEvents: (events: DomainEvent[]) => void
   setConnection: (status: EventConnectionStatus, reconnectAttempt?: number) => void
   selectEvent: (eventId: number | null) => void
+  /** Forgets all events, because the server counts from `resumeEventId` again. */
+  restartEvents: (resumeEventId: number) => void
   markResyncRequired: () => void
   clearResyncRequired: () => void
   reset: () => void
@@ -29,6 +33,7 @@ const initialState = {
   selectedEventId: null as number | null,
   resyncRequired: false,
   resyncCount: 0,
+  restartCount: 0,
 }
 
 /** No live stream right now; before the first event there is nothing to show either. */
@@ -48,6 +53,8 @@ export const useEventStore = create<EventState>((set) => ({
   setConnection: (connectionStatus, reconnectAttempt = 0) =>
     set({ connectionStatus, reconnectAttempt }),
   selectEvent: (selectedEventId) => set({ selectedEventId }),
+  restartEvents: (resumeEventId) =>
+    set((state) => ({ events: [], lastEventId: resumeEventId - 1, selectedEventId: null, restartCount: state.restartCount + 1 })),
   markResyncRequired: () =>
     set((state) => ({ resyncRequired: true, resyncCount: state.resyncCount + 1 })),
   clearResyncRequired: () => set({ resyncRequired: false }),

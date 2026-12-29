@@ -159,6 +159,11 @@ export function transitionEvent(edge: FlowEdgeDocument) {
   return typeof edge.data.trigger === 'string' ? edge.data.trigger.trim() : ''
 }
 
+/** Events that writes to these registers send, in register order. */
+export function declaredWriteEvents(registers: DeviceRegister[]) {
+  return [...new Set(registers.flatMap((register) => register.write_event ?? []))]
+}
+
 export function transitionKey(fromState: string, event: string, toState: string) {
   return `${fromState}\u0000${event}\u0000${toState}`
 }

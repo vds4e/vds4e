@@ -22,4 +22,13 @@ describe('behavior runtime mapping', () => {
     expect(useFlowStore.getState().past).toHaveLength(history)
     expect(useFlowStore.getState().isDirty).toBe(false)
   })
+  it('follows the device again after the event IDs restarted', () => {
+    const store = useBehaviorRuntimeStore.getState()
+    store.configure('device-0', { initialState: 'resetting', stateNodeMap: { resetting: 'initial-resetting', ready: 'state-ready' }, transitionEdgeMap: {} })
+    store.applyEvents([{ ...event, event_id: 5_000, payload: { kind: 'device_reset', result: 'success' } }])
+    store.applyEvents([{ ...event, event_id: 1 }])
+    expect(useBehaviorRuntimeStore.getState().currentState).toBe('resetting')
+    store.applyEvents([{ ...event, event_id: 1 }], 1)
+    expect(useBehaviorRuntimeStore.getState()).toMatchObject({ currentState: 'ready', lastProcessedEventId: 1 })
+  })
 })

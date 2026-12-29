@@ -49,8 +49,9 @@ This replaces decision 2 of ADR 0016; the rest of that record stays valid.
 
 - Forced measurements, start bits and soft resets into a state can be modelled
   without device-specific code.
-- A misspelled event name is not reported, because an event without an accepting
-  transition is valid.
+- The server does not report a misspelled event name, because an event without an
+  accepting transition is valid. The behavior editor warns about a trigger name
+  that no register declares.
 - The event is part of the package's model. The web editor cannot add it to a
   register; the author edits `model/device.yaml`.
 

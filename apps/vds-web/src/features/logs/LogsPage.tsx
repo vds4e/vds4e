@@ -4,6 +4,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 
 import { AsyncState } from '../../components/AsyncState'
 import { PageHeader } from '../../components/PageHeader'
+import { useEventRestart } from '../../hooks/useEventRestart'
 import { isStreamDown, useEventStore } from '../../stores/eventStore'
 import { eventTypes, type DomainEvent } from '../../types/events'
 import { downloadFile } from '../../utils/download'
@@ -89,6 +90,7 @@ export function LogsPage() {
   const [severity, setSeverity] = useState<'all' | EventSeverity>('all')
   const [follow, setFollow] = useState(true)
   const [pausedAtId, setPausedAtId] = useState(0)
+  useEventRestart(() => setPausedAtId(0))
   const logBodyRef = useRef<HTMLDivElement>(null)
 
   const devices = useMemo(

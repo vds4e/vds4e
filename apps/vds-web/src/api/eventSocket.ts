@@ -8,11 +8,18 @@ interface SocketLike {
   close(): void
 }
 
+/** Tells that events after the cursor are missing, or that the event IDs restarted. */
+export interface ResyncNotice {
+  after_event_id: number
+  /** First event that follows; not above `after_event_id` when the IDs restarted. */
+  resume_event_id: number
+}
+
 interface EventStreamOptions {
   getCursor: () => number
   onEvent: (event: DomainEvent) => void
   onStatus: (status: EventConnectionStatus, attempt: number) => void
-  onResyncRequired?: (info: unknown) => void
+  onResyncRequired?: (notice: ResyncNotice) => void
   createSocket?: (url: string) => SocketLike
   schedule?: (callback: () => void, delayMs: number) => ReturnType<typeof setTimeout>
   cancelSchedule?: (timer: ReturnType<typeof setTimeout>) => void
@@ -54,14 +61,14 @@ export function createEventStream(options: EventStreamOptions): EventStreamContr
       options.onStatus('connected', 0)
     }
     currentSocket.onmessage = (message: MessageEvent<string>) => {
-      let payload: DomainEvent | DomainEvent[] | { resync_required: unknown }
+      let payload: DomainEvent | DomainEvent[] | { resync_required: ResyncNotice }
       try {
         payload = JSON.parse(message.data) as typeof payload
       } catch (error) {
         console.warn('Ignored a malformed event stream message', error)
         return
       }
-      // The server lost events to a slow consumer; notify listener so views can resync.
+      // Events are missing or their IDs restarted; the listener brings the views up to date.
       if (!Array.isArray(payload) && 'resync_required' in payload) {
         options.onResyncRequired?.(payload.resync_required)
         return

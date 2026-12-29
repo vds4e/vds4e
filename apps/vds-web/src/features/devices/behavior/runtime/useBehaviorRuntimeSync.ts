@@ -13,6 +13,7 @@ import { useBehaviorRuntimeStore } from './behaviorRuntimeStore'
  */
 export function useBehaviorRuntimeSync(deviceId: string, compiled: BehaviorCompileResult | null, enabled: boolean) {
   const events = useEventStore((state) => state.events)
+  const restartCount = useEventStore((state) => state.restartCount)
   const document = useFlowStore((state) => state.document)
   const deviceState = useDeviceState(enabled && deviceId ? deviceId : undefined)
   const statuses = useBehaviorRuntimeStore((state) => state.statuses)
@@ -29,6 +30,6 @@ export function useBehaviorRuntimeSync(deviceId: string, compiled: BehaviorCompi
   }, [compiled, document, initialState])
   useEffect(() => { if (enabled && map) useBehaviorRuntimeStore.getState().configure(deviceId, map) }, [deviceId, enabled, map])
   useEffect(() => { if (enabled) useBehaviorRuntimeStore.getState().hydrate(deviceState.data?.state ?? undefined) }, [deviceState.data?.state, enabled])
-  useEffect(() => { if (enabled) useBehaviorRuntimeStore.getState().applyEvents(events) }, [enabled, events])
+  useEffect(() => { if (enabled) useBehaviorRuntimeStore.getState().applyEvents(events, restartCount) }, [enabled, events, restartCount])
   useEffect(() => { if (enabled) useFlowStore.getState().setRuntimeStatuses(statuses) }, [enabled, statuses])
 }

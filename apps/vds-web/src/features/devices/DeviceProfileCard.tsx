@@ -5,6 +5,7 @@ import { BusTag } from '../../components/BusTag'
 import { StatusBadge } from '../../components/StatusBadge'
 import type { Device } from '../../types/api'
 import { formatEndpoint } from '../../utils/endpoints'
+import { adapterStateLabel } from '../adapters/adapterModel'
 import { adapterStateTone, type AdapterAssignment } from './deviceModel'
 
 interface DeviceProfileCardProps {
@@ -52,7 +53,7 @@ export function DeviceProfileCard({ device, currentState, assignment, actions }:
               <dd className="dv-head-adapter">
                 <i aria-hidden="true" className={`status-dot ${adapterStateTone(adapter.state)}`} />
                 <code>{adapter.id}</code>
-                <span className="faint">{adapter.driver} · {adapter.state}</span>
+                <span className="faint">{adapter.driver} · {adapterStateLabel(adapter)}</span>
               </dd>
             </div>
             <div><dt>Endpoint</dt><dd className="mono">{formatEndpoint(adapter.bus_type, assignment.binding.endpoint)}</dd></div>

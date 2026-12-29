@@ -29,7 +29,8 @@ export function useWorkspaceProblems() {
     devices: devices.data,
     faults: faults.data,
     telemetry: telemetry.data?.buses,
+    eventStore: health.data?.event_store,
     events,
     failedSnapshots: failedSnapshots ? failedSnapshots.split(',') : [],
-  }), [adapters.data, connectionStatus, controlApiError, devices.data, events, failedSnapshots, faults.data, reconnectAttempt, telemetry.data?.buses])
+  }), [adapters.data, connectionStatus, controlApiError, devices.data, events, failedSnapshots, faults.data, health.data?.event_store, reconnectAttempt, telemetry.data?.buses])
 }

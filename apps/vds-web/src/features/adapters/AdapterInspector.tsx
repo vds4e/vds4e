@@ -7,6 +7,7 @@ import { StatusBadge } from '../../components/StatusBadge'
 import type { Adapter, Device } from '../../types/api'
 import {
   adapterNodePath,
+  adapterStateLabel,
   adapterStateTone,
   bindingEndpointLabel,
   bindingNodePath,
@@ -43,6 +44,7 @@ export function AdapterInspector(props: AdapterInspectorProps) {
   const { adapter, busy, errorMessage, onLoad, onUnload } = props
   const loaded = adapter.state === 'loaded'
   const failed = adapter.state === 'error'
+  const waiting = adapter.restore_pending === true
   const transitioning = adapter.state === 'loading' || adapter.state === 'unloading'
   const loadBlockedReason = adapter.bindings.length === 0
     ? 'Attach a device before loading the adapter.'
@@ -54,12 +56,17 @@ export function AdapterInspector(props: AdapterInspectorProps) {
   return (
     <section aria-label={`${adapter.name} adapter`} className="panel adp-inspector">
       <header className="adp-inspector-head">
-        <i aria-hidden="true" className={`status-dot ${adapterStateTone(adapter.state)}`} />
+        <i aria-hidden="true" className={`status-dot ${waiting ? 'warn' : adapterStateTone(adapter.state)}`} />
         <h2>{adapter.name}</h2>
         <BusTag bus={adapter.bus_type} />
         <code className="adp-inspector-id">{adapter.id}</code>
-        <StatusBadge status={adapter.state} />
+        <StatusBadge label={waiting ? 'Waiting to load' : undefined} status={adapter.state} tone={waiting ? 'warning' : undefined} />
         <div className="adp-inspector-actions">
+          {waiting && (
+            <button className="button" disabled={busy} onClick={onUnload} title="The adapter stays unloaded." type="button">
+              <PowerOff aria-hidden="true" size={13} /> Cancel Loading
+            </button>
+          )}
           {(loaded || failed) && (
             <button className="button button-danger" disabled={busy} onClick={onUnload} type="button">
               <PowerOff aria-hidden="true" size={13} /> Unload
@@ -125,7 +132,7 @@ export function AdapterInspector(props: AdapterInspectorProps) {
                     : <span className="faint">—</span>}
                 </dd>
               </div>
-              <div><dt>Exposed nodes</dt><dd className="mono">{exposed} / {adapter.bindings.length}{!loaded && adapter.bindings.length > 0 ? <span className="faint"> · load to expose</span> : null}</dd></div>
+              <div><dt>Exposed nodes</dt><dd className="mono">{exposed} / {adapter.bindings.length}{!loaded && adapter.bindings.length > 0 ? <span className="faint"> · {waiting ? adapterStateLabel(adapter) : 'load to expose'}</span> : null}</dd></div>
             </dl>
           </section>
         </div>

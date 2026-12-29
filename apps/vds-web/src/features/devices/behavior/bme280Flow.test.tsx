@@ -80,6 +80,18 @@ describe('packaged BME280 flow', () => {
     expect(neverSent(otherState)).toEqual(['normal-sleep'])
   })
 
+  it('warns about a register write event that no register declares', () => {
+    const flow = bme280Flow()
+    flow.edges.find((edge) => edge.id === 'sleep-normal')!.data.trigger = 'mesure'
+    const unknown = (registers = bme280Registers) => validateBehaviorFlow(flow, { devices: [bme280Device], registers })
+    expect(unknown()).toEqual([expect.objectContaining({
+      ruleId: 'behavior-unknown-write-event', severity: 'warning', edgeId: 'sleep-normal', message: expect.stringContaining('Declared: measure.'),
+    })])
+    expect(unknown(bme280Registers.map((register) => ({ ...register, write_event: undefined }))).map((issue) => issue.edgeId)).toHaveLength(6)
+    // Nothing is known before the registers are read.
+    expect(validateBehaviorFlow(flow, { devices: [bme280Device] })).toEqual([])
+  })
+
   it('round trips through export and import', () => {
     expect(deserializeFlowDocument(serializeFlowDocument(bme280Flow()))).toEqual(bme280Flow())
   })
@@ -138,6 +150,17 @@ describe('BME280 flow in the editor', () => {
     expected.edges.find((edge) => edge.id === 'converted-sleep')!.data.delay_value = 20
     expect({ ...saved, flow: expected.flow }).toEqual(expected)
     expect(saved.flow).toMatchObject({ id: expected.flow.id, name: expected.flow.name, revision: 2 })
+  })
+
+  it('suggests the events that registers declare for a command trigger', async () => {
+    await openEditor()
+    useFlowStore.getState().select([], ['sleep-forced-01'])
+    const trigger = await screen.findByLabelText<HTMLInputElement>('Event identifier')
+    await waitFor(() => expect([...(trigger.list?.options ?? [])].map((option) => option.value)).toEqual(['measure']))
+
+    useFlowStore.getState().select([], ['converted-sleep'])
+    await waitFor(() => expect(screen.getByLabelText('Event identifier')).toHaveValue('converted'))
+    expect(screen.getByLabelText<HTMLInputElement>('Event identifier').list).toBeNull()
   })
 
   it('shows a write-triggered transition and the delayed one that follows', async () => {

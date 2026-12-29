@@ -6,6 +6,7 @@ import { useDevices } from '../../api/queries'
 import { AsyncState } from '../../components/AsyncState'
 import { PageHeader } from '../../components/PageHeader'
 import { Panel } from '../../components/Panel'
+import { useEventRestart } from '../../hooks/useEventRestart'
 import { useEventStore } from '../../stores/eventStore'
 import { deviceLabels } from '../../utils/deviceLabels'
 import { downloadFile } from '../../utils/download'
@@ -78,6 +79,10 @@ export function WaveformPage() {
   const [selectedTxnId, setSelectedTxnId] = useState<string | null>(initialTransactionId)
   const [pausedAtEventId, setPausedAtEventId] = useState<number | null>(null)
   const [clearedThroughEventId, setClearedThroughEventId] = useState<number>(0)
+  useEventRestart((restartedAt) => {
+    setClearedThroughEventId(0)
+    setPausedAtEventId((current) => current === null ? null : restartedAt)
+  })
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [cursorANs, setCursorANs] = useState<number | null>(null)
   const [cursorBNs, setCursorBNs] = useState<number | null>(null)
