@@ -22,10 +22,9 @@ Update this file at the end of every wave or sprint.
 ## Technical debt
 
 - Scenario runs ignore applied flows (ADR 0017); the editor cannot run a scenario against an unsaved package change.
-- `RegisterSnapshot` and the registers API lack `write_event`, so the behavior editor cannot suggest or check event names.
-- If the last step of a scenario fails, the device events of that step are not reported. `wait_for_event` does not check events recorded in its last advance when no further deadline exists.
-- An adapter that waits for its restore at startup shows as `unloaded` in the Web UI; the restore can be cancelled only through the API.
-- `/health` does not report dropped event-store writes (`persistence_status`).
-- With the event store disabled, event IDs restart with the server and an open page ignores new events until reload.
+- A fault that rejects a transfer creates a `fault_triggered` event on the live server but not in a scenario, so `wait_for_event: fault_triggered` never matches it there.
+- The Configuration tab in `DevicesPage.tsx` prints the raw adapter state, so an adapter that waits for its restore reads `unloaded` there; `adapterStateLabel` in `features/adapters/adapterModel.ts` gives the right text.
+- The resync banner in `layouts/AppShell.tsx` says the stream "fell behind the server buffer", which is wrong after a server restart.
+- With the event store disabled, event IDs restart with the server. A client that reconnects after the new IDs have reached its old cursor cannot notice this and misses the events in between; a per-run ID in the protocol would close the gap.
 - Two waveform engines (`BusSignalScope`, `waveformSynthesizer`).
 - `device-package new` creates CAN, USB and custom packages that no runtime can load; it only warns.

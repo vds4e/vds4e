@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scripts and external content.
 
 ### Added
+- `GET /health` reports whether the event store lost events (`event_store`).
+- `GET /adapters` marks an adapter that still waits for its restore at startup with
+  `restore_pending`; `vds-cli adapter list` shows it as `pending`.
+- The registers API returns the `write_event` of a register.
+- The Web UI shows adapters that still wait to load at startup and can cancel the
+  loading. Its problems list reports events that could not be saved to disk.
+- The behavior editor suggests the events that I2C registers declare and warns
+  about names that no register declares.
 - The BME280 package (0.2.0) supports forced mode: a write to `ctrl_meas` starts a
   measurement, `status.measuring` is set for 9.3 ms and the sensor returns to
   sleep mode.
@@ -72,6 +80,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After a long pause, for example a suspended process, late device work becomes due
   at the current time instead of being replayed; work that is on time is not
   moved.
+- `wait_for_event` after a rejected transfer can match an event of that transfer at
+  once, without advancing time.
 - Device behavior that loops without a delay is reported as an error.
 - A behavior flow on a device runtime that cannot run it is a load error.
 - A behavior flow with a timing node of zero duration is a load error.
@@ -88,6 +98,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the server configuration.
 
 ### Fixed
+- An event stream client whose cursor is newer than the server's newest event, for
+  example after a restart without the event store, gets a `resync_required` notice
+  and then all new events. The notice no longer waits for the next event.
+- The `resync_required` notice of a slow event stream client arrives between the
+  events around the gap. A client also gets it when the store has deleted all
+  events after its cursor.
+- Resetting a device reports the events of an earlier failed transfer before the
+  reset, not after it.
+- After a server restart without the event store, the Web UI shows new events again
+  without a page reload.
+- A scenario reports the device events of a step that fails, also when it is the
+  last step.
+- `wait_for_event` no longer times out when the event is reported by its last time
+  step. A run cancelled at that moment counts as skipped.
+- An SPI command that fails after it started an operation, changed the state or
+  applied a fault reports those events with the next result of the device.
 - A failing device no longer stops other devices or hides their events.
 - Cancelling a scenario also ends a long time step.
 - Register values in the Web UI refresh after I2C transfers and state changes.
