@@ -106,9 +106,11 @@ impl Device for GenericSpiDevice {
         let mut state = self.lock_state()?;
         self.apply_due_events(&mut state, self.clock.now_ns())?;
         let mut events = std::mem::take(&mut state.unreported);
-        match self.run_command(&mut state, command, request) {
+        let result = self.run_command(&mut state, command, request, &mut events);
+        // A failing immediate operation leaves its events in `unreported`.
+        events.append(&mut state.unreported);
+        match result {
             Ok(mut transfer) => {
-                events.append(&mut transfer.events);
                 transfer.events = events;
                 Ok(transfer)
             }
@@ -193,6 +195,12 @@ impl Device for GenericSpiDevice {
         let mut state = self.lock_state()?;
         self.apply_due_events(&mut state, until_ns)?;
         Ok(std::mem::take(&mut state.unreported))
+    }
+
+    fn take_unreported_events(&self) -> Vec<DeviceEvent> {
+        self.lock_state()
+            .map(|mut state| std::mem::take(&mut state.unreported))
+            .unwrap_or_default()
     }
 
     fn skip_overdue_events(&self, to_ns: u64) -> Result<(), DeviceError> {
@@ -280,6 +288,7 @@ impl Device for GenericSpiDevice {
                 value: read.value,
                 reset_value: read.register.reset_value,
                 description: read.register.description,
+                write_event: None,
                 bitfields: read
                     .register
                     .bitfields
@@ -306,14 +315,15 @@ impl Device for GenericSpiDevice {
 }
 
 impl GenericSpiDevice {
+    /// Runs one command and adds its events to `events`, also when it fails.
     #[allow(clippy::too_many_lines)]
     fn run_command(
         &self,
         state: &mut DeviceState,
         command: &SpiCommand,
         request: &[u8],
+        events: &mut Vec<DeviceEvent>,
     ) -> Result<DeviceTransfer, DeviceError> {
-        let mut events = Vec::new();
         let register = Self::command_register(state, command, request);
         let current_state = state.behavior.current_state().map(str::to_owned);
         let activations = state.fault_engine.evaluate(FaultContext {
@@ -327,14 +337,14 @@ impl GenericSpiDevice {
             command,
             register.as_ref().map(|(address, _)| *address),
             &activations,
-            &mut events,
+            events,
         )?;
         Self::validate_command_state(state, command)?;
         let mut transfer = match &command.behavior {
             SpiCommandBehavior::FixedResponse(response) => Ok(DeviceTransfer {
                 response: response.clone(),
                 register: None,
-                events,
+                events: Vec::new(),
             }),
             SpiCommandBehavior::RegisterRead {
                 address_bytes,
@@ -344,7 +354,6 @@ impl GenericSpiDevice {
                 request,
                 *address_bytes,
                 register.as_deref(),
-                events,
             ),
             SpiCommandBehavior::RegisterWrite {
                 address_bytes,
@@ -357,10 +366,10 @@ impl GenericSpiDevice {
                 *address_bytes,
                 register.as_deref(),
                 *timing,
-                &mut events,
+                events,
             ),
             SpiCommandBehavior::MemoryRead { address_bytes } => {
-                Self::read_memory(state, request, *address_bytes, events)
+                Self::read_memory(state, request, *address_bytes)
             }
             SpiCommandBehavior::PageProgram {
                 address_bytes,
@@ -371,7 +380,7 @@ impl GenericSpiDevice {
                 &command.name,
                 *address_bytes,
                 *timing,
-                &mut events,
+                events,
             ),
             SpiCommandBehavior::SectorErase {
                 address_bytes,
@@ -382,10 +391,10 @@ impl GenericSpiDevice {
                 &command.name,
                 *address_bytes,
                 *timing,
-                &mut events,
+                events,
             ),
             SpiCommandBehavior::ChipErase { timing } => {
-                self.start_chip_erase(state, request, &command.name, *timing, &mut events)
+                self.start_chip_erase(state, request, &command.name, *timing, events)
             }
         }?;
         if let Some(event) = &command.event {
@@ -414,12 +423,7 @@ impl GenericSpiDevice {
                     )
                     .map_err(|error| DeviceError::InvalidRequest(error.to_string()))?;
             } else {
-                Self::dispatch_state_event(
-                    state,
-                    event,
-                    self.clock.now_ns(),
-                    &mut transfer.events,
-                )?;
+                Self::dispatch_state_event(state, event, self.clock.now_ns(), events)?;
             }
         }
         for activation in &activations {
@@ -478,6 +482,8 @@ impl GenericSpiDevice {
     ) -> Result<(), DeviceError> {
         let now_ns = self.clock.now_ns();
         for activation in activations {
+            // The error of a fault that rejects the command names that fault.
+            Self::apply_fault_action(state, command, register, activation, now_ns)?;
             events.push(DeviceEvent::FaultTriggered {
                 fault_id: activation.id.clone(),
                 command: command.name.clone(),
@@ -487,7 +493,6 @@ impl GenericSpiDevice {
                 virtual_time_ns: now_ns,
                 result: "applied",
             });
-            Self::apply_fault_action(state, command, register, activation, now_ns)?;
         }
         Ok(())
     }
@@ -687,7 +692,6 @@ impl GenericSpiDevice {
         request: &[u8],
         address_bytes: Option<u8>,
         register: Option<&str>,
-        events: Vec<DeviceEvent>,
     ) -> Result<DeviceTransfer, DeviceError> {
         let expected = 1 + address_bytes.map_or(0, usize::from);
         let valid_length = if register.is_some() {
@@ -726,7 +730,7 @@ impl GenericSpiDevice {
                 old_value: Some(read.value),
                 new_value: Some(read.value),
             }),
-            events,
+            events: Vec::new(),
         })
     }
 
@@ -802,7 +806,7 @@ impl GenericSpiDevice {
                 old_value: Some(write.old_value),
                 new_value: Some(write.new_value),
             }),
-            events: std::mem::take(events),
+            events: Vec::new(),
         })
     }
 

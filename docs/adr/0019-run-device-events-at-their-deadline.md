@@ -38,8 +38,12 @@ live server, every late wake-up of the event pump delayed a periodic event furth
    because of decision 5.
 7. **A failing device does not stop the others.** Every device runs, and the first
    error is returned at the end. Events that ran before an error are reported: the
-   live server publishes them at once, and other callers get them with the next
-   successful result of the device or registry.
+   live server publishes them at once, a scenario reports them with the step that
+   failed, and other callers get them with the next successful result of the device
+   or registry. The event of a fault that rejects a transfer is not among them,
+   because the error names that fault. If the transfer itself succeeds and only the
+   signal propagation after it fails, its events are lost; no built-in device model
+   can cause that.
 8. **A client orders events by virtual time.** The event pump publishes a device
    event before the signals it changes. A transaction or a scenario step can publish
    a signal before the device event that caused it. Every event carries its own

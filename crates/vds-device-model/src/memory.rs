@@ -12,7 +12,6 @@ impl GenericSpiDevice {
         state: &DeviceState,
         request: &[u8],
         address_bytes: u8,
-        events: Vec<DeviceEvent>,
     ) -> Result<DeviceTransfer, DeviceError> {
         let address_end = 1 + usize::from(address_bytes);
         if request.len() < address_end {
@@ -38,7 +37,7 @@ impl GenericSpiDevice {
         Ok(DeviceTransfer {
             response: memory.bytes[address..end].to_vec(),
             register: None,
-            events,
+            events: Vec::new(),
         })
     }
 
@@ -221,7 +220,7 @@ impl GenericSpiDevice {
         Ok(DeviceTransfer {
             response: Vec::new(),
             register: None,
-            events: std::mem::take(events),
+            events: Vec::new(),
         })
     }
 
@@ -325,7 +324,7 @@ impl GenericSpiDevice {
                 old_value,
                 new_value: Some(value),
             }),
-            events: std::mem::take(events),
+            events: Vec::new(),
         })
     }
 }

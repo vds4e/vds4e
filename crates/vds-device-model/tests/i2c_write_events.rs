@@ -136,3 +136,15 @@ fn a_burst_that_fails_later_reports_the_earlier_state_change_next() {
         [DeviceEvent::StateTransition { to_state, .. }] if to_state == "measuring"
     ));
 }
+
+#[test]
+fn register_snapshots_name_the_event_of_a_write() {
+    let (device, _) = bme280();
+    let events = device
+        .registers()
+        .unwrap()
+        .into_iter()
+        .filter_map(|register| Some((register.name, register.write_event?)))
+        .collect::<Vec<_>>();
+    assert_eq!(events, [("ctrl_meas".to_owned(), "measure".to_owned())]);
+}

@@ -432,6 +432,12 @@ impl Device for GenericI2cDevice {
         Ok(std::mem::take(&mut state.unreported))
     }
 
+    fn take_unreported_events(&self) -> Vec<DeviceEvent> {
+        self.lock()
+            .map(|mut state| std::mem::take(&mut state.unreported))
+            .unwrap_or_default()
+    }
+
     fn skip_overdue_events(&self, to_ns: u64) -> Result<(), DeviceError> {
         self.lock()?.scheduler.skip_overdue(to_ns);
         Ok(())
@@ -505,12 +511,16 @@ impl Device for GenericI2cDevice {
     }
 
     fn registers(&self) -> Result<Vec<RegisterSnapshot>, DeviceError> {
-        Ok(self
-            .lock()?
+        let state = self.lock()?;
+        Ok(state
             .registers
             .snapshots()
             .into_iter()
             .map(|read| RegisterSnapshot {
+                write_event: state
+                    .behavior
+                    .write_event(read.register.address)
+                    .map(str::to_owned),
                 name: read.register.name,
                 address: read.register.address,
                 width_bits: read.register.width_bits,

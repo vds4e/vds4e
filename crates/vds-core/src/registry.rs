@@ -294,7 +294,7 @@ impl DeviceRegistry {
     ///
     /// # Errors
     /// Returns the first error of a device. The events that ran are returned by
-    /// the next call.
+    /// the next call, or by [`Self::take_unreported_events`].
     pub fn run_due_events(&self) -> Result<Vec<(String, DeviceEvent)>, DeviceError> {
         let mut events = std::mem::take(
             &mut *self
@@ -313,6 +313,30 @@ impl DeviceRegistry {
             return Err(error);
         }
         Ok(events)
+    }
+
+    /// Takes the events that ran before an error of [`Self::run_due_events`] or
+    /// of a transfer and were not returned yet. This runs nothing.
+    #[must_use]
+    pub fn take_unreported_events(&self) -> Vec<(String, DeviceEvent)> {
+        let mut events = std::mem::take(
+            &mut *self
+                .unreported
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        let mut devices = self.device_values();
+        devices.sort_by(|left, right| left.id().cmp(right.id()));
+        for device in devices {
+            let id = device.id();
+            events.extend(
+                device
+                    .take_unreported_events()
+                    .into_iter()
+                    .map(|event| (id.to_owned(), event)),
+            );
+        }
+        events
     }
 
     /// Runs everything that is due, in deadline order across all devices and

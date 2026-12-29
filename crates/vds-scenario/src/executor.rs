@@ -125,6 +125,9 @@ impl<R: ScenarioRuntime> ScenarioExecutor<R> {
             } else {
                 self.execute(&step.action, deadline)
             };
+            // An operation that failed returned no events, but some may have run.
+            let unreported = self.runtime.take_unreported_events();
+            self.record_events(unreported);
             let completed = self.runtime.now_ns();
             let (status, error, failure_kind) = match outcome {
                 Ok(()) => (ResultStatus::Passed, None, None),
@@ -492,6 +495,7 @@ impl<R: ScenarioRuntime> ScenarioExecutor<R> {
             .now_ns()
             .saturating_add(timeout_ns)
             .min(scenario_deadline);
+        let mut ended = false;
         loop {
             self.check_cancelled()?;
             if let Some(index) = self
@@ -506,20 +510,20 @@ impl<R: ScenarioRuntime> ScenarioExecutor<R> {
                 self.event_cursor = index + 1;
                 return Ok(());
             }
-            let Some(next) = self.runtime.next_event_deadline_ns()? else {
-                let remaining = local_deadline.saturating_sub(self.runtime.now_ns());
-                let events = self.runtime.advance_time(remaining)?;
-                self.record_events(events);
-                return Err(event_timeout_message(kind));
-            };
-            if next > local_deadline {
-                let remaining = local_deadline.saturating_sub(self.runtime.now_ns());
-                let events = self.runtime.advance_time(remaining)?;
-                self.record_events(events);
+            if ended {
                 return Err(event_timeout_message(kind));
             }
+            let next = self
+                .runtime
+                .next_event_deadline_ns()?
+                .filter(|next| *next <= local_deadline);
+            // Without a deadline in time this is the last advance; the events
+            // that it returns still count.
+            ended = next.is_none();
             let now = self.runtime.now_ns();
-            let events = self.runtime.advance_time(next.saturating_sub(now))?;
+            let events = self
+                .runtime
+                .advance_time(next.unwrap_or(local_deadline).saturating_sub(now))?;
             self.record_events(events);
         }
     }

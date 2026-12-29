@@ -76,6 +76,11 @@ impl BehaviorRuntime {
         self
     }
 
+    /// The event that an application write to this register sends.
+    pub(crate) fn write_event(&self, address: u64) -> Option<&str> {
+        self.write_events.get(&address).map(String::as_str)
+    }
+
     pub(crate) fn current_state(&self) -> Option<&str> {
         self.machine.as_ref().map(StateMachine::current_state)
     }

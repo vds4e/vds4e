@@ -246,6 +246,7 @@ impl Device for GenericGpioDevice {
                 value: snapshot.value,
                 reset_value: snapshot.register.reset_value,
                 description: snapshot.register.description,
+                write_event: None,
                 bitfields: Vec::new(),
             })
             .collect())

@@ -63,6 +63,11 @@ pub trait ScenarioRuntime {
     /// # Errors
     /// Returns an error when an event cannot be applied.
     fn run_due_events(&self) -> Result<Vec<ObservedEvent>, String>;
+    /// Takes the events that ran before an error and were not returned yet,
+    /// without running anything. The executor calls this after every step.
+    fn take_unreported_events(&self) -> Vec<ObservedEvent> {
+        Vec::new()
+    }
 }
 
 pub struct RegistryRuntime {
@@ -148,12 +153,18 @@ impl ScenarioRuntime for RegistryRuntime {
     fn run_due_events(&self) -> Result<Vec<ObservedEvent>, String> {
         self.registry
             .run_due_events()
-            .map(|events| {
-                events
-                    .into_iter()
-                    .map(|(device_id, event)| ObservedEvent { device_id, event })
-                    .collect()
-            })
+            .map(observed)
             .map_err(|error| error.to_string())
     }
+
+    fn take_unreported_events(&self) -> Vec<ObservedEvent> {
+        observed(self.registry.take_unreported_events())
+    }
+}
+
+fn observed(events: Vec<(String, DeviceEvent)>) -> Vec<ObservedEvent> {
+    events
+        .into_iter()
+        .map(|(device_id, event)| ObservedEvent { device_id, event })
+        .collect()
 }

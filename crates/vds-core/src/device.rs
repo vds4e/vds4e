@@ -157,6 +157,8 @@ pub struct RegisterSnapshot {
     pub reset_value: u64,
     pub description: String,
     pub bitfields: Vec<RegisterBitFieldSnapshot>,
+    /// Behavior event that an application write to this register sends.
+    pub write_event: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -386,6 +388,12 @@ pub trait Device: Send + Sync {
     /// Returns a device error if pending effects cannot be applied.
     fn run_due_events_until(&self, _until_ns: u64) -> Result<Vec<DeviceEvent>, DeviceError> {
         self.run_due_events()
+    }
+
+    /// Takes the events that ran before an error and were not returned yet,
+    /// without running anything.
+    fn take_unreported_events(&self) -> Vec<DeviceEvent> {
+        Vec::new()
     }
 
     /// Skips a long pause: scheduled events due before `to_ns` become due then.
