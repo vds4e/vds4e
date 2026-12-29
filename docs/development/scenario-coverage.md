@@ -14,7 +14,7 @@ Coverage is informational and never changes a run's status.
 | `registers` | `registers[]` | a transfer or a completed operation returns a register trace for it, or a successful `send_i2c` transfer touches it |
 | `states` | `state_machine.states` | the device is in the state when the run starts, or a `state_transition` enters or leaves it |
 | `transitions` | each state's `transitions[].target`, as `from -> to` | a `state_transition` with that `from` and `to` is observed |
-| `faults` | `faults[].id` | a `fault_triggered` event names it, or it fails a `send_spi` or `send_i2c` transfer |
+| `faults` | `faults[].id` | a `fault_triggered` event names it, also when the fault rejects the transfer |
 
 `assert_register` and `assert_state` inspect the runtime directly and do not
 count. Only devices the scenario names, or whose faults it enables or disables,

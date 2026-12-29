@@ -1152,23 +1152,11 @@ fn decode_spi_wire(
 
 /// Logs and publishes the fault behind a failed transfer, if there is one.
 fn report_fault_failure(events: &EventBus, device_id: &str, error: &DeviceError) {
-    let DeviceError::Fault(failure) = error else {
-        return;
-    };
-    log_fault_failure(device_id, failure);
-    let _ = events.publish(EventDraft {
-        virtual_time_ns: failure.virtual_time_ns,
-        device_id: Some(device_id.to_owned()),
-        scenario_run_id: None,
-        payload: EventPayload::FaultTriggered {
-            fault_id: failure.fault_id.clone(),
-            command: failure.command.clone(),
-            trigger: failure.trigger.to_owned(),
-            trigger_count: failure.trigger_count,
-            action: failure.action.to_owned(),
-            result: "applied".to_owned(),
-        },
-    });
+    if let Some(event) = error.fault_event() {
+        let fault = [event];
+        log_device_events(device_id, &fault);
+        publish_device_events(events, device_id, &fault);
+    }
 }
 
 /// Publishes device events with their own virtual time, which can be earlier
@@ -1400,13 +1388,6 @@ fn log_fault_delay_completed(
         result = "completed",
         "fault delay completed"
     );
-}
-
-fn log_fault_failure(device_id: &str, failure: &vds_core::device::FaultFailure) {
-    info!(component = "fault_engine", event = "fault_triggered", fault_id = %failure.fault_id,
-        device_id, command = %failure.command, trigger = failure.trigger,
-        trigger_count = failure.trigger_count, action = failure.action,
-        virtual_time_ns = failure.virtual_time_ns, result = "applied", "terminal fault applied");
 }
 
 fn error_response(request_id: u64, code: ErrorCode, message: String) -> ServerResponse {

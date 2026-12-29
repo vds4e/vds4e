@@ -633,4 +633,22 @@ impl DeviceError {
             },
         }
     }
+
+    /// The event of the fault that rejected the transfer. The device does not
+    /// report it, so whoever handles the error must publish it once.
+    #[must_use]
+    pub fn fault_event(&self) -> Option<DeviceEvent> {
+        let Self::Fault(failure) = self else {
+            return None;
+        };
+        Some(DeviceEvent::FaultTriggered {
+            fault_id: failure.fault_id.clone(),
+            command: failure.command.clone(),
+            trigger: failure.trigger,
+            trigger_count: failure.trigger_count,
+            action: failure.action,
+            virtual_time_ns: failure.virtual_time_ns,
+            result: "applied",
+        })
+    }
 }

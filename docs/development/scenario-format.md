@@ -45,7 +45,8 @@ saved response is all read bytes concatenated in order, and is empty when there
 is no read message.
 
 A rejected or faulted transfer does not fail its step: the error is saved under
-`save_as` for `assert_error`.
+`save_as` for `assert_error`. The step still reports the events of the transfer,
+including `fault_triggered` for the fault that rejected it.
 
 ## Assertions
 

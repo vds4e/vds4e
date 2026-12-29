@@ -420,9 +420,6 @@ impl<R: ScenarioRuntime> ScenarioExecutor<R> {
     }
 
     fn failed_transfer(&mut self, device: &str, error: &DeviceError) -> CommandResult {
-        if let DeviceError::Fault(failure) = error {
-            self.coverage.fault(device, &failure.fault_id);
-        }
         self.publish(
             Some(device),
             EventPayload::TransactionCompleted {
@@ -432,6 +429,10 @@ impl<R: ScenarioRuntime> ScenarioExecutor<R> {
                 error_code: Some(error.code().to_owned()),
             },
         );
+        // What the device did before the fault rejected the transfer comes first.
+        let unreported = self.runtime.take_unreported_events();
+        self.record_events(unreported);
+        self.record_events(observed(device, error.fault_event().into_iter().collect()));
         CommandResult::Error {
             code: error.code().to_owned(),
             message: error.to_string(),
