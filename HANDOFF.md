@@ -31,5 +31,5 @@ Update this file at the end of every wave or sprint.
 - The Configuration tab in `DevicesPage.tsx` prints the raw adapter state, so an adapter that waits for its restore reads `unloaded` there; `adapterStateLabel` in `features/adapters/adapterModel.ts` gives the right text.
 - The resync banner in `layouts/AppShell.tsx` says the stream "fell behind the server buffer", which is wrong after a server restart.
 - An event store that is replaced by an older copy of itself keeps its `stream_id`, so clients cannot notice that its IDs went back.
-- Two waveform engines (`BusSignalScope`, `waveformSynthesizer`).
+- Transaction events carry no I2C address, message boundaries or failing byte, and no SPI wire settings, so `features/waveform/busSignals.ts` takes the address from the binding and assumes the rest.
 - `device-package new` creates CAN, USB and custom packages that no runtime can load; it only warns.

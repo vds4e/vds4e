@@ -30,8 +30,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The BME280 package (0.2.0) supports forced mode: a write to `ctrl_meas` starts a
   measurement, `status.measuring` is set for 9.3 ms and the sensor returns to
   sleep mode.
-- `vds-cli adapter` lists, creates, binds, unbinds, loads and unloads host
+- `vds-cli adapter` lists, creates, deletes, binds, unbinds, loads and unloads host
   adapters of a running server.
+- Adapters can be deleted on the Adapters page and with `DELETE /adapters/{id}`.
+- Each adapter in the list has an **Add device** row that leads to its connect form.
+- **Add Device** is a four-step wizard (Model, Configure, Connect, Ready) that also
+  creates and starts the adapter and shows the Linux path of the device.
+- The Overview page starts with a quick demo, connecting a device or running a test.
+- A Scenarios page lists and runs all packaged scenarios.
 - `vds-cli import svd` drafts I2C register packages from CMSIS-SVD peripherals. Bit
   fields that cross a byte are split; fields that do not fit their register are
   left out with a warning.
@@ -66,6 +72,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   State.
 
 ### Changed
+- The Web UI menu is grouped into Workspace and Test & Debug, with Settings and
+  Documentation below. Transaction rate and latency are in the Performance menu.
 - The behavior editor accepts events sent by I2C register writes. Its Test view
   shows short states and every transition that may have run.
 - A behavior flow applied to a BME280 before this version stays active and
@@ -105,6 +113,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the server configuration.
 
 ### Fixed
+- The device path on the Overview page fills the free height and no longer scrolls
+  inside its panel.
+- `vds-cli import dts` skips SPI devices that need a mode other than 0, with a
+  message. Before, one such device made the whole import fail.
+- A fault can be switched on one of several devices of the same model
+  (`?device_id=`). Before, the request was refused but changed all of them.
+- The transaction signal view and the Logic Analyzer draw the same signals. I2C
+  shows the address frame, the NACK at the end of a read and failed transfers;
+  short SPI responses are at the end of the transfer; UART responses follow the
+  request; GPIO lines no longer show a false first edge.
 - An event stream client whose cursor is newer than the server's newest event, for
   example after a restart without the event store, gets a `resync_required` notice
   and then all new events. The notice no longer waits for the next event.

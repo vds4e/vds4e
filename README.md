@@ -15,7 +15,6 @@ network interface. Build the same source for x86_64 and run it unchanged; no
 VDS4E header, API or mock goes into the application.
 
 [![Build and Test](https://img.shields.io/github/actions/workflow/status/vds4e/vds4e/ci.yml?branch=main&label=build%20and%20test)](https://github.com/vds4e/vds4e/actions/workflows/ci.yml)
-[![Release workflow](https://img.shields.io/github/actions/workflow/status/vds4e/vds4e/release.yml?label=release%20workflow)](https://github.com/vds4e/vds4e/actions/workflows/release.yml)
 [![Latest release](https://img.shields.io/github/v/release/vds4e/vds4e?label=release)](https://github.com/vds4e/vds4e/releases/latest)
 [![Platform: Linux x86_64](https://img.shields.io/badge/platform-Linux%20x86__64-555)](#install)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
