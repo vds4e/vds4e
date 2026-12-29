@@ -134,6 +134,8 @@ export interface EdgeRegistryEntry {
   displayName: string
   component: ComponentType<EdgeProps<FlowCanvasEdge>>
   validateConnection: (connection: FlowConnection, context: ValidationContext) => boolean
+  /** Says why `validateConnection` refused, and what to do instead. */
+  explainRejection?: (connection: FlowConnection, context: ValidationContext) => string | null
   defaultData: JsonObject
   inspectorComponent?: ComponentType<EdgeInspectorProps>
   validationRules: EdgeValidationRule[]

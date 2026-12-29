@@ -1,5 +1,5 @@
 import type { JsonValue, NodeInspectorProps } from '../../../flows/types/flow'
-import { BEHAVIOR_NODE_KINDS, TIME_UNITS } from '../types/deviceBehaviorFlow'
+import { BEHAVIOR_NODE_KINDS, TIME_UNITS, TIMING_BEHAVIOR_NODE_KINDS } from '../types/deviceBehaviorFlow'
 
 const logicalKinds = new Set<string>([
   BEHAVIOR_NODE_KINDS.logicalNot,
@@ -9,13 +9,6 @@ const logicalKinds = new Set<string>([
   BEHAVIOR_NODE_KINDS.logicalNor,
   BEHAVIOR_NODE_KINDS.logicalXor,
   BEHAVIOR_NODE_KINDS.logicalXnor,
-])
-
-const timeKinds = new Set<string>([
-  BEHAVIOR_NODE_KINDS.timer,
-  BEHAVIOR_NODE_KINDS.delay,
-  BEHAVIOR_NODE_KINDS.timeout,
-  BEHAVIOR_NODE_KINDS.interval,
 ])
 
 function text(value: JsonValue | undefined) {
@@ -45,7 +38,7 @@ export function DesignNodeInspector({ node, readOnly, updateData }: NodeInspecto
         <p className="flow-note flow-field-full">Input count is defined by the node handles.</p>
       </div>}
 
-      {timeKinds.has(node.kind) && <>
+      {TIMING_BEHAVIOR_NODE_KINDS.has(node.kind) && <>
         <label className="flow-field">
           <span>Duration</span>
           <input className="mono" disabled={readOnly} min={1} onChange={(event) => updateNumber('duration', event.target.value)} type="number" value={numberValue(node.data.duration)} />

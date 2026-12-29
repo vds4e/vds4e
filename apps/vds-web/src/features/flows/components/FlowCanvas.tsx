@@ -5,6 +5,7 @@ import {
   Controls,
   MarkerType,
   MiniMap,
+  Panel,
   ReactFlow,
   SelectionMode,
   useReactFlow,
@@ -13,6 +14,7 @@ import {
   type EdgeChange,
   type IsValidConnection,
   type NodeChange,
+  type OnConnectEnd,
   type OnReconnect,
 } from '@xyflow/react'
 
@@ -24,7 +26,8 @@ import { nodeRegistry } from '../registry/nodeRegistry'
 import { useFlowKeyboardShortcuts } from '../hooks/useFlowKeyboardShortcuts'
 import { useFlowStore } from '../store/flowStore'
 import type { FlowCanvasEdge, FlowCanvasNode, FlowRuntimeStatus, ValidationIssue } from '../types/flow'
-import { validateFlowConnection } from '../validation/validator'
+import { explainRejectedConnection, validateFlowConnection } from '../validation/validator'
+import { FlowNotice } from './FlowPageChrome'
 
 const runtimeMarkerColors: Partial<Record<FlowRuntimeStatus, string>> = {
   active: 'var(--live)', running: 'var(--live)', pending: 'var(--info)',
@@ -157,6 +160,14 @@ export function FlowCanvas({ issues, onSave, canvasFocused, setCanvasFocused }: 
   const onReconnect = useCallback<OnReconnect<FlowCanvasEdge>>((edge, connection) => { store.reconnect(edge.id, connectionFrom(connection)) }, [connectionFrom, store])
   const isValidConnection = useCallback<IsValidConnection<FlowCanvasEdge>>((connection) => validateFlowConnection(store.document, connectionFrom(connection), connectionKind(connection)), [connectionFrom, connectionKind, store.document])
 
+  const [rejection, setRejection] = useState<string | null>(null)
+  const onConnectEnd = useCallback<OnConnectEnd>((_, { fromHandle, isValid, toHandle }) => {
+    store.setConnectionPreview(null)
+    if (isValid !== false || !fromHandle || !toHandle) return
+    const [source, target] = fromHandle.type === 'source' ? [fromHandle, toHandle] : [toHandle, fromHandle]
+    const connection = { source: source.nodeId, sourceHandle: source.id ?? null, target: target.nodeId, targetHandle: target.id ?? null }
+    setRejection(explainRejectedConnection(store.document, connection, connectionKind(connection)))
+  }, [connectionKind, store])
   return (
     <div
       aria-label="Flow canvas"
@@ -183,7 +194,8 @@ export function FlowCanvas({ issues, onSave, canvasFocused, setCanvasFocused }: 
         nodesDraggable={!store.readOnly}
         nodeTypes={registeredNodeTypes}
         onConnect={onConnect}
-        onConnectEnd={() => store.setConnectionPreview(null)}
+        onConnectEnd={onConnectEnd}
+        onConnectStart={() => setRejection(null)}
         onEdgesChange={onEdgesChange}
         onMoveEnd={(_, viewport) => store.setViewport(viewport)}
         onNodeDragStart={() => store.beginGesture()}
@@ -206,6 +218,9 @@ export function FlowCanvas({ issues, onSave, canvasFocused, setCanvasFocused }: 
         snapGrid={[20, 20]}
         snapToGrid
       >
+        {rejection && <Panel className="flow-rejection" position="top-center">
+          <FlowNotice notice={{ message: rejection, error: true }} onDismiss={() => setRejection(null)} />
+        </Panel>}
         <Background gap={20} size={1} variant={BackgroundVariant.Dots} />
         <Controls className="flow-controls" fitViewOptions={{ padding: 0.2, duration: 260 }} showInteractive={false} />
         <MiniMap

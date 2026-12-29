@@ -169,6 +169,9 @@ body.flow-panel-resizing { user-select: none; }
 .flow-canvas .react-flow__attribution { padding: 1px 4px; font-size: 9px; }
 .flow-canvas .react-flow__attribution a { color: var(--text-faint); }
 
+.flow-rejection { max-width: min(560px, 90%); }
+.flow-rejection .flow-notice { border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-1); }
+
 .flow-controls { margin: var(--space-2); overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); }
 .flow-controls .react-flow__controls-button { width: 24px; height: 24px; }
 .flow-controls .react-flow__controls-button:last-child { border-bottom: 0; }

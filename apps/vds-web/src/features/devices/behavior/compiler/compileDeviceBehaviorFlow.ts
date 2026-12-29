@@ -1,5 +1,6 @@
 import type { FlowDocument, FlowNodeDocument } from '../../../flows/types/flow'
 import { stableStates, stableTransitions } from './stableOrdering'
+import { timedTransitions, timerEvent } from './timedTransitions'
 import { validateBehaviorFlow } from '../validation/behaviorFlowValidator'
 import {
   BEHAVIOR_NODE_KINDS,
@@ -40,13 +41,15 @@ function compileSignalGraph(document: FlowDocument, stateNames: Map<string, stri
   const signalEdges = document.edges.filter((edge) => edge.kind === BEHAVIOR_SIGNAL_EDGE)
   const stateRoots: Record<string, { target: string; target_port: string }[]> = {}
   const edges: { source: string; target: string; target_port: string }[] = []
+  const stateEvents: Record<string, string> = {}
   signalEdges.forEach((edge) => {
     const state = stateNames.get(edge.source)
     const targetPort = edge.targetHandle ?? 'in'
-    if (state) (stateRoots[state] ??= []).push({ target: edge.target, target_port: targetPort })
+    if (stateNames.has(edge.target)) stateEvents[edge.source] = timerEvent(edge.source)
+    else if (state) (stateRoots[state] ??= []).push({ target: edge.target, target_port: targetPort })
     else edges.push({ source: edge.source, target: edge.target, target_port: targetPort })
   })
-  return Object.keys(nodes).length ? { nodes, edges, state_roots: stateRoots } : undefined
+  return Object.keys(nodes).length ? { nodes, edges, state_roots: stateRoots, ...(Object.keys(stateEvents).length ? { state_events: stateEvents } : {}) } : undefined
 }
 
 function safeNumber(value: unknown): number | null {
@@ -85,6 +88,7 @@ export function compileDeviceBehaviorFlow(
   const initial = states.filter((node) => node.kind === BEHAVIOR_NODE_KINDS.initialState)
   const stateNames = new Map(states.map((node) => [node.id, stateName(node)]))
   const transitions = stableTransitions(source, stateNames)
+  const timed = timedTransitions(source)
   const stateNodeMap = Object.fromEntries(states.filter((node) => stateName(node)).map((node) => [stateName(node), node.id]))
   const transitionEdgeMap: Record<string, string> = {}
   const compiledStates: NonNullable<BehaviorCompileResult['document']>['state_machine']['states'] = {}
@@ -130,6 +134,13 @@ export function compileDeviceBehaviorFlow(
           edge_id: edge.id,
         })
       }
+    }
+    for (const { edge } of timed.filter((candidate) => candidate.sources.includes(node.id))) {
+      const event = timerEvent(edge.source)
+      const target = stateNames.get(edge.target)
+      if (!target) continue
+      compiledTransitions.push({ event, target })
+      transitionEdgeMap[transitionKey(name, event, target)] = edge.id
     }
     compiledStates[name] = {
       ...(entryActions.length ? { entry_actions: entryActions } : {}),

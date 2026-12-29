@@ -24,6 +24,7 @@ import {
   BEHAVIOR_TRANSITION_EDGE,
   ACTIVE_BEHAVIOR_NODE_KINDS,
   DESIGN_BEHAVIOR_NODE_KINDS,
+  TIMING_BEHAVIOR_NODE_KINDS,
 } from '../types/deviceBehaviorFlow'
 import { behaviorFlowRules } from '../validation/behaviorRules'
 
@@ -142,7 +143,7 @@ const entries = [
   designEntry(BEHAVIOR_NODE_KINDS.logicalNor, 'NOR', 'Logical', 'Inverse of OR; true only when both inputs are false.'),
   designEntry(BEHAVIOR_NODE_KINDS.logicalXor, 'XOR', 'Logical', 'True when exactly one input is true.'),
   designEntry(BEHAVIOR_NODE_KINDS.logicalXnor, 'XNOR', 'Logical', 'True when both inputs have the same value.'),
-  designEntry(BEHAVIOR_NODE_KINDS.timer, 'Timer', 'Time', 'Emits a signal after the configured duration.', unaryInput, { duration: 1000, unit: 'ms' }),
+  designEntry(BEHAVIOR_NODE_KINDS.timer, 'Timer', 'Time', 'Starts the connected state, or sends a signal, after the configured duration.', unaryInput, { duration: 1000, unit: 'ms' }),
   designEntry(BEHAVIOR_NODE_KINDS.delay, 'Delay', 'Time', 'Delays an incoming signal by a fixed duration.', unaryInput, { duration: 100, unit: 'ms' }),
   designEntry(BEHAVIOR_NODE_KINDS.timeout, 'Timeout', 'Time', 'Emits when an operation exceeds its allowed duration.', unaryInput, { duration: 5000, unit: 'ms' }),
   designEntry(BEHAVIOR_NODE_KINDS.interval, 'Interval', 'Time', 'Emits a repeating signal at a fixed interval.', unaryInput, { duration: 1000, unit: 'ms' }),
@@ -187,7 +188,14 @@ export function registerDeviceBehaviorRegistry() {
     validateConnection: (connection, context) => {
       const source = context.document.nodes.find((node) => node.id === connection.source)
       const target = context.document.nodes.find((node) => node.id === connection.target)
-      return Boolean(source && target && DESIGN_BEHAVIOR_NODE_KINDS.has(source.kind) && DESIGN_BEHAVIOR_NODE_KINDS.has(target.kind) && !ACTIVE_BEHAVIOR_NODE_KINDS.has(target.kind))
+      return Boolean(source && target && DESIGN_BEHAVIOR_NODE_KINDS.has(source.kind) && DESIGN_BEHAVIOR_NODE_KINDS.has(target.kind) && (!ACTIVE_BEHAVIOR_NODE_KINDS.has(target.kind) || TIMING_BEHAVIOR_NODE_KINDS.has(source.kind)))
+    },
+    explainRejection: (connection, context) => {
+      const source = context.document.nodes.find((node) => node.id === connection.source)
+      const target = context.document.nodes.find((node) => node.id === connection.target)
+      if (!source || !target || !ACTIVE_BEHAVIOR_NODE_KINDS.has(target.kind)) return null
+      const name = nodeRegistry.get(source.kind)?.displayName ?? source.kind
+      return `${name} cannot start a state. Only Timer, Delay, Timeout and Interval can: connect State → Timer → State.`
     },
   })
   return entries

@@ -5,11 +5,14 @@ import {
   BEHAVIOR_SIGNAL_EDGE,
   BEHAVIOR_TRANSITION_EDGE,
   STATE_NAME_PATTERN,
+  TIMING_BEHAVIOR_NODE_KINDS,
   durationToMicroseconds,
   parseInteger,
   stateName,
   transitionEvent,
 } from '../types/deviceBehaviorFlow'
+
+import { timedTransitions } from '../compiler/timedTransitions'
 
 const error = (ruleId: string, message: string, target: { nodeId?: string; edgeId?: string } = {}): ValidationIssue => ({
   ruleId,
@@ -78,19 +81,37 @@ export const behaviorGraphRule: FlowValidationRule = ({ document }) => {
     }
   })
 
+  const timed = timedTransitions(document)
+  const nodeKinds = new Map(document.nodes.map((node) => [node.id, node.kind]))
+  const startedBy = new Set<string>()
+  timed.forEach(({ edge, sources }) => {
+    if (!TIMING_BEHAVIOR_NODE_KINDS.has(nodeKinds.get(edge.source) ?? '')) {
+      issues.push(error('behavior-signal-starts-state', 'Only Timer, Delay, Timeout and Interval can start a state.', { edgeId: edge.id }))
+    } else if (startedBy.has(edge.source)) {
+      issues.push(error('behavior-timer-multiple-states', 'A timing node can start only one state. Use one timing node per target state.', { edgeId: edge.id }))
+    } else if (sources.length === 0) {
+      issues.push(warning('behavior-timer-not-started', 'This never runs: no state starts the timing node. Connect a state to its input.', { edgeId: edge.id }))
+    }
+    startedBy.add(edge.source)
+  })
+  document.nodes.filter((node) => TIMING_BEHAVIOR_NODE_KINDS.has(node.kind) && durationToMicroseconds(node.data.duration, node.data.unit ?? 'ms') === null).forEach((node) => {
+    issues.push(error('behavior-invalid-duration', 'Duration must be a positive whole number of microseconds.', { nodeId: node.id }))
+  })
+
   states.filter((node) => node.data.terminal === true).forEach((node) => {
-    if (transitions.some((edge) => edge.source === node.id)) {
+    if (transitions.some((edge) => edge.source === node.id) || timed.some(({ sources }) => sources.includes(node.id))) {
       issues.push(error('behavior-terminal-outgoing', `Terminal state ${stateName(node)} cannot have outgoing transitions.`, { nodeId: node.id }))
     }
   })
 
-  const incoming = new Set(transitions.map((edge) => edge.target))
+  const incoming = new Set([...transitions, ...timed.map(({ edge }) => edge)].map((edge) => edge.target))
   states.filter((node) => node.kind !== BEHAVIOR_NODE_KINDS.initialState && !incoming.has(node.id))
     .forEach((node) => issues.push(warning('behavior-no-incoming', `State ${stateName(node) || node.id} has no incoming transition.`, { nodeId: node.id })))
 
   if (initial.length === 1) {
     const adjacency = new Map(states.map((node) => [node.id, [] as string[]]))
     transitions.forEach((edge) => adjacency.get(edge.source)?.push(edge.target))
+    timed.forEach(({ edge, sources }) => sources.forEach((source) => adjacency.get(source)?.push(edge.target)))
     const reachable = new Set<string>()
     const visit = (id: string) => {
       if (reachable.has(id)) return
@@ -114,7 +135,8 @@ export const behaviorGraphRule: FlowValidationRule = ({ document }) => {
     }
   })
 
-  const signalEdges = document.edges.filter((edge) => edge.kind === BEHAVIOR_SIGNAL_EDGE)
+  // A signal ends at the state it starts, so states may form cycles.
+  const signalEdges = document.edges.filter((edge) => edge.kind === BEHAVIOR_SIGNAL_EDGE && !stateIds.has(edge.target))
   const adjacency = new Map<string, string[]>()
   signalEdges.forEach((edge) => adjacency.set(edge.source, [...(adjacency.get(edge.source) ?? []), edge.target]))
   const visiting = new Set<string>()

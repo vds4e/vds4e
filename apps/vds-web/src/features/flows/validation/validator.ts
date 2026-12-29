@@ -41,3 +41,8 @@ export function validateFlowConnection(document: FlowDocument, connection: FlowC
   if (!edgeDefinition) return false
   return edgeDefinition.validateConnection(connection, { document, nodeRegistry, edgeRegistry })
 }
+
+export function explainRejectedConnection(document: FlowDocument, connection: FlowConnection, kind = 'default') {
+  return edgeRegistry.get(kind)?.explainRejection?.(connection, { document, nodeRegistry, edgeRegistry })
+    ?? 'These two ports cannot be connected.'
+}

@@ -50,6 +50,12 @@ export const DESIGN_BEHAVIOR_NODE_KINDS = new Set<string>([
   BEHAVIOR_NODE_KINDS.fileRead,
   BEHAVIOR_NODE_KINDS.fileWrite,
 ])
+export const TIMING_BEHAVIOR_NODE_KINDS = new Set<string>([
+  BEHAVIOR_NODE_KINDS.timer,
+  BEHAVIOR_NODE_KINDS.delay,
+  BEHAVIOR_NODE_KINDS.timeout,
+  BEHAVIOR_NODE_KINDS.interval,
+])
 export const STATE_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
 export const TIME_UNITS = ['ns', 'us', 'ms', 's'] as const
 export type TimeUnit = typeof TIME_UNITS[number]
@@ -117,6 +123,7 @@ export interface CompiledDeviceBehavior {
     nodes: Record<string, Record<string, unknown>>
     edges: { source: string; target: string; target_port: string }[]
     state_roots: Record<string, { target: string; target_port: string }[]>
+    state_events?: Record<string, string>
   }
 }
 

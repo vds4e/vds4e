@@ -57,7 +57,7 @@ export function validateBehaviorFlow(document: FlowDocument, resources: Behavior
         issues.push(resourceIssue('behavior-action-value', 'Register value must be a non-negative decimal or hexadecimal integer.', { nodeId: node.id }))
       }
       if (register?.access === 'ro' && action.allow_read_only_internal !== true) {
-        issues.push(resourceIssue('behavior-read-only-register-action', `Register ${register.name} is read-only. Explicitly mark this as a device-internal hardware-owned action to compile it.`, { nodeId: node.id }))
+        issues.push(resourceIssue('behavior-read-only-register-action', `Register ${register.name} is read-only for applications. Set Internal write to True on this action so the device itself can change it.`, { nodeId: node.id }))
       }
     }
   })
@@ -79,6 +79,15 @@ export function validateBehaviorFlow(document: FlowDocument, resources: Behavior
       : ''
     if (typeof deviceId === 'string' && deviceId && !resources.devices.some((device) => device.id === deviceId)) {
       issues.push(resourceIssue('behavior-missing-device-resource', `Device ${deviceId} is not present in the current REST snapshot.`, {}))
+    }
+    const bus = resources.devices.find((device) => device.id === deviceId)?.bus
+    if (bus && bus !== 'spi' && bus !== 'i2c') {
+      issues.push(resourceIssue('behavior-unsupported-bus', `${bus.toUpperCase()} devices do not run behavior flows. Only generic SPI and I2C register devices do.`, {}))
+    }
+    if (bus === 'i2c') {
+      document.edges.filter((edge) => edge.kind === BEHAVIOR_TRANSITION_EDGE && !(typeof edge.data.delay_value === 'number' && edge.data.delay_value > 0)).forEach((edge) => {
+        issues.push({ ruleId: 'behavior-event-never-sent', severity: 'warning', message: 'This transition never runs: I2C devices only send scheduled events. Enable Scheduled event.', edgeId: edge.id })
+      })
     }
   }
   return issues

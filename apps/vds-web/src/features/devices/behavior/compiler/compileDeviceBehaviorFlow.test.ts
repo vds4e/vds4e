@@ -29,6 +29,22 @@ describe('device behavior compiler', () => {
     expect(result.errors).toContainEqual(expect.objectContaining({ code: 'behavior-missing-initial' }))
   })
 
+  it('compiles State → Timer → State into a transition of the first state', () => {
+    const document = structuredClone(exampleDeviceBehaviorFlow)
+    const signal = (id: string, source: string, target: string) => ({ id, kind: 'device_behavior.signal', source, sourceHandle: 'out', target, targetHandle: 'in', data: {}, ui: {} })
+    document.nodes.push({ id: 'timer', kind: 'device_behavior.timer', position: { x: 0, y: 0 }, data: { label: 'Timer', duration: 1, unit: 's' }, ui: {} })
+    document.edges.push(signal('start', 'state-ready', 'timer'), signal('finish', 'timer', 'state-busy'))
+
+    const result = compileDeviceBehaviorFlow(document)
+
+    expect(result.errors).toEqual([])
+    const { states } = result.document!.state_machine
+    expect(states.ready.transitions).toContainEqual({ event: 'signal:timer', target: 'busy' })
+    expect(states.busy.transitions).not.toContainEqual(expect.objectContaining({ event: 'signal:timer' }))
+    expect(result.document?.signal_graph).toMatchObject({ edges: [], state_roots: { ready: [{ target: 'timer', target_port: 'in' }] }, state_events: { timer: 'signal:timer' } })
+    expect(Object.values(result.transitionEdgeMap)).toContain('finish')
+  })
+
   it('compiles the Micron MT25QL256 visual reference', () => {
     const result = compileDeviceBehaviorFlow(micronMt25ql256BehaviorFlow)
     expect(result.errors).toEqual([])

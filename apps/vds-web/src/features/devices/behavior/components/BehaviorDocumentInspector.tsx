@@ -1,4 +1,5 @@
 import { useFlowStore } from '../../../flows/store/flowStore'
+import { timedTransitions } from '../compiler/timedTransitions'
 import { ACTIVE_BEHAVIOR_NODE_KINDS, BEHAVIOR_NODE_KINDS, BEHAVIOR_TRANSITION_EDGE, behaviorSettings } from '../types/deviceBehaviorFlow'
 
 /** Document-level properties shown in the inspector when nothing is selected. */
@@ -9,7 +10,7 @@ export function BehaviorDocumentInspector() {
   const settings = behaviorSettings(document)
   const states = document.nodes.filter((node) => ACTIVE_BEHAVIOR_NODE_KINDS.has(node.kind))
   const initial = document.nodes.find((node) => node.kind === BEHAVIOR_NODE_KINDS.initialState)
-  const transitions = document.edges.filter((edge) => edge.kind === BEHAVIOR_TRANSITION_EDGE).length
+  const transitions = document.edges.filter((edge) => edge.kind === BEHAVIOR_TRANSITION_EDGE).length + timedTransitions(document).length
   return (
     <div className="flow-inspector-section flow-document-inspector">
       <dl className="kv-grid flow-identity">

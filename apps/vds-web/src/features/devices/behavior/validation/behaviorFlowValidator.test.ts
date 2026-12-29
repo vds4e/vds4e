@@ -1,11 +1,25 @@
 import { describe, expect, it } from 'vitest'
 
-import type { DeviceRegister } from '../../../../types/api'
+import { explainRejectedConnection, validateFlowConnection } from '../../../flows/validation/validator'
+import type { FlowEdgeDocument } from '../../../flows/types/flow'
+import type { Device, DeviceRegister } from '../../../../types/api'
 import { exampleDeviceBehaviorFlow, micronMt25ql256BehaviorFlow } from '../serialization/deviceBehaviorFlowFixtures'
 import { validateBehaviorFlow } from './behaviorFlowValidator'
 
 const registers: DeviceRegister[] = [{ name: 'STATUS', address: 1, width_bits: 8, access: 'ro', value: 0 }]
 const rules = (document = exampleDeviceBehaviorFlow) => validateBehaviorFlow(document, { registers }).map((issue) => issue.ruleId)
+
+const signal = (id: string, source: string, target: string): FlowEdgeDocument => ({ id, kind: 'device_behavior.signal', source, sourceHandle: 'out', target, targetHandle: 'in', data: {}, ui: {} })
+/** The example with ready → Timer → busy and an unconnected NOT. */
+function timedFlow() {
+  const document = structuredClone(exampleDeviceBehaviorFlow)
+  document.nodes.push(
+    { id: 'timer', kind: 'device_behavior.timer', position: { x: 0, y: 0 }, data: { label: 'Timer', duration: 1, unit: 's' }, ui: {} },
+    { id: 'not', kind: 'device_behavior.logical_not', position: { x: 0, y: 0 }, data: { label: 'NOT' }, ui: {} },
+  )
+  document.edges.push(signal('timed-in', 'state-ready', 'timer'), signal('timed-out', 'timer', 'state-busy'))
+  return document
+}
 
 describe('device behavior validation', () => {
   it('accepts the safe cyclic example', () => expect(rules()).not.toContain('cycle-detected'))
@@ -40,6 +54,39 @@ describe('device behavior validation', () => {
     document.edges[0].data.guard_register = 'STATUS'
     document.edges[0].data.guard_equals = 'not-an-expression'
     expect(rules(document)).toEqual(expect.arrayContaining(['behavior-unreachable-state', 'behavior-unsupported-guard']))
+  })
+  it('names device buses and transitions the runtime cannot run', () => {
+    const forBus = (bus: string) => {
+      const document = structuredClone(exampleDeviceBehaviorFlow)
+      document.metadata.behavior = { device_id: 'target' }
+      document.edges[0].data.delay_value = null
+      document.edges[1].data.delay_value = 1
+      return validateBehaviorFlow(document, { registers, devices: [{ id: 'target', bus } as Device] })
+    }
+    expect(forBus('uart').map((issue) => issue.ruleId)).toContain('behavior-unsupported-bus')
+    const never = (bus: string) => forBus(bus).filter((issue) => issue.ruleId === 'behavior-event-never-sent').map((issue) => issue.edgeId)
+    expect(never('spi')).toEqual([])
+    expect(never('i2c')).toContain(exampleDeviceBehaviorFlow.edges[0].id)
+    expect(never('i2c')).not.toContain(exampleDeviceBehaviorFlow.edges[1].id)
+  })
+  it('lets timing nodes start one state each', () => {
+    const document = timedFlow()
+    const connect = (source: string, target: string) => ({ source, sourceHandle: 'out', target, targetHandle: 'in' })
+    expect(validateFlowConnection(document, connect('timer', 'state-busy'), 'device_behavior.signal')).toBe(true)
+    expect(validateFlowConnection(document, connect('not', 'state-busy'), 'device_behavior.signal')).toBe(false)
+    expect(explainRejectedConnection(document, connect('not', 'state-busy'), 'device_behavior.signal')).toMatch(/NOT cannot start a state/)
+    expect(explainRejectedConnection(document, connect('timer', 'missing'), 'device_behavior.signal')).toBe('These two ports cannot be connected.')
+
+    expect(validateBehaviorFlow(document).filter((issue) => issue.edgeId?.startsWith('timed') || issue.nodeId === 'timer')).toEqual([])
+    document.edges.push(signal('timed-second', 'timer', 'initial-resetting'))
+    expect(rules(document)).toContain('behavior-timer-multiple-states')
+  })
+  it('reports timing nodes that cannot work', () => {
+    const document = timedFlow()
+    document.edges = document.edges.filter((edge) => edge.id !== 'timed-in')
+    document.edges.push(signal('timed-not', 'not', 'state-busy'))
+    document.nodes.find((node) => node.id === 'timer')!.data.duration = 0
+    expect(rules(document)).toEqual(expect.arrayContaining(['behavior-timer-not-started', 'behavior-signal-starts-state', 'behavior-invalid-duration']))
   })
   it('rejects signal cycles and file paths outside the runtime sandbox', () => {
     const document = structuredClone(micronMt25ql256BehaviorFlow)
