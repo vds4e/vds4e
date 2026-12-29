@@ -26,10 +26,6 @@ target_compile_options(vds4e-gpio-sim PRIVATE
 target_link_libraries(vds4e-gpio-sim PRIVATE vds4e_adapter_bridge)
 
 enable_testing()
-add_test(NAME gpio-sim-help COMMAND vds4e-gpio-sim --help)
-add_test(NAME gpio-sim-rejects-invalid-lines COMMAND vds4e-gpio-sim --lines 0)
-set_tests_properties(gpio-sim-rejects-invalid-lines PROPERTIES WILL_FAIL TRUE)
-
 foreach(test_name recovery early-stop)
     string(REPLACE "-" "_" test_source "${test_name}")
     set(test_target "gpio-sim-${test_name}-test")

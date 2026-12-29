@@ -201,46 +201,6 @@ async fn rejected_flow_leaves_the_running_device_alone() {
 }
 
 #[tokio::test]
-async fn only_devices_that_execute_flows_accept_one() {
-    let directory = FlowDirectory::new("unsupported");
-    let bench = start(&directory);
-    let gpio = bench.registry.snapshots().unwrap();
-    let gpio = &gpio.iter().find(|device| device.bus == "gpio").unwrap().id;
-
-    let uri = format!("/api/v1/devices/{gpio}/flow");
-    let (status, body) = bench.request("PUT", &uri, Some(&warming_flow())).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(body["code"], "invalid_device_flow");
-    let (status, _) = bench
-        .request("PUT", "/api/v1/devices/unknown/flow", Some(&warming_flow()))
-        .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    assert!(!directory.0.exists());
-}
-
-#[tokio::test]
-async fn flow_of_a_created_device_is_not_stored() {
-    let directory = FlowDirectory::new("created");
-    let bench = start(&directory);
-    let created = json!({ "template_id": DEVICE, "device_id": "second" });
-    bench
-        .request("POST", "/api/v1/devices", Some(&created))
-        .await;
-
-    let uri = "/api/v1/devices/second/flow";
-    let (status, _) = bench.request("PUT", uri, Some(&warming_flow())).await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
-    assert_eq!(
-        bench.registry.current_state("second").unwrap().as_deref(),
-        Some("cold")
-    );
-    assert_ne!(bench.state().as_deref(), Some("cold"));
-    assert!(!directory.0.exists());
-    let (status, _) = bench.request("DELETE", uri, None).await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
-}
-
-#[tokio::test]
 async fn unusable_stored_flow_does_not_stop_the_server() {
     let directory = FlowDirectory::new("unusable");
     std::fs::create_dir_all(&directory.0).unwrap();

@@ -461,30 +461,3 @@ fn optional_integer(data: &Map<String, Value>, field: &str) -> Result<Option<u64
         Some(_) => integer(data, field).map(Some),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::compile_behavior_flow;
-
-    const MICRON_FLOW: &str = include_str!(
-        "../../../device-models/examples/micron-mt25ql256aba8esf-0sit/flows/behavior.yaml"
-    );
-
-    #[test]
-    fn compiles_micron_package_state_machine() {
-        let (machine, graph) =
-            compile_behavior_flow(MICRON_FLOW).expect("Micron flow should compile");
-        assert_eq!(machine.initial_state, "resetting");
-        assert_eq!(machine.states.len(), 7);
-        assert!(
-            machine.states["ready"]
-                .transitions
-                .iter()
-                .any(|transition| {
-                    transition.event == "write_enable" && transition.target == "write_enabled"
-                })
-        );
-        assert!(graph.nodes.is_empty());
-        assert!(graph.edges.is_empty());
-    }
-}

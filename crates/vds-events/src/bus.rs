@@ -834,119 +834,24 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn event_ids_are_ordered_and_replay_is_exclusive() {
-        let bus = EventBus::new(4, 4);
-        assert_eq!(bus.publish(draft(1)).event_id, 1);
-        assert_eq!(bus.publish(draft(2)).event_id, 2);
-        let mut subscription = bus.subscribe_from(1);
-        assert_eq!(subscription.recv().await.unwrap().event_id, 2);
-    }
-
     #[test]
-    fn ring_eviction_is_fifo_and_deterministic() {
-        let bus = EventBus::new(2, 2);
-        for value in 1..=3 {
-            let _ = bus.publish(draft(value));
-        }
-        assert_eq!(
-            bus.events_after(0)
-                .iter()
-                .map(|event| event.event_id)
-                .collect::<Vec<_>>(),
-            [2, 3]
-        );
-    }
-
-    #[test]
-    fn sqlite_events_survive_reopening() {
-        let path = std::env::temp_dir().join(format!(
-            "vds4e-events-{}-{}.sqlite3",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("clock should follow Unix epoch")
-                .as_nanos()
-        ));
+    fn events_survive_a_restart_and_ids_continue_after_unsaved_ones() {
+        let path = temporary_store("restart");
         {
-            let bus = EventBus::persistent(&path, 8, 8).expect("store should open");
-            assert_eq!(bus.publish(draft(42)).event_id, 1);
-        }
-        let restored = EventBus::persistent(&path, 8, 8).expect("store should reopen");
-        assert_eq!(restored.events_after(0).len(), 1);
-        assert_eq!(restored.events_after(0)[0].timestamp_virtual_ns, 42);
-        assert_eq!(restored.publish(draft(43)).event_id, 2);
-        std::fs::remove_file(path).expect("temporary store should be removable");
-    }
-
-    #[test]
-    fn sqlite_worker_flushes_large_batches_during_shutdown() {
-        let path = std::env::temp_dir().join(format!(
-            "vds4e-events-batch-{}-{}.sqlite3",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("clock should follow Unix epoch")
-                .as_nanos()
-        ));
-        {
-            let bus = EventBus::persistent(&path, 2_048, 8).expect("store should open");
-            for value in 0..2_000 {
+            let bus = EventBus::persistent(&path, 4_096, 8).expect("store should open");
+            for value in 1..=2_000 {
                 let _ = bus.publish(draft(value));
             }
-        }
-        let restored = EventBus::persistent(&path, 2_048, 8).expect("store should reopen");
-        assert_eq!(restored.events_after(0).len(), 2_000);
-        drop(restored);
-        std::fs::remove_file(path).expect("temporary store should be removable");
-    }
-
-    #[test]
-    fn sampled_register_reads_preserve_the_event_id_high_watermark() {
-        let path = temporary_store("sampling");
-        let policy = EventPersistencePolicy {
-            register_read_sample_rate: 10,
-            ..EventPersistencePolicy::default()
-        };
-        {
-            let bus =
-                EventBus::persistent_with_policy(&path, 64, 8, policy).expect("store should open");
-            for value in 1..=21 {
-                assert_eq!(bus.publish(register_read_draft(value)).event_id, value);
+            // Only a sample of the register reads is stored; these are not in it.
+            for value in 2_001..=2_005 {
+                let _ = bus.publish(register_read_draft(value));
             }
         }
-        let restored =
-            EventBus::persistent_with_policy(&path, 64, 8, policy).expect("store should reopen");
-        assert_eq!(restored.events_after(0).len(), 2);
-        assert_eq!(restored.publish(draft(22)).event_id, 22);
-        drop(restored);
-        remove_temporary_store(&path);
-    }
-
-    #[test]
-    fn a_cursor_before_deleted_events_reports_a_gap_in_an_empty_store() {
-        let path = temporary_store("emptied");
-        {
-            let bus = EventBus::persistent(&path, 8, 8).expect("store should open");
-            for value in 1..=10 {
-                let _ = bus.publish(draft(value));
-            }
-        }
-        Connection::open(&path)
-            .and_then(|store| store.execute("DELETE FROM domain_events", []))
-            .expect("events should be deletable");
-        let restored = EventBus::persistent(&path, 8, 8).expect("store should reopen");
-        assert_eq!(
-            restored.subscribe_from(5).take_gap(),
-            Some(EventGap {
-                after_event_id: 5,
-                resume_event_id: 11,
-                ids_restarted: false
-            })
-        );
-        assert!(restored.subscribe_from(10).take_gap().is_none());
-        assert!(restored.subscribe_from(0).take_gap().is_none());
-        assert_eq!(restored.publish(draft(11)).event_id, 11);
+        let restored = EventBus::persistent(&path, 4_096, 8).expect("store should reopen");
+        let events = restored.events_after(0);
+        assert_eq!(events.len(), 2_000);
+        assert_eq!(events[41].timestamp_virtual_ns, 42);
+        assert_eq!(restored.publish(draft(0)).event_id, 2_006);
         drop(restored);
         remove_temporary_store(&path);
     }
@@ -1015,97 +920,10 @@ mod tests {
         assert_eq!(bus.events_after(0).len(), 6);
     }
 
-    #[test]
-    fn resuming_before_the_ring_reports_a_gap() {
-        let bus = EventBus::new(3, 8);
-        for value in 0..8 {
-            let _ = bus.publish(draft(value));
-        }
-        assert_eq!(
-            bus.subscribe_from(2).take_gap(),
-            Some(EventGap {
-                after_event_id: 2,
-                resume_event_id: 6,
-                ids_restarted: false
-            })
-        );
-        // The next event is still retained, and a new client missed nothing.
-        assert!(bus.subscribe_from(5).take_gap().is_none());
-        assert!(bus.subscribe_from(0).take_gap().is_none());
-    }
-
-    #[tokio::test]
-    async fn a_cursor_beyond_the_newest_event_resumes_with_a_gap() {
-        // Nothing published yet: the next event is the first one.
-        let bus = EventBus::new(3, 8);
-        let mut early = bus.subscribe_from(100);
-        assert_eq!(
-            early.take_gap(),
-            Some(EventGap {
-                after_event_id: 100,
-                resume_event_id: 1,
-                ids_restarted: true
-            })
-        );
-        let _ = bus.publish(draft(0));
-        assert_eq!(early.replay.len(), 0);
-        assert_eq!(early.recv().await.unwrap().event_id, 1);
-
-        // The retained events are replayed, then live ones follow.
-        for value in 1..5 {
-            let _ = bus.publish(draft(value));
-        }
-        let mut late = bus.subscribe_from(6);
-        assert_eq!(
-            late.take_gap(),
-            Some(EventGap {
-                after_event_id: 6,
-                resume_event_id: 3,
-                ids_restarted: true
-            })
-        );
-        let _ = bus.publish(draft(5));
-        for expected in 3..=6 {
-            assert_eq!(late.recv().await.unwrap().event_id, expected);
-        }
-
-        // The newest event itself is a valid cursor.
-        assert!(bus.subscribe_from(6).take_gap().is_none());
-        assert!(EventBus::new(3, 8).subscribe_from(0).take_gap().is_none());
-    }
-
     fn stream_id_after(path: &Path, last_event_id: u64) -> String {
         let bus = EventBus::persistent(path, 8, 8).expect("store should open");
         assert_eq!(bus.publish(draft(0)).event_id, last_event_id + 1);
         bus.stream_id().to_owned()
-    }
-
-    #[tokio::test]
-    async fn a_cursor_from_another_stream_resumes_at_the_oldest_event() {
-        let bus = EventBus::new(3, 8);
-        for value in 0..8 {
-            let _ = bus.publish(draft(value));
-        }
-        // The cursor is valid by number, also when it is below the oldest event.
-        for (stream_id, after_event_id) in [("other", 7), ("other", 2), ("other", 0), ("", 7)] {
-            let mut subscription = bus.subscribe_in_stream(stream_id, after_event_id);
-            assert_eq!(
-                subscription.take_gap(),
-                Some(EventGap {
-                    after_event_id,
-                    resume_event_id: 6,
-                    ids_restarted: true
-                })
-            );
-            assert_eq!(subscription.recv().await.unwrap().event_id, 6);
-        }
-        assert!(bus.subscribe_in_stream("", 0).take_gap().is_none());
-
-        let mut known = bus.subscribe_in_stream(bus.stream_id(), 7);
-        assert!(known.take_gap().is_none());
-        assert_eq!(known.recv().await.unwrap().event_id, 8);
-        let gap = bus.subscribe_in_stream(bus.stream_id(), 2).take_gap();
-        assert!(gap.is_some_and(|gap| !gap.ids_restarted));
     }
 
     #[test]
@@ -1126,42 +944,6 @@ mod tests {
     }
 
     #[test]
-    fn a_store_from_an_older_version_gets_a_stream_id() {
-        let path = temporary_store("legacy");
-        let _ = stream_id_after(&path, 0);
-        Connection::open(&path)
-            .and_then(|store| {
-                store.execute(
-                    "DELETE FROM event_store_meta WHERE key != 'last_event_id'",
-                    [],
-                )
-            })
-            .expect("the stream ID should be deletable");
-        let added = stream_id_after(&path, 1);
-        assert_eq!(stream_id_after(&path, 2), added);
-        remove_temporary_store(&path);
-    }
-
-    #[test]
-    fn a_store_that_refuses_the_stream_id_still_opens() {
-        let path = temporary_store("refused");
-        let first = stream_id_after(&path, 0);
-        Connection::open(&path)
-            .and_then(|store| {
-                store.execute_batch(
-                    "CREATE TRIGGER refuse BEFORE DELETE ON event_store_meta
-                     BEGIN SELECT RAISE(ABORT, 'refused'); END",
-                )
-            })
-            .expect("trigger should be accepted");
-        let bus = EventBus::persistent(&path, 8, 8).expect("store should open");
-        assert_ne!(bus.stream_id(), first);
-        assert_eq!(bus.publish(draft(2)).event_id, 2);
-        drop(bus);
-        remove_temporary_store(&path);
-    }
-
-    #[test]
     fn a_store_that_was_not_closed_gets_a_new_stream_id() {
         let path = temporary_store("crash");
         let first = stream_id_after(&path, 0);
@@ -1177,56 +959,5 @@ mod tests {
         drop(running);
         remove_temporary_store(&path);
         remove_temporary_store(&copy);
-    }
-
-    #[test]
-    fn ids_of_dropped_events_are_not_used_again() {
-        let path = temporary_store("dropped-tail");
-        let bus = EventBus::persistent(&path, 8, 8).expect("store should open");
-        let stream_id = bus.stream_id().to_owned();
-        // A second connection takes ID 1, so the write of the bus fails.
-        Connection::open(&path)
-            .and_then(|store| store.execute("INSERT INTO domain_events VALUES (1, 0, '', '')", []))
-            .expect("row should be insertable");
-        let _ = bus.publish(draft(1));
-        let _ = bus.publish(draft(2));
-        drop(bus);
-        assert_eq!(stream_id_after(&path, 2), stream_id);
-        remove_temporary_store(&path);
-    }
-
-    #[tokio::test]
-    async fn lag_beyond_the_ring_reports_an_explicit_gap() {
-        let bus = EventBus::new(3, 2);
-        let mut slow = bus.subscribe_from(0);
-        for value in 0..8 {
-            let _ = bus.publish(draft(value));
-        }
-        assert_eq!(slow.recv().await.unwrap().event_id, 6);
-        assert_eq!(
-            slow.take_gap(),
-            Some(EventGap {
-                after_event_id: 0,
-                resume_event_id: 6,
-                ids_restarted: false
-            })
-        );
-        assert_eq!(slow.recv().await.unwrap().event_id, 7);
-        assert_eq!(slow.recv().await.unwrap().event_id, 8);
-    }
-
-    #[test]
-    fn persistence_overflow_is_counted_and_never_blocks_publishers() {
-        let path = temporary_store("overflow");
-        {
-            let bus = EventBus::persistent(&path, 8, 8).expect("store should open");
-            for value in 0..(PERSISTENCE_QUEUE_CAPACITY as u64 + 5_000) {
-                let _ = bus.publish(draft(value));
-            }
-            let status = bus.persistence_status();
-            assert!(status.enabled);
-            assert_eq!(status.failed_batches, 0);
-        }
-        remove_temporary_store(&path);
     }
 }

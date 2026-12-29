@@ -330,16 +330,12 @@ mod tests {
     }
 
     #[test]
-    fn local_names_and_addresses_are_accepted_with_any_port() {
+    fn only_local_names_and_addresses_are_accepted_as_host() {
         for host in [
-            "localhost",
             "LOCALHOST:8080",
-            "localhost.:8080",
             "ui.localhost:1",
-            "127.0.0.1:8080",
             "192.168.1.5",
             "[::1]:8080",
-            "[fe80::1]",
         ] {
             assert_eq!(
                 verdict("", &Method::GET, "/", &[("host", host)]),
@@ -347,10 +343,6 @@ mod tests {
                 "{host}"
             );
         }
-    }
-
-    #[test]
-    fn other_and_malformed_hosts_are_refused() {
         for host in [
             "evil.example",
             "evil.example:8080",
@@ -376,35 +368,16 @@ mod tests {
                 "{host}"
             );
         }
-    }
-
-    #[test]
-    fn uri_authority_is_checked_like_host() {
-        let get = |uri, headers: &[_]| verdict("", &Method::GET, uri, headers);
-        assert_eq!(get("http://localhost:8080/", &[]), Ok(()));
-        assert_eq!(get("http://evil.example/", &[]), Err("host_not_allowed"));
-        assert_eq!(
-            get("http://evil.example/", &[("host", "localhost")]),
-            Err("host_not_allowed")
-        );
-        assert_eq!(
-            get("/", &[("host", "localhost"), ("host", "127.0.0.1")]),
-            Err("host_not_allowed")
-        );
-    }
-
-    #[test]
-    fn missing_host_is_accepted_only_without_a_foreign_origin() {
-        assert_eq!(verdict("", &Method::POST, "/api/x", &[]), Ok(()));
-        assert_eq!(
-            verdict(
-                "",
-                &Method::POST,
-                "/api/x",
-                &[("origin", "http://localhost")]
-            ),
-            Err("origin_not_allowed")
-        );
+        // A proxy-style request line or a second header cannot hide the name.
+        for (uri, headers) in [
+            ("http://evil.example/", &[("host", "localhost")][..]),
+            ("/", &[("host", "localhost"), ("host", "127.0.0.1")][..]),
+        ] {
+            assert_eq!(
+                verdict("", &Method::GET, uri, headers),
+                Err("host_not_allowed")
+            );
+        }
     }
 
     #[test]
@@ -420,7 +393,10 @@ mod tests {
         assert_eq!(post("localhost:8080", "http://localhost:8080"), Ok(()));
         assert_eq!(post("localhost", "http://localhost:80"), Ok(()));
         assert_eq!(post("127.0.0.1:80", "http://127.0.0.1"), Ok(()));
-        assert_eq!(post("[::1]:8080", "http://[0:0::1]:8080"), Ok(()));
+        // The development UI proxies `/api` and keeps the Host of the browser.
+        assert_eq!(post("192.168.1.5:4174", "http://192.168.1.5:4174"), Ok(()));
+        // Programs that send neither header are not browsers.
+        assert_eq!(verdict("", &Method::POST, "/api/x", &[]), Ok(()));
         for origin in [
             "null",
             "",

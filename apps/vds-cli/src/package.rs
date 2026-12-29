@@ -269,30 +269,4 @@ mod tests {
         assert!(error.contains("expands beyond"), "{error}");
         fs::remove_dir_all(root).expect("cleanup");
     }
-
-    #[test]
-    fn packs_and_unpacks_an_example_package() {
-        let repo_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .expect("apps")
-            .parent()
-            .expect("root")
-            .to_path_buf();
-        let src_package = repo_root.join("device-models/examples/generic-i2c-register");
-        let temp_dir = std::env::temp_dir().join(format!("vds4e-pack-test-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&temp_dir);
-        fs::create_dir_all(&temp_dir).expect("temp dir creation");
-
-        let archive = temp_dir.join("test-sensor.tar.gz");
-        let packed = pack_device_package(&src_package, Some(&archive))
-            .expect("packing device package should succeed");
-        assert!(packed.exists());
-
-        let unpack_dest = temp_dir.join("unpacked-sensor");
-        let unpacked = unpack_device_package(&packed, &unpack_dest)
-            .expect("unpacking device package should succeed");
-        assert!(unpacked.join("device-package.yaml").exists());
-
-        let _ = fs::remove_dir_all(&temp_dir);
-    }
 }

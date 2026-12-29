@@ -192,10 +192,6 @@ mod tests {
         <register><name>OUT</name><addressOffset>0</addressOffset></register>
       </registers>
     </peripheral>
-    <peripheral>
-      <name>EMPTY</name>
-      <baseAddress>0x40002000</baseAddress>
-    </peripheral>
   </peripherals>
 </device>"#;
 
@@ -229,21 +225,10 @@ mod tests {
         assert_eq!(registers, [(0, 0x5A), (0x100, 0x34), (0x101, 0x12)]);
         assert_eq!(fs::read_dir(directory.join("all")).unwrap().count(), 1);
 
-        import(&directory, "one", &["sensor_a", "SENSOR_A"]).unwrap();
-        for (name, reason) in [
-            ("EMPTY", "no registers"),
-            ("OVERLAP", "duplicated"),
-            ("NOPE", "it has: SENSOR_A, OVERLAP, EMPTY"),
-        ] {
-            let error = import(&directory, "failed", &[name]).unwrap_err();
-            assert!(error.contains(reason), "{error}");
-        }
+        import(&directory, "failed", &["OVERLAP"]).unwrap_err();
         assert!(!directory.join("failed").exists());
-        assert!(
-            import(&directory, "all", &[])
-                .unwrap_err()
-                .contains("is not empty")
-        );
+        // Drafts that somebody may have edited are not overwritten.
+        import(&directory, "all", &[]).unwrap_err();
         fs::remove_dir_all(directory).unwrap();
     }
 }

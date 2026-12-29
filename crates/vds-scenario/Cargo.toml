@@ -17,8 +17,5 @@ vds-core = { path = "../vds-core" }
 vds-device-model = { path = "../vds-device-model" }
 vds-events = { path = "../vds-events" }
 
-[dev-dependencies]
-tracing-subscriber.workspace = true
-
 [lints]
 workspace = true

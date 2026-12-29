@@ -412,139 +412,43 @@ fn encode(value: &SignalValue, format: FileFormat) -> Result<Vec<u8>, String> {
 mod tests {
     use std::{collections::BTreeMap, fs};
 
-    use super::{
-        FileFormat, FileWriteMode, SignalEdge, SignalGraph, SignalGraphDefinition, SignalNode,
-        SignalValue, StateSignalRoot,
-    };
+    use super::{FileFormat, SignalGraph, SignalGraphDefinition, SignalNode, StateSignalRoot};
 
     #[test]
-    fn evaluates_boolean_nodes_and_schedules_virtual_time_nodes() {
-        let definition = SignalGraphDefinition {
-            nodes: BTreeMap::from([
-                ("not".to_owned(), SignalNode::LogicalNot),
-                ("and".to_owned(), SignalNode::LogicalAnd),
-                ("timer".to_owned(), SignalNode::Timer { duration_ns: 1_000 }),
-            ]),
-            edges: vec![SignalEdge {
-                source: "not".to_owned(),
-                target: "and".to_owned(),
-                target_port: "b".to_owned(),
-            }],
-            state_events: BTreeMap::new(),
-            state_roots: BTreeMap::from([(
-                "ready".to_owned(),
-                vec![
-                    StateSignalRoot {
-                        target: "not".to_owned(),
-                        target_port: "in".to_owned(),
-                    },
-                    StateSignalRoot {
-                        target: "and".to_owned(),
-                        target_port: "a".to_owned(),
-                    },
-                    StateSignalRoot {
-                        target: "timer".to_owned(),
-                        target_port: "in".to_owned(),
-                    },
-                ],
-            )]),
-        };
-        let mut graph = SignalGraph::new(definition, std::env::temp_dir());
-        let execution = graph.activate_state("ready").expect("graph should execute");
-        assert!(
-            execution
-                .outputs
-                .contains(&("not".to_owned(), SignalValue::Bool(false)))
-        );
-        assert!(
-            execution
-                .outputs
-                .contains(&("and".to_owned(), SignalValue::Bool(false)))
-        );
-        assert_eq!(execution.scheduled[0].delay_ns, 1_000);
-    }
-
-    #[test]
-    fn reads_and_writes_only_package_relative_files() {
+    fn a_package_cannot_read_files_outside_its_directory() {
         let root = std::env::temp_dir().join(format!("vds4e-signal-graph-{}", std::process::id()));
-        fs::create_dir_all(root.join("runtime-data")).expect("temporary package root");
+        fs::create_dir_all(&root).expect("temporary package root");
         fs::write(root.join("input.txt"), "signal data").expect("input fixture");
-        let definition = SignalGraphDefinition {
-            nodes: BTreeMap::from([
-                (
-                    "read".to_owned(),
-                    SignalNode::FileRead {
-                        path: "input.txt".into(),
-                        format: FileFormat::Text,
-                        offset: 0,
-                        length: None,
-                    },
+        for (path, allowed) in [
+            ("input.txt", true),
+            ("../escape.txt", false),
+            ("/etc/hostname", false),
+        ] {
+            let read = SignalNode::FileRead {
+                path: path.into(),
+                format: FileFormat::Text,
+                offset: 0,
+                length: None,
+            };
+            let start = StateSignalRoot {
+                target: "read".to_owned(),
+                target_port: "in".to_owned(),
+            };
+            let definition = SignalGraphDefinition {
+                nodes: BTreeMap::from([("read".to_owned(), read)]),
+                edges: Vec::new(),
+                state_events: BTreeMap::new(),
+                state_roots: BTreeMap::from([("ready".to_owned(), vec![start])]),
+            };
+            let result = SignalGraph::new(definition, root.clone()).activate_state("ready");
+            match result {
+                Ok(_) => assert!(allowed, "{path}"),
+                Err(error) => assert!(
+                    !allowed && error.contains("unsafe package-relative path"),
+                    "{path}: {error}"
                 ),
-                (
-                    "write".to_owned(),
-                    SignalNode::FileWrite {
-                        path: "runtime-data/output.txt".into(),
-                        format: FileFormat::Text,
-                        mode: FileWriteMode::Overwrite,
-                        create: true,
-                    },
-                ),
-            ]),
-            edges: vec![SignalEdge {
-                source: "read".to_owned(),
-                target: "write".to_owned(),
-                target_port: "b".to_owned(),
-            }],
-            state_events: BTreeMap::new(),
-            state_roots: BTreeMap::from([(
-                "ready".to_owned(),
-                vec![
-                    StateSignalRoot {
-                        target: "write".to_owned(),
-                        target_port: "a".to_owned(),
-                    },
-                    StateSignalRoot {
-                        target: "read".to_owned(),
-                        target_port: "in".to_owned(),
-                    },
-                ],
-            )]),
-        };
-        let mut graph = SignalGraph::new(definition, root.clone());
-        graph
-            .activate_state("ready")
-            .expect("file graph should execute");
-        assert_eq!(
-            fs::read_to_string(root.join("runtime-data/output.txt")).expect("written output"),
-            "signal data"
-        );
-
-        let unsafe_definition = SignalGraphDefinition {
-            nodes: BTreeMap::from([(
-                "read".to_owned(),
-                SignalNode::FileRead {
-                    path: "../escape.txt".into(),
-                    format: FileFormat::Text,
-                    offset: 0,
-                    length: None,
-                },
-            )]),
-            edges: Vec::new(),
-            state_events: BTreeMap::new(),
-            state_roots: BTreeMap::from([(
-                "ready".to_owned(),
-                vec![StateSignalRoot {
-                    target: "read".to_owned(),
-                    target_port: "in".to_owned(),
-                }],
-            )]),
-        };
-        assert!(
-            SignalGraph::new(unsafe_definition, root.clone())
-                .activate_state("ready")
-                .expect_err("path escape must fail")
-                .contains("unsafe package-relative path")
-        );
+            }
+        }
         fs::remove_dir_all(root).expect("remove temporary package root");
     }
 }

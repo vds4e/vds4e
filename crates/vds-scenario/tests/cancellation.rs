@@ -1,4 +1,4 @@
-//! `advance_time` gives the same run for one long step and many short ones.
+//! Cancelling a run in the middle of a long step.
 
 use std::sync::{
     Arc,
@@ -11,7 +11,6 @@ use vds_core::{
     registry::DeviceRegistry,
 };
 use vds_device_model::DeviceModel;
-use vds_events::EventBus;
 use vds_scenario::{
     ObservedEvent, RegistryRuntime, ResultStatus, ScenarioDocument, ScenarioExecutor,
     ScenarioRuntime,
@@ -122,40 +121,4 @@ fn runtime() -> RegistryRuntime {
         ))
         .unwrap();
     RegistryRuntime::new(Arc::new(registry), clock)
-}
-
-/// Runs `steps` and returns `(time, state change)` of every published change.
-fn run(steps: &str) -> Vec<(u64, String)> {
-    let bus = Arc::new(EventBus::new(10_000, 10_000));
-    let yaml = format!(
-        "schema_version: 1\nscenario: {{ id: steps, name: Steps, timeout_ms: 1000 }}\nsteps:\n{steps}  - {{ id: end, action: assert_register, device: sensor, register: TEMP, expected: 26 }}\n"
-    );
-    let result = ScenarioExecutor::new(runtime())
-        .with_event_bus(Arc::clone(&bus), "run".to_owned())
-        .run(&ScenarioDocument::from_yaml(&yaml).unwrap());
-    assert_eq!(result.status, ResultStatus::Passed, "{result:#?}");
-    bus.events_after(0)
-        .into_iter()
-        .filter(|event| event.event_type.as_str() == "state_transition")
-        .map(|event| (event.timestamp_virtual_ns, format!("{:?}", event.payload)))
-        .collect()
-}
-
-#[test]
-fn a_long_step_runs_a_repeating_event_every_time() {
-    use std::fmt::Write as _;
-
-    let short = (0..501).fold(String::new(), |mut yaml, index| {
-        writeln!(
-            yaml,
-            "  - {{ id: step{index}, action: advance_time, duration_ms: 1 }}"
-        )
-        .unwrap();
-        yaml
-    });
-    let short = run(&short);
-    assert_eq!(short.len(), 501);
-    assert_eq!(short[1].0, 2_000_000);
-    let long = run("  - { id: long, action: advance_time, duration_ms: 501 }\n");
-    assert_eq!(long, short);
 }

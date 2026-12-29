@@ -67,6 +67,12 @@ Yocto application using standard Linux device ABI
     -> declarative virtual device runtime
 ```
 
+## Test code
+
+Do not write new tests unless the user asks for them. Run the existing ones and
+check the behavior in the running product. [CONTRIBUTING.md](CONTRIBUTING.md) says
+which tests are worth having.
+
 ## Test execution cadence
 
 Optimize the edit-feedback loop and do not automatically run tests, lint,

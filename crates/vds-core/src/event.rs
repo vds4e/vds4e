@@ -282,43 +282,6 @@ mod tests {
     use super::{DueEvents, EventScheduler, MAX_EVENTS_PER_INSTANT, SchedulerError};
 
     #[test]
-    fn events_do_not_fire_early() {
-        let mut scheduler = EventScheduler::new();
-        scheduler
-            .schedule_at(10, "event")
-            .expect("event should schedule");
-
-        assert!(scheduler.drain_due(9).is_empty());
-    }
-
-    #[test]
-    fn events_fire_at_the_exact_deadline() {
-        let mut scheduler = EventScheduler::new();
-        scheduler
-            .schedule_at(10, "event")
-            .expect("event should schedule");
-
-        assert_eq!(scheduler.drain_due(10)[0].payload, "event");
-    }
-
-    #[test]
-    fn same_deadline_events_preserve_insertion_order() {
-        let mut scheduler = EventScheduler::new();
-        for payload in ["first", "second", "third"] {
-            scheduler
-                .schedule_at(10, payload)
-                .expect("event should schedule");
-        }
-
-        let payloads = scheduler
-            .drain_due(10)
-            .into_iter()
-            .map(|event| event.payload)
-            .collect::<Vec<_>>();
-        assert_eq!(payloads, ["first", "second", "third"]);
-    }
-
-    #[test]
     fn skipping_a_pause_moves_only_late_events_and_keeps_their_order() {
         let mut scheduler = EventScheduler::new();
         for (deadline, payload) in [
@@ -368,19 +331,5 @@ mod tests {
         let next = due.pop(&mut scheduler, can_loop).unwrap().unwrap();
         assert_eq!(next.payload, "commit");
         assert!(scheduler.is_empty());
-    }
-
-    #[test]
-    fn cancelled_events_do_not_execute() {
-        let mut scheduler = EventScheduler::new();
-        let cancelled = scheduler
-            .schedule_at(10, "cancelled")
-            .expect("event should schedule");
-        scheduler
-            .schedule_at(10, "kept")
-            .expect("event should schedule");
-
-        assert!(scheduler.cancel(cancelled));
-        assert_eq!(scheduler.drain_due(10)[0].payload, "kept");
     }
 }

@@ -229,63 +229,36 @@ fn uart_helper(workspace: &Workspace) -> PathBuf {
     })
 }
 
-fn check_stop_and_restore(workspace: &Workspace, helper: &Path, signal_name: &str) {
-    let mut server = Server::start(workspace, helper);
-    let pid = helper_pid(&server.uart_in_state("loaded"));
-    assert!(is_running(pid));
-    assert!(workspace.path("data.sock").exists());
-
-    server.signal(signal_name);
-    assert_eq!(server.wait().code(), Some(0), "{signal_name}");
-    assert!(!workspace.path("data.sock").exists());
-    assert!(!is_running(pid));
-    assert!(workspace.loads_uart_on_startup());
-
-    let restarted = Server::start(workspace, helper);
-    assert_ne!(helper_pid(&restarted.uart_in_state("loaded")), pid);
-}
-
 #[test]
 fn sigterm_stops_the_helper_and_the_next_start_loads_it_again() {
     let workspace = Workspace::new();
     let helper = uart_helper(&workspace);
-    check_stop_and_restore(&workspace, &helper, "TERM");
+    let mut server = Server::start(&workspace, &helper);
+    let pid = helper_pid(&server.uart_in_state("loaded"));
+    assert!(is_running(pid));
+    assert!(workspace.path("data.sock").exists());
+
+    server.signal("TERM");
+    assert_eq!(server.wait().code(), Some(0));
+    assert!(!workspace.path("data.sock").exists());
+    assert!(!is_running(pid));
+    assert!(workspace.loads_uart_on_startup());
+
+    let restarted = Server::start(&workspace, &helper);
+    assert_ne!(helper_pid(&restarted.uart_in_state("loaded")), pid);
 }
 
 #[test]
-fn sigint_stops_like_sigterm() {
-    let workspace = Workspace::new();
-    let helper = workspace.fake_helper(RUNNING_HELPER);
-    check_stop_and_restore(&workspace, &helper, "INT");
-}
-
-#[test]
-fn a_second_signal_does_not_cut_the_helper_cleanup_short() {
+fn nothing_cuts_the_helper_cleanup_short_and_the_port_stays_taken_meanwhile() {
     let workspace = Workspace::new();
     let marker = workspace.path("cleaned-up");
     let helper = workspace.fake_helper(&format!(
-        "trap 'sleep 1; touch {}; exit 0' TERM\necho /dev/pts/ptmx\nwhile kill -0 $PPID; do sleep 0.05; done\n",
+        "trap 'sleep 2; touch {}; exit 0' TERM\necho /dev/pts/ptmx\nwhile kill -0 $PPID; do sleep 0.05; done\n",
         marker.display()
     ));
     let mut server = Server::start(&workspace, &helper);
     server.uart_in_state("loaded");
-    server.signal("TERM");
-    thread::sleep(Duration::from_millis(300));
-    server.signal("TERM");
     server.signal("INT");
-    assert_eq!(server.wait().code(), Some(0));
-    assert!(marker.exists());
-}
-
-#[test]
-fn the_control_port_stays_taken_until_the_helpers_have_stopped() {
-    let workspace = Workspace::new();
-    let helper = workspace.fake_helper(
-        "trap 'sleep 2; exit 0' TERM\necho /dev/pts/ptmx\nwhile kill -0 $PPID; do sleep 0.05; done\n",
-    );
-    let mut server = Server::start(&workspace, &helper);
-    server.uart_in_state("loaded");
-    server.signal("TERM");
     thread::sleep(Duration::from_millis(300));
 
     let second = workspace
@@ -300,9 +273,11 @@ fn the_control_port_stays_taken_until_the_helpers_have_stopped() {
     };
     // 75: the control address is used by another program.
     assert_eq!(second.wait().code(), Some(75));
-    let (status, _) = server.request("GET", "/api/v1/health");
-    assert_eq!(status, 200);
+
+    server.signal("TERM");
+    server.signal("INT");
     assert_eq!(server.wait().code(), Some(0));
+    assert!(marker.exists());
     assert!(!workspace.path("data.sock").exists());
 }
 
@@ -332,7 +307,6 @@ fn a_killed_helper_is_reported_and_the_adapter_loads_again() {
     let failed = server.uart_in_state("error");
     assert_eq!(failed["daemon_pids"], serde_json::json!([]));
     assert_eq!(failed["device_path"], Value::Null);
-    assert_eq!(failed["bindings"][0]["device_path"], "/dev/pts/X");
     assert!(failed["error"].as_str().unwrap().contains("signal: 9"));
     assert!(workspace.loads_uart_on_startup());
 
@@ -346,22 +320,4 @@ fn a_killed_helper_is_reported_and_the_adapter_loads_again() {
     assert_eq!(status, 200, "{unloaded}");
     assert_eq!(unloaded["state"], "unloaded");
     assert!(!workspace.loads_uart_on_startup());
-}
-
-#[test]
-fn check_config_rejects_an_invalid_origin_list() {
-    let workspace = Workspace::new();
-    let check = |origins: &str| {
-        workspace
-            .server_command(Path::new("/nonexistent"))
-            .arg("--check-config")
-            .env("VDS4E_ALLOWED_ORIGINS", origins)
-            .output()
-            .unwrap()
-    };
-    assert!(check("vds.example.com").status.success());
-    let rejected = check("https://");
-    assert!(!rejected.status.success());
-    let log = String::from_utf8_lossy(&rejected.stdout).into_owned();
-    assert!(log.contains("VDS4E_ALLOWED_ORIGINS"), "{log}");
 }

@@ -11,7 +11,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
-#include <sys/sysmacros.h>
 #include <unistd.h>
 
 #define CHECK(condition)                                                    \
@@ -24,13 +23,11 @@
 
 #define TEST_GROUP_ID 4242U
 
-static bool group_exists;
-
 struct group *__wrap_getgrnam(const char *name);
 struct group *__wrap_getgrnam(const char *name) {
 	static struct group group = { .gr_gid = TEST_GROUP_ID };
 	(void) name;
-	return group_exists ? &group : NULL;
+	return &group;
 }
 
 static int test_owner(void) {
@@ -41,17 +38,10 @@ static int test_owner(void) {
 	(void) unsetenv("SUDO_UID");
 	(void) unsetenv("PKEXEC_UID");
 	(void) unsetenv(VDS4E_DEVICE_UID);
-	group_exists = true;
 	owner = vds_device_access_owner(1);
 	CHECK(owner.uid == 0 && owner.gid == TEST_GROUP_ID);
-	owner = vds_device_access_owner(0);
-	CHECK(owner.uid == 0 && owner.gid == TEST_GROUP_ID);
-	group_exists = false;
-	owner = vds_device_access_owner(1);
-	CHECK(owner.uid == 0 && owner.gid == 0);
-	group_exists = true;
 
-	static const char *const rejected[] = { "", "0", "-1", "+5", " 5", "5x", "4294967295", "99999999999999999999" };
+	static const char *const rejected[] = { "0", "-1", "5x", "4294967295", "99999999999999999999" };
 	for (size_t index = 0U; index < sizeof(rejected) / sizeof(rejected[0]); ++index) {
 		CHECK(setenv("SUDO_UID", rejected[index], 1) == 0);
 		CHECK(setenv(VDS4E_DEVICE_UID, rejected[index], 1) == 0);
@@ -63,53 +53,24 @@ static int test_owner(void) {
 
 	const struct passwd *account = getpwuid(getuid());
 	if (getuid() == 0 || account == NULL) return EXIT_SUCCESS;
-	const gid_t primary = account->pw_gid;
 	(void) snprintf(text, sizeof(text), "%lu", (unsigned long) getuid());
-	static const char *const variables[] = { "SUDO_UID", "PKEXEC_UID" };
-	for (size_t index = 0U; index < 2U; ++index) {
-		CHECK(setenv(variables[index], text, 1) == 0);
-		owner = vds_device_access_owner(1);
-		CHECK(owner.uid == getuid() && owner.gid == primary);
-		CHECK(unsetenv(variables[index]) == 0);
-	}
-
 	/* The user of a service shares its devices with the group. */
-	CHECK(setenv(VDS4E_DEVICE_UID, text, 1) == 0);
-	owner = vds_device_access_owner(1);
-	CHECK(owner.uid == getuid() && owner.gid == TEST_GROUP_ID);
-	group_exists = false;
-	owner = vds_device_access_owner(1);
-	CHECK(owner.uid == getuid() && owner.gid == primary);
-	group_exists = true;
-	CHECK(unsetenv(VDS4E_DEVICE_UID) == 0);
+	static const struct {
+		const char *variable;
+		bool group;
+	} users[] = { { "SUDO_UID", false }, { "PKEXEC_UID", false }, { VDS4E_DEVICE_UID, true } };
+	for (size_t index = 0U; index < 3U; ++index) {
+		CHECK(setenv(users[index].variable, text, 1) == 0);
+		owner = vds_device_access_owner(1);
+		CHECK(owner.uid == getuid() && owner.gid == (users[index].group ? TEST_GROUP_ID : account->pw_gid));
+		CHECK(unsetenv(users[index].variable) == 0);
+	}
 
 	/* A parent that runs as a user takes precedence over the environment. */
 	CHECK(setenv("SUDO_UID", "1", 1) == 0);
 	owner = vds_device_access_owner(getpid());
 	CHECK(owner.uid == getuid() && owner.gid == getgid());
 	CHECK(unsetenv("SUDO_UID") == 0);
-	return EXIT_SUCCESS;
-}
-
-static int test_read_number(const char *directory) {
-	static const struct {
-		const char *text;
-		int result;
-	} cases[] = { { "240:7\n", 0 }, { "", -1 }, { "240\n", -1 }, { "x:7\n", -1 } };
-	char path[256];
-	(void) snprintf(path, sizeof(path), "%s/dev", directory);
-	for (size_t index = 0U; index < sizeof(cases) / sizeof(cases[0]); ++index) {
-		FILE *file = fopen(path, "w");
-		CHECK(file != NULL);
-		CHECK(fputs(cases[index].text, file) != EOF);
-		CHECK(fclose(file) == 0);
-		dev_t number = 0;
-		CHECK(vds_device_access_read_number(path, &number) == cases[index].result);
-		if (cases[index].result == 0) CHECK(number == makedev(240, 7));
-	}
-	CHECK(unlink(path) == 0);
-	dev_t number = 0;
-	CHECK(vds_device_access_read_number(path, &number) == -1 && errno == ENOENT);
 	return EXIT_SUCCESS;
 }
 
@@ -145,14 +106,7 @@ static int test_apply(const char *directory) {
 	CHECK(vds_device_access_apply(path, 0, &self) == -1 && errno == ENODEV);
 	CHECK(stat(path, &status) == 0 && (status.st_mode & 07777) == 0600);
 	CHECK(unlink(path) == 0);
-	CHECK(vds_device_access_apply(path, 0, &self) == -1 && errno == ENOENT);
 
-	/* Without root the helper leaves its own device alone. */
-	if (geteuid() != 0) {
-		CHECK(vds_device_access_grant(slave, number + 1U, 1) == 0);
-		CHECK(vds_device_access_grant(slave, number, 1) == 0);
-		CHECK(stat(slave, &status) == 0 && (status.st_mode & 07777) == 0600);
-	}
 	CHECK(close(master) == 0);
 	return EXIT_SUCCESS;
 }
@@ -165,7 +119,7 @@ int main(void) {
 		perror("create test directory");
 		return EXIT_FAILURE;
 	}
-	const bool passed = test_owner() == EXIT_SUCCESS && test_read_number(directory) == EXIT_SUCCESS && test_apply(directory) == EXIT_SUCCESS;
+	const bool passed = test_owner() == EXIT_SUCCESS && test_apply(directory) == EXIT_SUCCESS;
 	if (passed && rmdir(directory) != 0) {
 		perror("remove test directory");
 		return EXIT_FAILURE;

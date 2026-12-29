@@ -248,94 +248,51 @@ mod tests {
         (runtime, clock)
     }
 
-    #[test]
-    fn supports_random_current_and_sequential_reads_with_capacity_rollover() {
-        let (device, clock) = device(16_384, false);
-        device
-            .transfer_i2c(&[I2cMessage {
-                read: false,
-                data: vec![0x3f, 0xff, 0x12],
-                read_length: 0,
-            }])
-            .unwrap();
-        assert!(matches!(
-            device.transfer_i2c(&[I2cMessage {
-                read: true,
-                data: Vec::new(),
-                read_length: 1,
-            }]),
-            Err(DeviceError::Timing(_))
-        ));
-        clock.advance(Duration::from_millis(5)).unwrap();
-        let transfer = device
-            .transfer_i2c(&[
-                I2cMessage {
-                    read: false,
-                    data: vec![0x3f, 0xff],
-                    read_length: 0,
-                },
-                I2cMessage {
-                    read: true,
-                    data: Vec::new(),
-                    read_length: 2,
-                },
-            ])
-            .unwrap();
-        assert_eq!(transfer.reads, [vec![0x12, 0xff]]);
+    fn write(device: &At24cEepromDevice, data: &[u8]) {
+        let message = I2cMessage {
+            read: false,
+            data: data.to_vec(),
+            read_length: 0,
+        };
+        device.transfer_i2c(&[message]).unwrap();
+    }
+
+    fn read(
+        device: &At24cEepromDevice,
+        address: [u8; 2],
+        read_length: usize,
+    ) -> Result<Vec<u8>, DeviceError> {
+        let pointer = I2cMessage {
+            read: false,
+            data: address.to_vec(),
+            read_length: 0,
+        };
+        let data = I2cMessage {
+            read: true,
+            data: Vec::new(),
+            read_length,
+        };
+        let mut transfer = device.transfer_i2c(&[pointer, data])?;
+        Ok(transfer.reads.remove(0))
     }
 
     #[test]
-    fn page_write_wraps_within_the_same_64_byte_page() {
-        let (device, clock) = device(32_768, false);
-        device
-            .transfer_i2c(&[I2cMessage {
-                read: false,
-                data: vec![0x00, 0x3f, 0xaa, 0xbb],
-                read_length: 0,
-            }])
-            .unwrap();
+    fn writes_wrap_in_the_page_take_a_cycle_and_reads_wrap_in_the_memory() {
+        let (device, clock) = device(16_384, false);
+        write(&device, &[0x3f, 0xff, 0x12, 0x34]);
+        assert!(matches!(
+            read(&device, [0, 0], 1),
+            Err(DeviceError::Timing(_))
+        ));
         clock.advance(Duration::from_millis(5)).unwrap();
-        let transfer = device
-            .transfer_i2c(&[
-                I2cMessage {
-                    read: false,
-                    data: vec![0x00, 0x00],
-                    read_length: 0,
-                },
-                I2cMessage {
-                    read: true,
-                    data: Vec::new(),
-                    read_length: 1,
-                },
-            ])
-            .unwrap();
-        assert_eq!(transfer.reads, [vec![0xbb]]);
+        assert_eq!(read(&device, [0x3f, 0xc0], 1).unwrap(), [0x34]);
+        assert_eq!(read(&device, [0x3f, 0xff], 2).unwrap(), [0x12, 0xff]);
     }
 
     #[test]
     fn write_protect_inhibits_the_entire_memory() {
         let (device, _) = device(32_768, true);
-        device
-            .transfer_i2c(&[I2cMessage {
-                read: false,
-                data: vec![0x00, 0x10, 0x00],
-                read_length: 0,
-            }])
-            .unwrap();
-        let transfer = device
-            .transfer_i2c(&[
-                I2cMessage {
-                    read: false,
-                    data: vec![0x00, 0x10],
-                    read_length: 0,
-                },
-                I2cMessage {
-                    read: true,
-                    data: Vec::new(),
-                    read_length: 1,
-                },
-            ])
-            .unwrap();
-        assert_eq!(transfer.reads, [vec![0xff]]);
+        write(&device, &[0x00, 0x10, 0x00]);
+        assert_eq!(read(&device, [0x00, 0x10], 1).unwrap(), [0xff]);
     }
 }

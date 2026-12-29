@@ -1895,7 +1895,6 @@ name = "vds-registers"
 version = "0.2.0"
 dependencies = [
  "serde",
- "serde_yaml",
  "thiserror",
 ]
 
@@ -1909,7 +1908,6 @@ dependencies = [
  "serde_yaml",
  "thiserror",
  "tracing",
- "tracing-subscriber",
  "vds-core",
  "vds-device-model",
  "vds-events",

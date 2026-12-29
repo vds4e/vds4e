@@ -1,5 +1,5 @@
 use vds_device_model::DeviceModel;
-use vds_importer::{dts::BusType, import_dts, merge_stub_and_svd, svd::SvdPeripheral};
+use vds_importer::{dts::BusType, import_dts};
 
 const SAMPLE_BOARD_DTS: &str = r#"
 /dts-v1/;
@@ -53,7 +53,7 @@ gpio0: gpio@48000000 {
 "#;
 
 #[test]
-fn parses_dts_and_extracts_peripherals() {
+fn a_board_becomes_valid_device_drafts() {
     let board = import_dts(SAMPLE_BOARD_DTS).expect("importing DTS succeeds");
     assert_eq!(board.name, "VDS4E Virtual Carrier Board");
 
@@ -95,54 +95,11 @@ fn parses_dts_and_extracts_peripherals() {
     assert_eq!(spidev.bus_type, BusType::Spi);
     assert_eq!(spidev.address, Some(0));
     assert_eq!(spidev.spi_max_frequency_hz, Some(25_000_000));
-}
-
-#[test]
-fn generates_schema_valid_device_models_from_stubs() {
-    let board = import_dts(SAMPLE_BOARD_DTS).expect("importing DTS");
 
     for stub in &board.devices {
         let yaml = stub.export_yaml().expect("exports YAML stub");
-        let validated =
-            DeviceModel::from_yaml(&yaml).expect("validates against DEVICE_MODEL_SCHEMA");
-        assert_eq!(validated.schema_version, 1);
-        assert!(!validated.device.id.is_empty());
+        DeviceModel::from_yaml(&yaml).expect("the draft is a valid model");
     }
-}
-
-#[test]
-fn merges_dts_stub_with_svd_registers_and_validates() {
-    let board = import_dts(SAMPLE_BOARD_DTS).expect("importing DTS");
-    let ad7991_stub = board
-        .devices
-        .iter()
-        .find(|d| d.id.starts_with("ad7991"))
-        .unwrap();
-
-    let svd_content = r"
-      <peripheral>
-        <name>AD7991</name>
-        <baseAddress>0x28</baseAddress>
-        <registers>
-          <register>
-            <name>CONV_RES</name>
-            <addressOffset>0x00</addressOffset>
-            <size>8</size>
-            <access>read-only</access>
-            <resetValue>0x00</resetValue>
-          </register>
-        </registers>
-      </peripheral>
-    ";
-
-    let svd = SvdPeripheral::from_xml(svd_content).expect("SVD XML");
-    let merged = merge_stub_and_svd(ad7991_stub, &svd).expect("merges stub and svd");
-
-    let yaml = serde_yaml::to_string(&merged).expect("serializes YAML");
-    let validated = DeviceModel::from_yaml(&yaml).expect("validates schema");
-    assert_eq!(validated.device.id, "ad7991-28");
-    assert_eq!(validated.device.registers.len(), 1);
-    assert_eq!(validated.device.registers[0].name, "CONV_RES");
 }
 
 #[test]

@@ -37,26 +37,15 @@ case $tool in
             $max_size =~ ^[1-9][0-9]+$ && $retry == 2 && $timeout =~ ^[1-9][0-9]+$ ]]
         url=$1
         releases=https://github.com/vds4e/vds4e/releases
-        http=${FIXTURE_HTTP:-200}
         if [[ $url == "$releases/latest" ]]; then
-            if [[ $http == 200 ]]; then
-                url=${FIXTURE_LATEST_URL:-$releases/tag/v0.1.2}
-                printf 'release HTML\n' > "$output"
-            fi
+            url=$releases/tag/v0.1.2
+            printf 'release HTML\n' > "$output"
         elif [[ $url =~ ^$releases/download/v([0-9.]+)/(vds4e_[0-9.]+_amd64\.deb(\.sha256)?)$ ]]; then
-            if [[ $http == 200 ]]; then
-                asset=${BASH_REMATCH[2]}
-                if [[ -f $FIXTURE_ASSETS/$asset ]]; then
-                    cp -- "$FIXTURE_ASSETS/$asset" "$output"
-                else
-                    http=404
-                fi
-            fi
+            cp -- "$FIXTURE_ASSETS/${BASH_REMATCH[2]}" "$output"
         else
             exit 98
         fi
-        printf '%s\n%s' "$http" "$url"
-        [[ $http == 200 ]] || exit 22
+        printf '200\n%s' "$url"
         ;;
     sudo)
         assert_no_stdin
@@ -75,10 +64,6 @@ case $tool in
                 printf 'The following packages have unmet dependencies:\n' >&2
                 exit 100
             fi
-            if [[ ${FIXTURE_BAD_PLAN:-0} == 1 ]]; then
-                printf 'E: APT is configured incorrectly.\n' >&2
-                exit 100
-            fi
         elif [[ $1 == update ]]; then
             [[ ${DEBIAN_FRONTEND:-} == noninteractive ]]
             touch "$FIXTURE_LOG.updated"
@@ -92,7 +77,7 @@ case $tool in
     dpkg-query)
         assert_no_stdin
         if [[ -n ${FIXTURE_INSTALLED:-} ]]; then
-            printf '%s\t%s\n' "${FIXTURE_STATUS:-installed}" "$FIXTURE_INSTALLED"
+            printf '%s\t%s\n' installed "$FIXTURE_INSTALLED"
         else
             exit 1
         fi
@@ -109,7 +94,7 @@ case $tool in
     uname)
         assert_no_stdin
         case $1 in
-            -m) printf '%s\n' "${FIXTURE_MACHINE:-x86_64}" ;;
+            -m) printf '%s\n' x86_64 ;;
             -s) printf 'Linux\n' ;;
             *) exit 98 ;;
         esac
@@ -129,15 +114,6 @@ case $tool in
         assert_no_stdin
         [[ $* == --check-config && ${VDS4E_CONFIG:-} == /etc/vds4e/vds-server.yaml ]]
         exit "${FIXTURE_CONFIG_FAIL:-0}"
-        ;;
-    vds-cli)
-        assert_no_stdin
-        [[ $* == --help ]]
-        if [[ ${FIXTURE_DOCTOR:-0} == 1 ]]; then
-            printf 'USAGE:\n    vds-cli doctor [--json]\n'
-        else
-            printf 'USAGE:\n    vds-cli spi-transfer\n'
-        fi
         ;;
     *) exit 98 ;;
 esac

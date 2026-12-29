@@ -28,7 +28,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         -Wall -Wextra -Wpedantic -Werror
     )
     target_link_libraries(device-access-test PRIVATE vds4e_adapter_bridge)
-    # The test controls whether the device group exists.
+    # The test provides the device group.
     target_link_options(device-access-test PRIVATE "LINKER:--wrap=getgrnam")
     add_test(NAME device-access COMMAND device-access-test)
 endif()

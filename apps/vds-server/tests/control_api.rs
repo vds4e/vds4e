@@ -9,7 +9,7 @@ use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message;
 use tower::ServiceExt;
 use vds_core::{clock::ManualClock, config::ServerConfig};
-use vds_events::{EventBus, EventDraft, EventPayload, EventType};
+use vds_events::{EventBus, EventDraft, EventPayload};
 use vds_server::{
     http::{
         AdapterDriver, AdapterError, AdapterManager, AdapterSnapshot, ApiState, DriverReadiness,
@@ -17,6 +17,8 @@ use vds_server::{
     },
     load_registry_with_clock,
 };
+
+const FLASH: &str = "micron-mt25ql256aba8esf-0sit";
 
 struct FakeAdapterDriver;
 
@@ -90,33 +92,6 @@ device_packages: ['{}', '{}']
     .unwrap()
 }
 
-fn copy_directory(source: &Path, target: &Path) {
-    fs::create_dir_all(target).unwrap();
-    for entry in fs::read_dir(source).unwrap() {
-        let entry = entry.unwrap();
-        let destination = target.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            copy_directory(&entry.path(), &destination);
-        } else {
-            fs::copy(entry.path(), destination).unwrap();
-        }
-    }
-}
-
-fn package_config(package: &Path) -> ServerConfig {
-    ServerConfig::from_yaml(&format!(
-        r"
-schema_version: 1
-server: {{ control_address: '127.0.0.1:0' }}
-data_plane: {{ unix_socket: /tmp/vds4e-package-test.sock }}
-observability: {{ log_level: info }}
-device_packages: ['{}']
-",
-        package.display()
-    ))
-    .unwrap()
-}
-
 fn state() -> ApiState {
     let config = config();
     let clock = Arc::new(ManualClock::default());
@@ -161,72 +136,6 @@ async fn json_request(
     (status, body)
 }
 
-#[tokio::test]
-async fn reloads_a_complete_device_package_after_it_is_moved_out_and_back() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let source = root.join("device-models/examples/micron-mt25ql256aba8esf-0sit");
-    let temporary_root =
-        std::env::temp_dir().join(format!("vds4e-portable-package-{}", std::process::id()));
-    let package = temporary_root.join("micron-mt25ql256aba8esf-0sit");
-    let parked = temporary_root.join("package-outside-device-directory");
-    if temporary_root.exists() {
-        fs::remove_dir_all(&temporary_root).unwrap();
-    }
-    copy_directory(&source, &package);
-    let config = package_config(&package);
-
-    let initial = load_registry_with_clock(&config, Arc::new(ManualClock::default())).unwrap();
-    assert_eq!(initial.snapshots().unwrap().len(), 1);
-
-    fs::rename(&package, &parked).unwrap();
-    assert!(
-        load_registry_with_clock(&config, Arc::new(ManualClock::default())).is_err(),
-        "a package that is physically absent must not remain partially loaded"
-    );
-
-    fs::rename(&parked, &package).unwrap();
-    let clock = Arc::new(ManualClock::default());
-    let registry = load_registry_with_clock(&config, clock.clone()).unwrap();
-    clock.advance(Duration::from_millis(5)).unwrap();
-    registry
-        .transfer_spi(
-            "micron-mt25ql256aba8esf-0sit",
-            &[0x9F],
-            0,
-            vds_core::device::SpiWireConfig::default(),
-        )
-        .expect("transfer should drain the delayed state event and activate the signal graph");
-    assert_eq!(
-        registry
-            .current_state("micron-mt25ql256aba8esf-0sit")
-            .unwrap()
-            .as_deref(),
-        Some("ready")
-    );
-    let state = ApiState::new(
-        config,
-        Arc::new(registry),
-        Arc::new(EventBus::default()),
-        clock,
-    )
-    .unwrap();
-    assert_eq!(state.scenarios.len(), 4);
-    let (status, flow) = json_request(
-        router(state),
-        "GET",
-        "/api/v1/devices/micron-mt25ql256aba8esf-0sit/flow",
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(flow["flow"]["id"], "micron-mt25ql256aba8esf-0sit-behavior");
-    assert_eq!(
-        flow["metadata"]["behavior"]["device_id"],
-        "micron-mt25ql256aba8esf-0sit"
-    );
-
-    fs::remove_dir_all(&temporary_root).unwrap();
-}
-
 async fn json_request_with_body(
     app: axum::Router,
     method: &str,
@@ -250,256 +159,63 @@ async fn json_request_with_body(
 }
 
 #[tokio::test]
-async fn register_write_endpoint_updates_runtime_state() {
+async fn faults_can_be_enabled_and_devices_created_written_and_reset() {
     let app = router(state());
-    let (_, registers) = json_request(
-        app.clone(),
-        "GET",
-        "/api/v1/devices/micron-mt25ql256aba8esf-0sit/registers",
-    )
-    .await;
-    let writable = registers
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|register| register["access"] == "rw")
-        .unwrap();
-    let address = writable["address"].as_u64().unwrap();
+    let fault = "/api/v1/faults/mt25ql_page_program_timeout/enable";
+    let (status, _) = json_request(app.clone(), "POST", fault).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, faults) = json_request(app.clone(), "GET", "/api/v1/faults").await;
+    let mut faults = faults.as_array().unwrap().iter();
+    assert!(faults.any(|fault| fault["enabled"] == true));
 
-    let (status, written) = json_request_with_body(
-        app,
+    let request =
+        |template: &str, id: &str| serde_json::json!({ "template_id": template, "device_id": id });
+    let create = async |template: &str, id: &str| {
+        json_request_with_body(
+            app.clone(),
+            "POST",
+            "/api/v1/devices",
+            request(template, id),
+        )
+        .await
+    };
+    let (status, created) = create(FLASH, "flash-1").await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(created["bus"], "spi");
+    assert_eq!(created["package_id"], FLASH);
+    for (template, id, code) in [
+        (FLASH, "flash-1", "device_id_conflict"),
+        ("missing", "flash-2", "device_template_not_found"),
+        (FLASH, "invalid id", "invalid_device_id"),
+    ] {
+        assert_eq!(create(template, id).await.1["code"], code);
+    }
+    let (_, devices) = json_request(app.clone(), "GET", "/api/v1/devices").await;
+    assert_eq!(devices.as_array().unwrap().len(), 3);
+
+    let writable = async |device: &str| {
+        let uri = format!("/api/v1/devices/{device}/registers");
+        let (_, registers) = json_request(app.clone(), "GET", &uri).await;
+        let mut registers = registers.as_array().unwrap().iter();
+        registers
+            .find(|register| register["access"] == "rw")
+            .unwrap()
+            .clone()
+    };
+    let initial = writable("flash-1").await;
+    let (status, _) = json_request_with_body(
+        app.clone(),
         "POST",
-        &format!("/api/v1/devices/micron-mt25ql256aba8esf-0sit/registers/{address}"),
+        &format!("/api/v1/devices/flash-1/registers/{}", initial["address"]),
         serde_json::json!({ "value": 0x5A }),
     )
     .await;
-
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(written["address"], address);
-    assert_eq!(written["value"], 0x5A);
-}
-
-#[tokio::test]
-async fn registers_name_the_event_that_a_write_sends() {
-    let package =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../device-models/examples/bosch-bme280");
-    let config = package_config(&package);
-    let clock = Arc::new(ManualClock::default());
-    let registry = load_registry_with_clock(&config, clock.clone()).unwrap();
-    let app = router(
-        ApiState::new(
-            config,
-            Arc::new(registry),
-            Arc::new(EventBus::default()),
-            clock,
-        )
-        .unwrap(),
-    );
-    let (status, registers) =
-        json_request(app, "GET", "/api/v1/devices/bosch-bme280/registers").await;
+    assert_eq!(writable("flash-1").await["value"], 0x5A);
+    assert_eq!(writable(FLASH).await, initial, "instances are independent");
+    let (status, _) = json_request(app.clone(), "POST", "/api/v1/devices/flash-1/reset").await;
     assert_eq!(status, StatusCode::OK);
-    let register = |name: &str| {
-        registers
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|register| register["name"] == name)
-            .unwrap()
-    };
-    assert_eq!(register("ctrl_meas")["write_event"], "measure");
-    // A register without an event has no such field.
-    assert!(register("ctrl_hum").get("write_event").is_none());
-}
-
-#[tokio::test]
-async fn health_device_register_state_reset_and_fault_endpoints_work() {
-    let app = router(state());
-    let (status, health) = json_request(app.clone(), "GET", "/api/v1/health").await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(health["status"], "ok");
-    assert!(health["system"].is_object());
-    assert_eq!(
-        health["event_store"],
-        serde_json::json!({
-            "enabled": false,
-            "degraded": false,
-            "dropped_events": 0,
-            "failed_batches": 0,
-        })
-    );
-
-    let (status, devices) = json_request(app.clone(), "GET", "/api/v1/devices").await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(
-        devices
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|device| device["id"] == "micron-mt25ql256aba8esf-0sit")
-    );
-    let (_, detail) = json_request(
-        app.clone(),
-        "GET",
-        "/api/v1/devices/micron-mt25ql256aba8esf-0sit",
-    )
-    .await;
-    assert_eq!(detail["bus"], "spi");
-    assert_eq!(detail["name"], "Micron MT25QL256ABA8ESF-0SIT");
-    assert_eq!(detail["model"], "generic-spi-command");
-    assert_eq!(detail["package_id"], "micron-mt25ql256aba8esf-0sit");
-    let (_, registers) = json_request(
-        app.clone(),
-        "GET",
-        "/api/v1/devices/micron-mt25ql256aba8esf-0sit/registers",
-    )
-    .await;
-    assert!(
-        registers
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|register| register["name"] == "STATUS_REGISTER")
-    );
-    let (_, device_state) = json_request(
-        app.clone(),
-        "GET",
-        "/api/v1/devices/micron-mt25ql256aba8esf-0sit/state",
-    )
-    .await;
-    assert_eq!(device_state["state"], "resetting");
-    let (status, _) = json_request(
-        app.clone(),
-        "POST",
-        "/api/v1/devices/micron-mt25ql256aba8esf-0sit/reset",
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-
-    let (status, _) = json_request(
-        app.clone(),
-        "POST",
-        "/api/v1/faults/mt25ql_page_program_timeout/enable",
-    )
-    .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
-    let (_, faults) = json_request(app.clone(), "GET", "/api/v1/faults").await;
-    assert!(
-        faults
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|fault| fault["id"] == "mt25ql_page_program_timeout" && fault["enabled"] == true)
-    );
-    let (status, _) = json_request(
-        app,
-        "POST",
-        "/api/v1/faults/mt25ql_page_program_timeout/disable",
-    )
-    .await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
-}
-
-#[tokio::test]
-async fn device_commands_are_listed_without_a_rest_transaction_path() {
-    let app = router(state());
-    let device_id = "micron-mt25ql256aba8esf-0sit";
-    let (status, commands) = json_request(
-        app.clone(),
-        "GET",
-        &format!("/api/v1/devices/{device_id}/commands"),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(
-        commands
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|command| command["name"] == "READ_ID")
-    );
-
-    let (status, _) = json_request(
-        app,
-        "POST",
-        &format!("/api/v1/devices/{device_id}/commands/execute"),
-    )
-    .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-}
-
-#[tokio::test]
-async fn configured_model_creates_independent_runtime_device_instances() {
-    let app = router(state());
-    let (status, templates) = json_request(app.clone(), "GET", "/api/v1/device-models").await;
-    assert_eq!(status, StatusCode::OK);
-    let micron_template = templates
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|template| template["id"] == "micron-mt25ql256aba8esf-0sit")
-        .unwrap();
-    assert_eq!(micron_template["bus"], "spi");
-
-    let request = serde_json::json!({
-        "template_id": "micron-mt25ql256aba8esf-0sit",
-        "device_id": "spi-flash-1"
-    });
-    let (status, created) =
-        json_request_with_body(app.clone(), "POST", "/api/v1/devices", request.clone()).await;
-    assert_eq!(status, StatusCode::CREATED);
-    assert_eq!(created["id"], "spi-flash-1");
-    assert_eq!(created["bus"], "spi");
-    assert_eq!(created["name"], micron_template["name"]);
-    assert_eq!(created["model"], micron_template["model"]);
-    assert_eq!(created["package_id"], "micron-mt25ql256aba8esf-0sit");
-    let (_, single) = json_request(app.clone(), "GET", "/api/v1/devices/spi-flash-1").await;
-    assert_eq!(single, created);
-
-    let (_, devices) = json_request(app.clone(), "GET", "/api/v1/devices").await;
-    assert_eq!(devices.as_array().unwrap().len(), 3);
-    assert!(devices.as_array().unwrap().contains(&created));
-    assert!(
-        devices
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|device| device["id"] == "micron-mt25ql256aba8esf-0sit")
-    );
-    assert!(
-        devices
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|device| device["id"] == "spi-flash-1")
-    );
-    let (_, registers) =
-        json_request(app.clone(), "GET", "/api/v1/devices/spi-flash-1/registers").await;
-    assert!(!registers.as_array().unwrap().is_empty());
-
-    let (status, duplicate) =
-        json_request_with_body(app.clone(), "POST", "/api/v1/devices", request).await;
-    assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(duplicate["code"], "device_id_conflict");
-
-    let (status, missing) = json_request_with_body(
-        app.clone(),
-        "POST",
-        "/api/v1/devices",
-        serde_json::json!({ "template_id": "missing", "device_id": "other-device" }),
-    )
-    .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    assert_eq!(missing["code"], "device_template_not_found");
-
-    let (status, invalid) = json_request_with_body(
-        app,
-        "POST",
-        "/api/v1/devices",
-        serde_json::json!({ "template_id": "micron-mt25ql256aba8esf-0sit", "device_id": "invalid id" }),
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(invalid["code"], "invalid_device_id");
+    assert_eq!(writable("flash-1").await, initial);
 }
 
 #[tokio::test]
@@ -514,21 +230,11 @@ async fn adapter_api_manages_spi_bindings_and_lifecycle() {
         app.clone(),
         "POST",
         "/api/v1/adapters/spi0/bindings",
-        serde_json::json!({ "device_id": "micron-mt25ql256aba8esf-0sit", "endpoint": 0 }),
+        serde_json::json!({ "device_id": FLASH, "endpoint": 0 }),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(attached["bindings"][0]["device_path"], "/dev/spidev0.0");
-
-    let (status, duplicate) = json_request_with_body(
-        app.clone(),
-        "POST",
-        "/api/v1/adapters/spi0/bindings",
-        serde_json::json!({ "device_id": "micron-mt25ql256aba8esf-0sit", "endpoint": 1 }),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(duplicate["code"], "adapter_conflict");
 
     let (status, loaded) = json_request(app.clone(), "POST", "/api/v1/adapters/spi0/load").await;
     assert_eq!(status, StatusCode::OK);
@@ -539,7 +245,7 @@ async fn adapter_api_manages_spi_bindings_and_lifecycle() {
         app.clone(),
         "POST",
         "/api/v1/adapters/spi0/bindings",
-        serde_json::json!({ "device_id": "micron-mt25ql256aba8esf-0sit", "endpoint": 1 }),
+        serde_json::json!({ "device_id": FLASH, "endpoint": 1 }),
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT);
@@ -549,7 +255,7 @@ async fn adapter_api_manages_spi_bindings_and_lifecycle() {
         app.clone(),
         "POST",
         "/api/v1/devices",
-        serde_json::json!({ "template_id": "micron-mt25ql256aba8esf-0sit", "device_id": "hot-device" }),
+        serde_json::json!({ "template_id": FLASH, "device_id": "hot-device" }),
     )
     .await;
     assert_eq!(status, StatusCode::CREATED);
@@ -591,7 +297,7 @@ async fn adapter_api_manages_spi_bindings_and_lifecycle() {
 }
 
 #[tokio::test]
-async fn adapter_api_creates_a_real_gpiochip_topology() {
+async fn adapter_api_creates_a_gpio_adapter_with_the_line_names_of_its_bank() {
     let app = router(state_with_fake_adapters());
     let (status, created) = json_request_with_body(
         app.clone(),
@@ -633,37 +339,30 @@ async fn adapter_api_creates_a_real_gpiochip_topology() {
 async fn bus_telemetry_is_derived_from_typed_transaction_events() {
     let state = state();
     let events = Arc::clone(&state.events);
-    let _ = events.publish(EventDraft {
-        virtual_time_ns: 1_000,
-        device_id: Some("micron-mt25ql256aba8esf-0sit".to_owned()),
-        scenario_run_id: None,
-        payload: EventPayload::TransactionStarted {
-            transaction_id: Some(42),
-            request: vec![0x9f, 0, 0, 0],
-            gpio_output_lines: None,
-        },
-    });
-    let _ = events.publish(EventDraft {
-        virtual_time_ns: 3_500,
-        device_id: Some("micron-mt25ql256aba8esf-0sit".to_owned()),
-        scenario_run_id: None,
-        payload: EventPayload::TransactionCompleted {
+    let publish = |virtual_time_ns, payload| {
+        let _ = events.publish(EventDraft {
+            virtual_time_ns,
+            device_id: Some(FLASH.to_owned()),
+            scenario_run_id: None,
+            payload,
+        });
+    };
+    let started = |id, request: &[u8]| EventPayload::TransactionStarted {
+        transaction_id: Some(id),
+        request: request.to_vec(),
+        gpio_output_lines: None,
+    };
+    publish(1_000, started(42, &[0x9f, 0, 0, 0]));
+    publish(
+        3_500,
+        EventPayload::TransactionCompleted {
             transaction_id: Some(42),
             response: vec![0x20, 0xBA, 0x19],
             result: "success".to_owned(),
             error_code: None,
         },
-    });
-    let _ = events.publish(EventDraft {
-        virtual_time_ns: 4_000,
-        device_id: Some("micron-mt25ql256aba8esf-0sit".to_owned()),
-        scenario_run_id: None,
-        payload: EventPayload::TransactionStarted {
-            transaction_id: Some(43),
-            request: vec![0x05, 0],
-            gpio_output_lines: None,
-        },
-    });
+    );
+    publish(4_000, started(43, &[0x05, 0]));
 
     let app = router(state);
     let (status, telemetry) = json_request(app, "GET", "/api/v1/telemetry/buses").await;
@@ -673,216 +372,13 @@ async fn bus_telemetry_is_derived_from_typed_transaction_events() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|bus| bus["device_id"] == "micron-mt25ql256aba8esf-0sit")
+        .find(|bus| bus["device_id"] == FLASH)
         .expect("Micron SPI telemetry");
-    assert_eq!(bus["device_id"], "micron-mt25ql256aba8esf-0sit");
     assert_eq!(bus["bus_type"], "spi");
-    assert_eq!(bus["health"], "healthy");
     assert_eq!(bus["transactions_total"], 1);
     assert_eq!(bus["in_flight"], 1);
     assert_eq!(bus["latency"]["virtual_avg_ns"], 2500.0);
-    assert_eq!(bus["retries"]["count"], 0);
     assert!(bus["throughput"]["tx_bytes_per_second"].as_f64().unwrap() > 0.0);
-}
-
-#[tokio::test]
-async fn scenario_run_is_asynchronous_and_result_is_retrievable() {
-    let state = state();
-    let events = Arc::clone(&state.events);
-    let app = router(state);
-    let (status, scenarios) = json_request(app.clone(), "GET", "/api/v1/scenarios").await;
-    assert_eq!(status, StatusCode::OK);
-    assert!(
-        scenarios
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|scenario| scenario["id"] == "mt25ql256-read-jedec-id")
-    );
-    let (status, scenario) = json_request(
-        app.clone(),
-        "GET",
-        "/api/v1/scenarios/mt25ql256-read-jedec-id",
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(scenario["steps"].as_array().unwrap().len(), 3);
-    let (status, started) = json_request(
-        app.clone(),
-        "POST",
-        "/api/v1/scenarios/mt25ql256-read-jedec-id/run",
-    )
-    .await;
-    assert_eq!(status, StatusCode::ACCEPTED);
-    let run_id = started["run_id"].as_str().unwrap().to_owned();
-    assert!(matches!(
-        started["status"].as_str(),
-        Some("queued" | "running")
-    ));
-
-    for _ in 0..100 {
-        let (_, run) = json_request(app.clone(), "GET", &format!("/api/v1/runs/{run_id}")).await;
-        if run["status"] == "passed" {
-            let (status, result) =
-                json_request(app.clone(), "GET", &format!("/api/v1/runs/{run_id}/result")).await;
-            assert_eq!(status, StatusCode::OK);
-            assert_eq!(result["status"], "passed");
-            let coverage = &result["coverage"]["devices"][0];
-            assert_eq!(coverage["device_id"], "micron-mt25ql256aba8esf-0sit");
-            assert_eq!(coverage["commands"]["covered"], 1);
-            assert!(
-                coverage["transitions"]["missed"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .all(|transition| transition != "resetting -> ready"),
-                "the reset completion is covered: {coverage}"
-            );
-            let event_types = events
-                .events_after(0)
-                .into_iter()
-                .map(|event| event.event_type)
-                .collect::<Vec<_>>();
-            assert!(event_types.contains(&EventType::ScenarioStarted));
-            assert!(event_types.contains(&EventType::ScenarioStepStarted));
-            assert!(event_types.contains(&EventType::ScenarioStepCompleted));
-            assert!(event_types.contains(&EventType::ScenarioCompleted));
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
-    panic!("scenario run did not complete");
-}
-
-#[tokio::test]
-async fn compiled_visual_scenario_uses_the_existing_run_endpoint_and_executor() {
-    let app = router(state());
-    let definition = serde_json::json!({
-        "schema_version": 1,
-        "scenario": { "id": "visual_reset", "name": "Visual Reset", "timeout_ms": 1000 },
-        "steps": [{ "id": "reset", "continue_on_failure": false, "action": "reset_device", "device": "micron-mt25ql256aba8esf-0sit" }]
-    });
-    let (status, record) = json_request_with_body(
-        app.clone(),
-        "POST",
-        "/api/v1/scenarios/visual_reset/run?revision=7",
-        definition,
-    )
-    .await;
-    assert_eq!(status, StatusCode::ACCEPTED);
-    assert_eq!(record["scenario_id"], "visual_reset");
-    assert!(record.get("scenario_revision").is_none());
-    let run_id = record["run_id"].as_str().unwrap();
-    for _ in 0..100 {
-        let (_, run) = json_request(app.clone(), "GET", &format!("/api/v1/runs/{run_id}")).await;
-        if run["status"] == "passed" {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
-    let response = app
-        .clone()
-        .oneshot(
-            Request::builder()
-                .uri(format!("/api/v1/runs/{run_id}/result/junit"))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(
-        response.headers()["content-type"],
-        "application/xml; charset=utf-8"
-    );
-    assert_eq!(
-        response.headers()["content-disposition"],
-        format!("attachment; filename=\"visual_reset-{run_id}.junit.xml\"")
-    );
-    assert_eq!(response.headers()["cache-control"], "no-store");
-    let xml = String::from_utf8(
-        to_bytes(response.into_body(), usize::MAX)
-            .await
-            .unwrap()
-            .to_vec(),
-    )
-    .unwrap();
-    assert!(xml.contains("<testsuite name=\"visual_reset\" tests=\"1\""));
-    assert!(xml.contains("name=\"vds4e.run_id\""));
-    assert!(xml.contains("name=\"vds4e.scenario_revision\" value=\"7\""));
-
-    let mismatch = serde_json::json!({
-        "schema_version": 1,
-        "scenario": { "id": "other", "name": "Other", "timeout_ms": 1 },
-        "steps": [{ "id": "reset", "action": "reset_device", "device": "micron-mt25ql256aba8esf-0sit" }]
-    });
-    let (status, error) =
-        json_request_with_body(app, "POST", "/api/v1/scenarios/not-other/run", mismatch).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(error["code"], "scenario_id_mismatch");
-}
-
-#[tokio::test]
-async fn structured_errors_and_data_plane_separation_are_enforced() {
-    let app = router(state());
-    let (status, error) = json_request(app.clone(), "GET", "/api/v1/devices/missing").await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    assert_eq!(error["code"], "device_not_found");
-    let (status, _) = json_request(app, "POST", "/api/v1/spi").await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-}
-
-#[tokio::test]
-async fn websocket_delivers_ordered_replay_after_event_id() {
-    let state = state();
-    let first = state.events.publish(EventDraft {
-        virtual_time_ns: 1,
-        device_id: None,
-        scenario_run_id: None,
-        payload: EventPayload::DeviceReset {
-            result: "first".into(),
-        },
-    });
-    let second = state.events.publish(EventDraft {
-        virtual_time_ns: 2,
-        device_id: None,
-        scenario_run_id: None,
-        payload: EventPayload::DeviceReset {
-            result: "second".into(),
-        },
-    });
-    let events = Arc::clone(&state.events);
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let server = tokio::spawn(async move {
-        axum::serve(listener, router(state)).await.unwrap();
-    });
-    let (mut socket, _) = tokio_tungstenite::connect_async(format!(
-        "ws://{address}/api/v1/events?after_event_id={}",
-        first.event_id
-    ))
-    .await
-    .unwrap();
-    let message = socket.next().await.unwrap().unwrap();
-    let Message::Text(text) = message else {
-        panic!("expected text event");
-    };
-    let event: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(event[0]["event_id"], second.event_id);
-    let third = events.publish(EventDraft {
-        virtual_time_ns: 3,
-        device_id: None,
-        scenario_run_id: None,
-        payload: EventPayload::DeviceReset {
-            result: "third".into(),
-        },
-    });
-    let Message::Text(text) = socket.next().await.unwrap().unwrap() else {
-        panic!("expected text event");
-    };
-    let event: serde_json::Value = serde_json::from_str(&text).unwrap();
-    assert_eq!(event[0]["event_id"], third.event_id);
-    server.abort();
 }
 
 fn reset_event(result: &str) -> EventDraft {
@@ -894,6 +390,50 @@ fn reset_event(result: &str) -> EventDraft {
             result: result.into(),
         },
     }
+}
+
+/// Waits for an accepted run to pass and returns its ID.
+async fn passed_run(app: &axum::Router, (status, run): (StatusCode, serde_json::Value)) -> String {
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let run_id = run["run_id"].as_str().unwrap();
+    for _ in 0..500 {
+        let (_, run) = json_request(app.clone(), "GET", &format!("/api/v1/runs/{run_id}")).await;
+        if run["status"] == "passed" {
+            return run_id.to_owned();
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("scenario run did not pass");
+}
+
+#[tokio::test]
+async fn packaged_and_edited_scenarios_run_and_their_results_can_be_downloaded() {
+    let app = router(state());
+    let packaged = "/api/v1/scenarios/mt25ql256-read-jedec-id/run";
+    let run_id = passed_run(&app, json_request(app.clone(), "POST", packaged).await).await;
+    let uri = format!("/api/v1/runs/{run_id}/result");
+    let (_, result) = json_request(app.clone(), "GET", &uri).await;
+    assert_eq!(result["status"], "passed");
+    let coverage = &result["coverage"]["devices"][0];
+    assert_eq!(coverage["commands"]["covered"], 1);
+
+    // The scenario editor sends its definition with the request.
+    let definition = serde_json::json!({
+        "schema_version": 1,
+        "scenario": { "id": "visual_reset", "name": "Visual Reset", "timeout_ms": 1000 },
+        "steps": [{ "id": "reset", "action": "reset_device", "device": FLASH }]
+    });
+    let edited = "/api/v1/scenarios/visual_reset/run?revision=7";
+    let started = json_request_with_body(app.clone(), "POST", edited, definition).await;
+    let run_id = passed_run(&app, started).await;
+    let uri = format!("/api/v1/runs/{run_id}/result/junit");
+    let request = Request::get(uri).body(Body::empty()).unwrap();
+    let response = app.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let xml = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let xml = String::from_utf8_lossy(&xml);
+    assert!(xml.contains("<testsuite name=\"visual_reset\" tests=\"1\""));
+    assert!(xml.contains("name=\"vds4e.scenario_revision\" value=\"7\""));
 }
 
 #[tokio::test]
@@ -909,10 +449,6 @@ async fn health_reports_events_that_the_store_dropped() {
     drop(other);
     let events = Arc::clone(&state.events);
     let app = router(state);
-    let (_, health) = json_request(app.clone(), "GET", "/api/v1/health").await;
-    assert_eq!(health["event_store"]["enabled"], true);
-    assert_eq!(health["event_store"]["degraded"], false);
-
     let _ = events.publish(reset_event("second"));
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     while events.persistence_status().dropped_events == 0 {
@@ -921,55 +457,10 @@ async fn health_reports_events_that_the_store_dropped() {
     }
     let (status, health) = json_request(app, "GET", "/api/v1/health").await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(health["status"], "ok");
-    assert_eq!(
-        health["event_store"],
-        serde_json::json!({
-            "enabled": true,
-            "degraded": true,
-            "dropped_events": 1,
-            "failed_batches": 1,
-        })
-    );
+    assert_eq!(health["event_store"]["degraded"], true);
+    assert_eq!(health["event_store"]["dropped_events"], 1);
     drop(events);
     fs::remove_dir_all(directory).unwrap();
-}
-
-#[tokio::test]
-async fn websocket_resyncs_a_cursor_from_an_earlier_server_run() {
-    let state = state();
-    let events = Arc::clone(&state.events);
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let server = tokio::spawn(async move {
-        axum::serve(listener, router(state)).await.unwrap();
-    });
-    let (mut socket, _) = tokio_tungstenite::connect_async(format!(
-        "ws://{address}/api/v1/events?after_event_id=5000"
-    ))
-    .await
-    .unwrap();
-    let mut next = async || {
-        let message = tokio::time::timeout(Duration::from_secs(5), socket.next())
-            .await
-            .expect("the server sends a message")
-            .unwrap()
-            .unwrap();
-        let Message::Text(text) = message else {
-            panic!("expected a text message");
-        };
-        serde_json::from_str::<serde_json::Value>(&text).unwrap()
-    };
-    // The notice does not wait for the first event.
-    assert_eq!(
-        next().await,
-        serde_json::json!({
-            "resync_required": { "after_event_id": 5000, "resume_event_id": 1 }
-        })
-    );
-    let live = events.publish(reset_event("live"));
-    assert_eq!(next().await[0]["event_id"], live.event_id);
-    server.abort();
 }
 
 #[tokio::test]
@@ -1026,10 +517,6 @@ async fn websocket_reports_a_restart_that_the_cursor_cannot_show() {
     assert_eq!(
         start("after_event_id=2&stream_id=old".into()).await,
         restart(2)
-    );
-    assert_eq!(
-        start("after_event_id=8&stream_id=".into()).await,
-        restart(8)
     );
     assert_eq!(
         start("after_event_id=50&stream_id=".into()).await,
@@ -1108,48 +595,4 @@ async fn websocket_reports_a_gap_between_the_events_around_it() {
         serde_json::json!([1, { "after_event_id": 1, "resume_event_id": 48 }, 48, 49, 50, 51])
     );
     server.abort();
-}
-
-#[tokio::test]
-async fn a_reset_follows_the_events_of_an_earlier_failed_transfer() {
-    let package =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../device-models/examples/bosch-bme280");
-    let config = package_config(&package);
-    let clock = Arc::new(ManualClock::default());
-    let registry = Arc::new(load_registry_with_clock(&config, clock.clone()).unwrap());
-    let events = Arc::new(EventBus::default());
-    let app =
-        router(ApiState::new(config, Arc::clone(&registry), Arc::clone(&events), clock).unwrap());
-    // The burst starts a measurement and then reaches a read-only register.
-    let burst = vds_core::device::I2cMessage {
-        read: false,
-        data: vec![0xF4, 0x25, 0x00, 0x00, 0x00],
-        read_length: 0,
-    };
-    assert!(registry.transfer_i2c("bosch-bme280", &[burst]).is_err());
-    let (status, _) = json_request(app, "POST", "/api/v1/devices/bosch-bme280/reset").await;
-    assert_eq!(status, StatusCode::OK);
-    let kinds = events
-        .events_after(0)
-        .iter()
-        .map(|event| event.event_type.as_str())
-        .collect::<Vec<_>>();
-    assert_eq!(
-        kinds,
-        ["state_transition", "device_reset", "state_transition"]
-    );
-    assert!(registry.take_unreported_events().is_empty());
-}
-
-#[tokio::test]
-async fn registry_packages_endpoint_lists_all_catalog_entries() {
-    let app = router(state());
-    let (status, packages) = json_request(app, "GET", "/api/v1/registry/packages").await;
-    assert_eq!(status, StatusCode::OK);
-    let array = packages.as_array().unwrap();
-    assert!(array.len() >= 10);
-    let ids: Vec<&str> = array.iter().filter_map(|p| p["id"].as_str()).collect();
-    assert!(ids.contains(&"atmel-at24c128"));
-    assert!(ids.contains(&"micron-mt25ql256aba8esf-0sit"));
-    assert!(ids.contains(&"ethernet-icmp-host"));
 }

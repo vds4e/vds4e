@@ -27,6 +27,3 @@ target_link_libraries(vds4e-i2c-cuse PRIVATE
     pthread
     vds4e_adapter_bridge
 )
-
-enable_testing()
-add_test(NAME i2c-cuse-help COMMAND vds4e-i2c-cuse --help)

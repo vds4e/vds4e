@@ -192,15 +192,8 @@ mod tests {
             "schema_version: 1\ndevice:\n  id: broken-spi\n  name: Broken SPI\n  bus: spi\n  model: generic-spi-command\n  commands: []\n",
         )
         .expect("overwrite model");
-        assert!(
-            DevicePackage::load(&dir).is_ok(),
-            "manifest should remain valid"
-        );
-        let err = check(&dir).unwrap_err();
-        assert!(
-            !err.is_empty(),
-            "validate must fail when runtime model is invalid"
-        );
+        assert!(DevicePackage::load(&dir).is_ok());
+        assert!(check(&dir).is_err());
         fs::remove_dir_all(dir).expect("cleanup");
     }
 

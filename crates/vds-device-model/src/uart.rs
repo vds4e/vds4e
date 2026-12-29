@@ -120,21 +120,15 @@ mod tests {
     }
 
     #[test]
-    fn matches_across_arbitrary_stream_chunks() {
+    fn matches_requests_across_and_within_stream_chunks() {
         let device = device();
-        assert!(device.transfer_uart(b"PI").unwrap().response.is_empty());
-        assert_eq!(
-            device.transfer_uart(b"NG\r\n").unwrap().response,
-            b"PONG\r\n"
-        );
-    }
-
-    #[test]
-    fn handles_multiple_frames_in_one_chunk() {
-        let device = device();
-        assert_eq!(
-            device.transfer_uart(b"PING\r\nPING\r\n").unwrap().response,
-            b"PONG\r\nPONG\r\n"
-        );
+        for (chunk, response) in [
+            ("PI", ""),
+            ("NG\r\n", "PONG\r\n"),
+            ("PING\r\nPING\r\n", "PONG\r\nPONG\r\n"),
+        ] {
+            let transfer = device.transfer_uart(chunk.as_bytes()).unwrap();
+            assert_eq!(transfer.response, response.as_bytes());
+        }
     }
 }

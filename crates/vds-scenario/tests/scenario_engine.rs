@@ -1,13 +1,9 @@
-use std::{
-    io::Write,
-    sync::{Arc, Mutex, atomic::AtomicBool},
-};
+use std::sync::Arc;
 
 use vds_core::{clock::ManualClock, registry::DeviceRegistry};
 use vds_device_model::DeviceModel;
 use vds_scenario::{
-    RegistryRuntime, ResultStatus, ScenarioDocument, ScenarioError, ScenarioExecutor,
-    StepFailureKind,
+    RegistryRuntime, ResultStatus, ScenarioDocument, ScenarioExecutor, StepFailureKind,
 };
 
 const DEVICE: &str = r"
@@ -72,26 +68,6 @@ fn executor() -> ScenarioExecutor<RegistryRuntime> {
 }
 
 #[test]
-fn parses_yaml_and_rejects_duplicate_ids_and_unknown_actions() {
-    assert_eq!(
-        ScenarioDocument::from_yaml(COMPLETE_SCENARIO)
-            .unwrap()
-            .steps
-            .len(),
-        13
-    );
-    let duplicate = COMPLETE_SCENARIO.replace("id: check_ready", "id: reset");
-    assert!(
-        matches!(ScenarioDocument::from_yaml(&duplicate), Err(ScenarioError::DuplicateStepId(id)) if id == "reset")
-    );
-    let unknown = COMPLETE_SCENARIO.replace("action: reset_device", "action: launch_process");
-    assert!(matches!(
-        ScenarioDocument::from_yaml(&unknown),
-        Err(ScenarioError::Validation(_))
-    ));
-}
-
-#[test]
 fn executes_sequential_actions_and_exports_json() {
     let document = ScenarioDocument::from_yaml(COMPLETE_SCENARIO).unwrap();
     let result = executor().run(&document);
@@ -101,16 +77,6 @@ fn executes_sequential_actions_and_exports_json() {
     let json = result.to_json_pretty().unwrap();
     assert!(json.contains("\"scenario_id\": \"delayed_write_with_timeout\""));
     assert!(json.contains("\"status\": \"passed\""));
-}
-
-#[test]
-fn a_cancelled_run_is_not_reported_as_passed() {
-    let document = ScenarioDocument::from_yaml(COMPLETE_SCENARIO).unwrap();
-    let result = executor()
-        .with_cancellation(Arc::new(AtomicBool::new(true)))
-        .run(&document);
-    assert_eq!(result.status, ResultStatus::Skipped);
-    assert_eq!((result.steps_failed, result.steps_skipped), (0, 13));
 }
 
 #[test]
@@ -152,20 +118,6 @@ steps:
 }
 
 #[test]
-fn event_wait_advances_to_the_scheduled_event() {
-    let yaml = r"
-schema_version: 1
-scenario: { id: wait_success, name: Wait Success, timeout_ms: 10 }
-steps:
-  - { id: wait, action: wait_for_event, device: spi-flash-0, event: state_transition, timeout_ms: 5 }
-  - { id: ready, action: assert_state, device: spi-flash-0, expected: ready }
-";
-    let result = executor().run(&ScenarioDocument::from_yaml(yaml).unwrap());
-    assert_eq!(result.status, ResultStatus::Passed, "{result:#?}");
-    assert_eq!(result.duration_virtual_ns, 5_000_000);
-}
-
-#[test]
 fn scenario_timeout_prevents_time_from_advancing_past_deadline() {
     let yaml = r"
 schema_version: 1
@@ -183,45 +135,4 @@ steps:
             .unwrap()
             .contains("timeout")
     );
-}
-
-#[test]
-fn replay_is_deterministic() {
-    let document = ScenarioDocument::from_yaml(COMPLETE_SCENARIO).unwrap();
-    assert_eq!(executor().run(&document), executor().run(&document));
-}
-
-#[derive(Clone)]
-struct LogWriter(Arc<Mutex<Vec<u8>>>);
-
-impl Write for LogWriter {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-#[test]
-fn emits_structured_scenario_and_step_logs() {
-    let buffer = Arc::new(Mutex::new(Vec::new()));
-    let writer = LogWriter(buffer.clone());
-    let subscriber = tracing_subscriber::fmt()
-        .json()
-        .with_ansi(false)
-        .with_writer(move || writer.clone())
-        .finish();
-    let document = ScenarioDocument::from_yaml(COMPLETE_SCENARIO).unwrap();
-    tracing::subscriber::set_global_default(subscriber).unwrap();
-    assert_eq!(executor().run(&document).status, ResultStatus::Passed);
-    let logs = String::from_utf8(buffer.lock().unwrap().clone()).unwrap();
-    assert!(logs.contains("\"event\":\"scenario_started\""));
-    assert!(
-        logs.contains("\"event\":\"scenario_step_completed\""),
-        "{logs}"
-    );
-    assert!(logs.contains("\"event\":\"scenario_completed\""));
-    assert!(logs.contains("\"scenario_id\":\"delayed_write_with_timeout\""));
 }

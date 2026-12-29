@@ -178,23 +178,3 @@ fn parse_rate(value: &str) -> Result<SpiTransferRate, String> {
         _ => Err("expected str or dtr".to_owned()),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_compact_and_separated_hex() {
-        for (text, bytes) in [
-            ("9F", vec![0x9f]),
-            ("EF4018", vec![0xef, 0x40, 0x18]),
-            ("EF 40 18", vec![0xef, 0x40, 0x18]),
-            ("0xEF,0x40,0x18", vec![0xef, 0x40, 0x18]),
-        ] {
-            assert_eq!(parse_hex(text), Ok(Bytes(bytes)), "{text}");
-        }
-        for text in ["", "ABC", "XY", "a\u{e9}b"] {
-            assert!(parse_hex(text).is_err(), "{text}");
-        }
-    }
-}

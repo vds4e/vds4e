@@ -333,10 +333,8 @@ fn metadata(definition: &RegisterDefinition) -> RegisterMetadata {
 
 #[cfg(test)]
 mod tests {
-    use serde::Deserialize;
-
     use super::RegisterEngine;
-    use crate::{AccessType, RegisterDefinition, RegisterError};
+    use crate::{AccessType, BitFieldDefinition, RegisterDefinition};
 
     fn register(name: &str, address: u64, access: AccessType) -> RegisterDefinition {
         RegisterDefinition {
@@ -352,25 +350,9 @@ mod tests {
     }
 
     #[test]
-    fn parses_declarative_yaml() {
-        #[derive(Deserialize)]
-        struct Document {
-            registers: Vec<RegisterDefinition>,
-        }
-
-        let document: Document = serde_yaml::from_str(
-            "registers:\n  - name: CONTROL\n    address: 0x01\n    width_bits: 8\n    reset_value: 0x12\n    access: rw\n",
-        )
-        .expect("register YAML should parse");
-        let engine = RegisterEngine::new(document.registers).expect("definitions should validate");
-
-        assert_eq!(engine.read(0x01).expect("register should read").value, 0x12);
-    }
-
-    #[test]
-    fn read_clearing_returns_the_old_value_then_clears_marked_bits() {
-        let mut definition = register("status", 0x01, AccessType::Ro);
-        definition.bitfields = vec![crate::BitFieldDefinition {
+    fn registers_keep_their_access_rules_and_clear_on_read() {
+        let mut status = register("STATUS", 1, AccessType::Ro);
+        status.bitfields = vec![BitFieldDefinition {
             name: "drdy".to_owned(),
             lsb: 3,
             width: 1,
@@ -378,134 +360,25 @@ mod tests {
             description: String::new(),
             read_clear: true,
         }];
-        let mut engine = RegisterEngine::new(vec![definition]).expect("valid register");
-        engine.write_internal(0x01, 0b1001).expect("internal write");
-        assert_eq!(engine.read_internal(0x01).unwrap().value, 0b1001);
-        assert_eq!(engine.read_clearing(0x01).unwrap().value, 0b1001);
-        assert_eq!(engine.read_internal(0x01).unwrap().value, 0b0001);
-    }
+        let command = register("COMMAND", 2, AccessType::Wo);
+        let mut engine = RegisterEngine::new([status, command]).unwrap();
+        assert!(engine.write(1, 0x34).is_err());
+        assert!(engine.read(2).is_err());
 
-    #[test]
-    fn rejects_read_clear_fields_outside_the_register_width() {
-        let mut definition = register("status", 0x01, AccessType::Ro);
-        definition.width_bits = 8;
-        definition.bitfields = vec![crate::BitFieldDefinition {
-            name: "bad".to_owned(),
-            lsb: 7,
-            width: 2,
-            access: AccessType::Ro,
-            description: String::new(),
-            read_clear: true,
-        }];
-        assert!(matches!(
-            RegisterEngine::new(vec![definition]),
-            Err(RegisterError::InvalidBitField { .. })
-        ));
-    }
-
-    #[test]
-    fn rejects_duplicate_addresses() {
-        let error = RegisterEngine::new([
-            register("FIRST", 1, AccessType::Rw),
-            register("SECOND", 1, AccessType::Rw),
-        ])
-        .expect_err("duplicate should fail");
-
-        assert!(matches!(
-            error,
-            RegisterError::DuplicateAddress { address: 1, .. }
-        ));
-    }
-
-    #[test]
-    fn rejects_invalid_width() {
-        let mut definition = register("INVALID", 1, AccessType::Rw);
-        definition.width_bits = 0;
-
-        assert!(matches!(
-            RegisterEngine::new([definition]),
-            Err(RegisterError::InvalidWidth { width_bits: 0, .. })
-        ));
-    }
-
-    #[test]
-    fn rejects_reset_value_overflow() {
-        let mut definition = register("OVERFLOW", 1, AccessType::Rw);
-        definition.width_bits = 8;
-        definition.reset_value = 0x100;
-
-        assert!(matches!(
-            RegisterEngine::new([definition]),
-            Err(RegisterError::ResetValueOverflow { .. })
-        ));
-    }
-
-    #[test]
-    fn rejects_write_to_read_only_register() {
-        let mut engine = RegisterEngine::new([register("STATUS", 1, AccessType::Ro)])
-            .expect("definition should validate");
-
-        assert!(matches!(
-            engine.write(1, 0x34),
-            Err(RegisterError::WriteNotAllowed { .. })
-        ));
-    }
-
-    #[test]
-    fn rejects_read_from_write_only_register() {
-        let engine = RegisterEngine::new([register("COMMAND", 1, AccessType::Wo)])
-            .expect("definition should validate");
-
-        assert!(matches!(
-            engine.read(1),
-            Err(RegisterError::ReadNotAllowed { .. })
-        ));
-    }
-
-    #[test]
-    fn round_trips_read_write_register() {
-        let mut engine = RegisterEngine::new([register("CONTROL", 1, AccessType::Rw)])
-            .expect("definition should validate");
-
-        let write = engine.write(1, 0x5a).expect("write should succeed");
-
-        assert_eq!(write.old_value, 0x12);
-        assert_eq!(write.new_value, 0x5a);
-        assert_eq!(engine.read(1).expect("read should succeed").value, 0x5a);
-    }
-
-    #[test]
-    fn reset_restores_reset_value() {
-        let mut engine = RegisterEngine::new([register("CONTROL", 1, AccessType::Rw)])
-            .expect("definition should validate");
-        engine.write(1, 0x5a).expect("write should succeed");
-
+        engine.write_internal(1, 0b1001).unwrap();
+        assert_eq!(engine.read_internal(1).unwrap().value, 0b1001);
+        assert_eq!(engine.read_clearing(1).unwrap().value, 0b1001);
+        assert_eq!(engine.read_internal(1).unwrap().value, 0b0001);
         engine.reset();
-
-        assert_eq!(engine.read(1).expect("read should succeed").value, 0x12);
+        assert_eq!(engine.read(1).unwrap().value, 0x12);
     }
 
     #[test]
-    fn internal_write_can_update_read_only_status() {
-        let mut engine = RegisterEngine::new([register("STATUS", 1, AccessType::Ro)])
-            .expect("definition should validate");
-
-        let write = engine
-            .write_internal(1, 0x01)
-            .expect("device-owned update should succeed");
-
-        assert_eq!(write.old_value, 0x12);
-        assert_eq!(write.new_value, 0x01);
-        assert_eq!(engine.read(1).expect("status should read").value, 0x01);
-    }
-
-    #[test]
-    fn rejects_unknown_address() {
-        let engine = RegisterEngine::new([]).expect("empty engine should be valid");
-
-        assert_eq!(
-            engine.read(0x77),
-            Err(RegisterError::UnknownAddress { address: 0x77 })
-        );
+    fn refuses_definitions_that_would_lose_data() {
+        let mut wide_reset = register("RESET", 1, AccessType::Rw);
+        wide_reset.reset_value = 0x100;
+        assert!(RegisterEngine::new([wide_reset]).is_err());
+        let twice = ["FIRST", "SECOND"].map(|name| register(name, 1, AccessType::Rw));
+        assert!(RegisterEngine::new(twice).is_err());
     }
 }

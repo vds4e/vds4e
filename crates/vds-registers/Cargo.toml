@@ -10,9 +10,6 @@ repository.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 
-[dev-dependencies]
-serde_yaml.workspace = true
-
 [lints]
 workspace = true
 

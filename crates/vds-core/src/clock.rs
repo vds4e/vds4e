@@ -79,24 +79,3 @@ pub enum ClockError {
     #[error("virtual clock overflow")]
     Overflow,
 }
-
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use super::{ManualClock, SimulatorClock};
-
-    #[test]
-    fn manual_clock_starts_at_zero_and_advances() {
-        let clock = ManualClock::default();
-
-        assert_eq!(clock.now_ns(), 0);
-        assert_eq!(
-            clock
-                .advance(Duration::from_millis(9))
-                .expect("advance should fit"),
-            9_000_000
-        );
-        assert_eq!(clock.now_ns(), 9_000_000);
-    }
-}

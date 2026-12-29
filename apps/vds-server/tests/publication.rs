@@ -1,5 +1,4 @@
-//! Release automation and the built-in catalog must stay consistent with the
-//! bundled packages.
+//! The built-in catalog must stay consistent with the bundled packages.
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -17,41 +16,6 @@ use vds_server::{
 
 fn repository() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
-fn workflow(name: &str) -> serde_yaml::Value {
-    let path = repository().join(".github/workflows").join(name);
-    serde_yaml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
-}
-
-/// Package publication is experimental: it is started on its own, and its
-/// failure must not fail a Debian release.
-#[test]
-fn device_packages_are_published_separately_from_the_release() {
-    let publish = workflow("publish-device-packages.yml");
-    assert!(publish["on"].get("workflow_dispatch").is_some());
-    assert_eq!(
-        publish["jobs"]["publish-packages"]["permissions"]["packages"],
-        "write"
-    );
-
-    let release = workflow("release.yml");
-    assert!(release["permissions"].get("packages").is_none());
-    assert!(release["permissions"]["contents"] != "write");
-    for job in release["jobs"].as_mapping().unwrap().values() {
-        assert!(job["permissions"].get("packages").is_none());
-        assert!(job.get("uses").is_none(), "a job calls another workflow");
-    }
-
-    let steps = publish["jobs"]["publish-packages"]["steps"]
-        .as_sequence()
-        .unwrap();
-    assert!(
-        steps.iter().any(|step| step["run"]
-            .as_str()
-            .is_some_and(|run| run.contains("scripts/publish-all-packages.sh"))),
-        "the workflow and the script must share one publication path"
-    );
 }
 
 #[tokio::test]

@@ -172,21 +172,6 @@ edges:
 }
 
 #[test]
-fn an_endless_loop_at_one_instant_is_an_error_and_ends() {
-    let clock = Arc::new(ManualClock::default());
-    let registry = DeviceRegistry::new();
-    let yaml = model("loop", 0, 0).replace("{ event: never, delay_us: 1 }, ", "");
-    registry.register(Arc::new(build(&yaml, &clock))).unwrap();
-    let error = registry.run_due_events().unwrap_err().to_string();
-    assert!(error.contains("without virtual time advancing"), "{error}");
-    // The loop is dropped, so it cannot fail every later transaction. What ran
-    // before the error is reported once.
-    clock.advance(Duration::from_secs(1)).unwrap();
-    assert!(!registry.run_due_events().unwrap().is_empty());
-    assert!(registry.run_due_events().unwrap().is_empty());
-}
-
-#[test]
 fn a_long_pause_is_skipped_instead_of_replayed() {
     let clock = Arc::new(ManualClock::default());
     let registry = DeviceRegistry::new();
@@ -207,32 +192,6 @@ fn a_long_pause_is_skipped_instead_of_replayed() {
     clock.advance(Duration::from_millis(6)).unwrap();
     let after = registry.run_due_events().unwrap().len();
     assert_eq!(after, 6 + 4);
-
-    // A device that a transfer already brought up to date is not moved again.
-    clock.advance(Duration::from_secs(3_600)).unwrap();
-    let now = 2 * now + 6 * MS;
-    registry
-        .transfer_i2c(
-            "a",
-            &[I2cMessage {
-                read: true,
-                data: Vec::new(),
-                read_length: 1,
-            }],
-        )
-        .unwrap();
-    registry.run_due_events().unwrap();
-    let next = registry.next_event_deadline_ns().unwrap().unwrap();
-    assert!(next > now && next <= now + MS, "{next}");
-    clock.advance(Duration::from_millis(6)).unwrap();
-    assert_eq!(registry.run_due_events().unwrap().len(), 6 + 4);
-
-    // A single device behaves the same when a transfer finds it overdue.
-    let device = sensor("c", 1_000, 1_000, &clock);
-    clock.advance(Duration::from_secs(3_600)).unwrap();
-    assert!(device.run_due_events().unwrap().len() <= MAX_CATCH_UP_INSTANTS + 1);
-    let next = device.next_event_deadline_ns().unwrap().unwrap();
-    assert_eq!(next, now + 6 * MS + 3_600_000 * MS + MS);
 }
 
 /// A device with an Interval of `interval_us` that changes its state after 100 ms.

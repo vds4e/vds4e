@@ -92,8 +92,11 @@ Document current behavior as current behavior. Put future work in
 [docs/ROADMAP.md](docs/ROADMAP.md) instead of presenting an unimplemented
 runtime or adapter as available.
 
-Core behavior changes require tests. Configuration/schema changes require
-validation coverage and updated examples.
+Keep the test suite small. Add a test only when its failure would show a problem
+that matters to a user and that no other test shows: a main user flow, data loss,
+security, or a protocol, ABI or file format. Do not test wording, defaults or every
+variant of one path; extend an existing test instead. Configuration/schema changes
+require updated examples.
 
 ---
 

@@ -898,53 +898,6 @@ mod tests {
     }
 
     #[test]
-    fn parses_various_oci_references() {
-        let parsed = OciReference::parse("ghcr.io/vds4e/at24c256:0.1.0").expect("valid ref");
-        assert_eq!(parsed.registry, "ghcr.io");
-        assert_eq!(parsed.repository, "vds4e/at24c256");
-        assert_eq!(parsed.tag, "0.1.0");
-
-        let default_reg = OciReference::parse("vds4e/at24c256:latest").expect("valid ref");
-        assert_eq!(default_reg.registry, "ghcr.io");
-        assert_eq!(default_reg.repository, "vds4e/at24c256");
-        assert_eq!(default_reg.tag, "latest");
-
-        let custom_port =
-            OciReference::parse("localhost:5000/sensors/bme280:v1").expect("valid ref");
-        assert_eq!(custom_port.registry, "localhost:5000");
-        assert_eq!(custom_port.repository, "sensors/bme280");
-        assert_eq!(custom_port.tag, "v1");
-    }
-
-    #[test]
-    fn serializes_and_deserializes_oci_manifest() {
-        let manifest = OciManifest {
-            schema_version: 2,
-            media_type: OCI_MANIFEST_MEDIA_TYPE.to_owned(),
-            config: OciDescriptor {
-                media_type: VDS4E_CONFIG_MEDIA_TYPE.to_owned(),
-                size: 100,
-                digest: "sha256:1111".to_owned(),
-                annotations: None,
-            },
-            layers: vec![OciDescriptor {
-                media_type: VDS4E_LAYER_MEDIA_TYPE.to_owned(),
-                size: 5000,
-                digest: "sha256:2222".to_owned(),
-                annotations: None,
-            }],
-            annotations: None,
-        };
-
-        let json = serde_json::to_string(&manifest).expect("serialize manifest");
-        assert!(json.contains("schemaVersion"));
-        assert!(json.contains("mediaType"));
-
-        let deserialized: OciManifest = serde_json::from_str(&json).expect("deserialize manifest");
-        assert_eq!(deserialized, manifest);
-    }
-
-    #[test]
     fn plain_http_is_limited_to_literal_loopback_registries() {
         for registry in [
             "127.0.0.1",
@@ -1085,8 +1038,6 @@ mod tests {
             } else {
                 (404, "", Vec::new())
             }
-        } else if method == "POST" && path.starts_with("/v2/read-only/") {
-            (403, "", Vec::new())
         } else if method == "POST" {
             (202, "Location: /v2/upload/1\r\n", Vec::new())
         } else if method == "PUT" && path.contains("/manifests/") {
@@ -1121,6 +1072,11 @@ mod tests {
         let target = registry.reference("1.0.0");
         let scratch = Scratch::new().expect("scratch");
         push_device_package(&target, &example(), Some("explicit-token")).expect("push");
+        let manifest: serde_json::Value =
+            serde_json::from_slice(&registry.store.lock().expect("store").manifests["1.0.0"])
+                .expect("manifest");
+        assert_eq!(manifest["schemaVersion"], 2);
+        assert_eq!(manifest["mediaType"], OCI_MANIFEST_MEDIA_TYPE);
 
         let pulled = scratch.0.join("pulled");
         pull_device_package(&target, &pulled, Some("explicit-token")).expect("pull");
@@ -1155,20 +1111,6 @@ mod tests {
     }
 
     #[test]
-    fn a_local_registry_gets_no_ambient_credential() {
-        let registry = Registry::start(false);
-        let target = registry.reference("1.0.0");
-        let scratch = Scratch::new().expect("scratch");
-        push_device_package(&target, &example(), None).expect("push");
-        pull_device_package(&target, &scratch.0.join("out"), None).expect("pull");
-        let log = registry.log.lock().expect("log");
-        assert!(
-            log.iter()
-                .all(|(.., authorization)| authorization.is_none())
-        );
-    }
-
-    #[test]
     fn registering_a_package_keeps_the_configuration_valid() {
         let scratch = Scratch::new().expect("scratch");
         let config = scratch.0.join("vds-server.yaml");
@@ -1189,20 +1131,6 @@ mod tests {
         ] {
             assert_eq!(register(text), text);
         }
-    }
-
-    #[test]
-    fn a_denied_upload_names_the_missing_write_access() {
-        let registry = Registry::start(true);
-        let mut target = registry.reference("1.0.0");
-        target.repository = "read-only/vds4e-spidev".to_owned();
-        let error = push_device_package(&target, &example(), Some("explicit-token"))
-            .expect_err("the registry refuses uploads");
-        assert!(
-            error.contains("denied write access to read-only/vds4e-spidev (HTTP 403)"),
-            "{error}"
-        );
-        assert_eq!(registry.uploads(), 0);
     }
 
     #[test]

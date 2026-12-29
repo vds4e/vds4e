@@ -104,8 +104,14 @@ fn faults(events: &[Arc<DomainEvent>]) -> Vec<(usize, &str)> {
         .collect()
 }
 
-fn assert_one_event(device: &str, send: &str) {
-    for (name, action) in ACTIONS {
+#[test]
+fn a_rejected_transfer_reports_its_fault_once() {
+    for ((name, action), (device, send)) in ACTIONS.into_iter().flat_map(|action| {
+        [
+            (action, ("flash", SEND_SPI)),
+            (action, ("sensor", SEND_I2C)),
+        ]
+    }) {
         // The second transfer passes, so it must not repeat the event.
         let (result, events) = run(
             device,
@@ -149,16 +155,6 @@ fn assert_one_event(device: &str, send: &str) {
         };
         assert_eq!((covered.faults.covered, covered.faults.total), (1, 2));
     }
-}
-
-#[test]
-fn a_rejected_spi_transfer_reports_its_fault_once() {
-    assert_one_event("flash", SEND_SPI);
-}
-
-#[test]
-fn a_rejected_i2c_transfer_reports_its_fault_once() {
-    assert_one_event("sensor", SEND_I2C);
 }
 
 #[test]

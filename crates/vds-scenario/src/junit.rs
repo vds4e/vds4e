@@ -177,100 +177,60 @@ mod tests {
     use super::{JUnitReportMetadata, to_junit_xml};
     use crate::{ResultStatus, ScenarioResult, StepFailureKind, StepResult};
 
-    fn result(steps: Vec<StepResult>) -> ScenarioResult {
-        let passed = steps
-            .iter()
-            .filter(|step| step.status == ResultStatus::Passed)
-            .count();
-        let failed = steps
-            .iter()
-            .filter(|step| step.status == ResultStatus::Failed)
-            .count();
-        let skipped = steps
-            .iter()
-            .filter(|step| step.status == ResultStatus::Skipped)
-            .count();
-        ScenarioResult {
-            scenario_id: "scenario<&\"'\u{1}".to_owned(),
-            status: if failed == 0 {
-                ResultStatus::Passed
-            } else {
-                ResultStatus::Failed
-            },
-            started_virtual_ns: 1_000_000_000,
-            completed_virtual_ns: 2_234_567_890,
-            duration_virtual_ns: 1_234_567_890,
-            steps_total: steps.len(),
-            steps_passed: passed,
-            steps_failed: failed,
-            steps_skipped: skipped,
-            steps,
-            coverage: None,
-        }
-    }
-
-    fn step(id: &str, status: ResultStatus, failure_kind: Option<StepFailureKind>) -> StepResult {
-        StepResult {
-            step_id: id.to_owned(),
-            action: if failure_kind == Some(StepFailureKind::Assertion) {
-                "assert_response"
-            } else {
-                "advance_time"
-            }
-            .to_owned(),
-            status,
-            started_virtual_ns: 1_000_000_000,
-            completed_virtual_ns: 1_250_000_001,
-            error: failure_kind.map(|_| "sensitive raw payload EF 40 18 /internal/path".to_owned()),
-            failure_kind,
-        }
-    }
-
     #[test]
-    fn maps_pass_failure_error_and_skipped_with_deterministic_durations() {
-        let report = result(vec![
-            step("pass", ResultStatus::Passed, None),
-            step(
-                "assert<&",
+    fn a_report_is_valid_xml_with_every_outcome_and_without_raw_payloads() {
+        let steps = [
+            ("pass", ResultStatus::Passed, None),
+            (
+                "check",
                 ResultStatus::Failed,
                 Some(StepFailureKind::Assertion),
             ),
-            step(
-                "runtime",
+            (
+                "run",
                 ResultStatus::Failed,
                 Some(StepFailureKind::Execution),
             ),
-            step("skip", ResultStatus::Skipped, None),
-        ]);
+            ("skip", ResultStatus::Skipped, None),
+        ]
+        .map(|(id, status, failure_kind)| StepResult {
+            step_id: id.to_owned(),
+            action: "assert_response".to_owned(),
+            status,
+            started_virtual_ns: 1_000_000_000,
+            completed_virtual_ns: 1_250_000_001,
+            error: failure_kind.map(|_| "raw payload EF 40 18 /internal/path".to_owned()),
+            failure_kind,
+        });
+        let result = ScenarioResult {
+            scenario_id: "scenario<&\"'\u{1}".to_owned(),
+            status: ResultStatus::Failed,
+            started_virtual_ns: 1_000_000_000,
+            completed_virtual_ns: 2_234_567_890,
+            duration_virtual_ns: 1_234_567_890,
+            steps_total: 4,
+            steps_passed: 1,
+            steps_failed: 2,
+            steps_skipped: 1,
+            steps: steps.to_vec(),
+            coverage: None,
+        };
         let metadata = JUnitReportMetadata {
             run_id: "run<&",
             scenario_revision: 7,
         };
-        let xml = to_junit_xml(&report, metadata);
-        assert_eq!(xml, to_junit_xml(&report, metadata));
-        assert!(xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"));
-        assert!(xml.contains(
-            "tests=\"4\" failures=\"1\" errors=\"1\" skipped=\"1\" time=\"1.234567890\""
-        ));
-        assert!(xml.contains("<testcase classname=\"scenario&lt;&amp;&quot;&apos;�\" name=\"pass\" time=\"0.250000001\"/>"));
-        assert!(xml.contains("<failure type=\"assertion\""));
-        assert!(xml.contains("<error type=\"execution\""));
-        assert!(xml.contains("<skipped/>"));
-        assert!(xml.contains("name=\"vds4e.run_id\" value=\"run&lt;&amp;\""));
-        assert!(xml.contains("name=\"vds4e.scenario_revision\" value=\"7\""));
-        assert!(!xml.contains("EF 40 18"));
-        assert!(!xml.contains("/internal/path"));
-    }
-
-    #[test]
-    fn preserves_the_existing_json_result_shape() {
-        let report = result(vec![step(
-            "failed",
-            ResultStatus::Failed,
-            Some(StepFailureKind::Assertion),
-        )]);
-        let json = report.to_json_pretty().expect("JSON should serialize");
-        assert!(!json.contains("failure_kind"));
-        assert!(json.contains("\"error\": \"sensitive raw payload"));
+        let xml = to_junit_xml(&result, metadata);
+        for expected in [
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n",
+            "tests=\"4\" failures=\"1\" errors=\"1\" skipped=\"1\" time=\"1.234567890\"",
+            "<testcase classname=\"scenario&lt;&amp;&quot;&apos;\u{fffd}\" name=\"pass\" time=\"0.250000001\"/>",
+            "<failure type=\"assertion\"",
+            "<error type=\"execution\"",
+            "<skipped/>",
+            "name=\"vds4e.run_id\" value=\"run&lt;&amp;\"",
+        ] {
+            assert!(xml.contains(expected), "{expected} in {xml}");
+        }
+        assert!(!xml.contains("EF 40 18") && !xml.contains("/internal/path"));
     }
 }

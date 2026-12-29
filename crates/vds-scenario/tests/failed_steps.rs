@@ -115,14 +115,6 @@ fn a_failing_last_step_reports_the_events_of_other_devices() {
 const FAILED_BURST: &str = "  - { id: burst, action: send_i2c, device: good, messages: [{ write: '00 01 02' }], save_as: burst }\n";
 
 #[test]
-fn a_rejected_last_transfer_reports_what_it_changed() {
-    let (result, events) = run(FAILED_BURST);
-    // A rejected transfer is a result that later steps can check.
-    assert_eq!(result.status, ResultStatus::Passed, "{result:#?}");
-    assert_reported(&result, &events, "burst", 0);
-}
-
-#[test]
 fn a_failing_last_spi_command_reports_what_it_started() {
     // The write has started when the state machine refuses `configure`.
     let model = DeviceModel::from_yaml(

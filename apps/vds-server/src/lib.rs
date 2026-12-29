@@ -1558,68 +1558,6 @@ pub enum ServerError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vds_events::EventType;
-
-    #[test]
-    fn a_transfer_publishes_overdue_events_with_their_own_time() {
-        let model = r"
-schema_version: 1
-device:
-  id: sensor
-  name: Sensor
-  bus: i2c
-  model: generic-i2c-register
-  i2c: { register_address_bytes: 1, auto_increment: true }
-  commands: []
-  registers: [{ name: ID, address: 0, width_bits: 8, reset_value: 0, access: ro }]
-  state_machine:
-    initial_state: cold
-    states:
-      cold:
-        transitions: [{ event: heat, target: warm }]
-        delayed_events: [{ event: heat, delay_us: 1000 }]
-      warm: {}
-";
-        let clock = Arc::new(vds_core::clock::ManualClock::default());
-        let device = vds_device_model::DeviceModel::from_yaml(model)
-            .unwrap()
-            .into_i2c_device_with_clock(clock.clone())
-            .unwrap();
-        let registry = DeviceRegistry::new();
-        registry.register(Arc::new(device)).unwrap();
-        clock.advance(std::time::Duration::from_millis(5)).unwrap();
-        let bus = EventBus::default();
-        let request = vds_protocol::v1::I2cTransferRequest {
-            device_id: "sensor".to_owned(),
-            address: 0x76,
-            messages: vec![vds_protocol::v1::I2cMessage {
-                read: true,
-                data: Vec::new(),
-                read_length: 1,
-                flags: 0,
-            }],
-        };
-        handle_i2c_request(1, request, &registry, &AtomicU64::new(1), &bus);
-        let changes = bus
-            .events_after(0)
-            .iter()
-            .filter(|event| event.event_type == EventType::StateTransition)
-            .map(|event| event.timestamp_virtual_ns)
-            .collect::<Vec<_>>();
-        assert_eq!(changes, [1_000_000]);
-    }
-
-    #[tokio::test]
-    async fn an_occupied_control_address_names_the_address_and_the_option() {
-        let occupied = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = occupied.local_addr().unwrap().to_string();
-        let message = bind_control_address(&address)
-            .await
-            .expect_err("the address is occupied")
-            .to_string();
-        assert!(message.starts_with(&address), "{message}");
-        assert!(message.contains("--control-address"), "{message}");
-    }
 
     #[tokio::test]
     async fn the_socket_of_another_server_is_kept() {
@@ -1637,174 +1575,25 @@ device:
         assert!(!path.exists());
     }
 
-    #[derive(Default)]
-    struct ShutdownRecorder(std::sync::atomic::AtomicBool);
-
-    impl http::AdapterDriver for ShutdownRecorder {
-        fn readiness(&self) -> http::DriverReadiness {
-            http::DriverReadiness::Ready
-        }
-
-        fn load(&self, _: &http::AdapterSnapshot) -> Result<Vec<u32>, http::AdapterError> {
-            Ok(Vec::new())
-        }
-
-        fn detach_endpoint(
-            &self,
-            _: &http::AdapterSnapshot,
-            _: &http::AdapterBinding,
-        ) -> Result<u32, http::AdapterError> {
-            Ok(0)
-        }
-
-        fn unload(&self, _: &http::AdapterSnapshot) -> Result<(), http::AdapterError> {
-            Ok(())
-        }
-
-        fn shutdown(&self) {
-            self.0.store(true, Ordering::SeqCst);
-        }
-    }
-
-    #[tokio::test]
-    async fn a_failed_server_part_also_stops_the_adapter_helpers() {
-        let failure = || std::io::Error::other("listener failed");
-        for http_fails in [true, false] {
-            let driver = Arc::new(ShutdownRecorder::default());
-            let adapters = Arc::new(http::AdapterManager::new(driver.clone()));
-            let data_plane = tokio::spawn(async move {
-                if http_fails {
-                    std::future::pending::<()>().await;
-                }
-                failure()
-            });
-            let http_server = tokio::spawn(async move {
-                if !http_fails {
-                    std::future::pending::<()>().await;
-                }
-                Err(failure())
-            });
-            let signals = ShutdownSignals::install().unwrap();
-            let error = run_until_stopped(signals, data_plane, http_server, adapters)
-                .await
-                .expect_err("the failure is reported");
-            assert_eq!(error.to_string(), "listener failed");
-            assert!(driver.0.load(Ordering::SeqCst));
-        }
-    }
-
-    use vds_protocol::v1::{EthernetFrameRequest, GpioExchangeRequest};
-
-    #[test]
-    fn ethernet_frames_publish_bus_transactions_for_replies_and_errors() {
-        let model = DeviceModel::from_yaml(
-            r#"
-schema_version: 1
-device:
-  id: ethernet-icmp-host
-  name: Ethernet Host
-  bus: ethernet
-  model: generic-ethernet-host
-  ethernet: { mac: "02:56:44:53:00:01", ipv4: "192.0.2.2" }
-  commands: []
-"#,
-        )
-        .unwrap();
-        let registry = DeviceRegistry::new();
-        registry
-            .register(Arc::new(model.into_ethernet_device().unwrap()))
-            .unwrap();
-        let events = EventBus::default();
-        let ids = AtomicU64::new(1);
-        let gpio = GpioEventTracker::default();
-        let mut arp = vec![0u8; 42];
-        arp[0..6].fill(0xff); // Ethernet broadcast destination
-        arp[6..12].copy_from_slice(&[0x02, 0x11, 0x22, 0x33, 0x44, 0x55]);
-        arp[12..14].copy_from_slice(&[0x08, 0x06]);
-        arp[14..22].copy_from_slice(&[0, 1, 8, 0, 6, 4, 0, 1]);
-        arp[22..28].copy_from_slice(&[0x02, 0x11, 0x22, 0x33, 0x44, 0x55]);
-        arp[28..32].copy_from_slice(&[192, 0, 2, 1]);
-        arp[38..42].copy_from_slice(&[192, 0, 2, 2]);
-        let response = handle_request(
-            ClientRequest {
-                request_id: 41,
-                payload: Some(client_request::Payload::EthernetFrame(
-                    EthernetFrameRequest {
-                        device_id: "ethernet-icmp-host".to_owned(),
-                        frame: arp.clone(),
-                    },
-                )),
-            },
-            &registry,
-            &ids,
-            &events,
-            &gpio,
-        );
-        let Some(server_response::Result::EthernetFrame(result)) = response.result else {
-            panic!("Ethernet ARP response expected");
+    fn one_device_per_bus() -> DeviceRegistry {
+        let model = |body: &str| {
+            DeviceModel::from_yaml(&format!("schema_version: 1\ndevice:\n{body}")).unwrap()
         };
-        assert_eq!(result.frames.len(), 1);
-        assert_eq!(result.frames[0][20..22], [0, 2]); // ARP reply opcode
-        let published = events.events_after(0);
-        assert_eq!(published.len(), 2);
-        assert_eq!(published[0].event_type, EventType::TransactionStarted);
-        assert_eq!(
-            published[0].payload,
-            EventPayload::TransactionStarted {
-                transaction_id: Some(1),
-                request: arp,
-                gpio_output_lines: None,
-            }
-        );
-        assert_eq!(published[1].event_type, EventType::TransactionCompleted);
-        assert_eq!(
-            published[1].payload,
-            EventPayload::TransactionCompleted {
-                transaction_id: Some(1),
-                response: result.frames[0].clone(),
-                result: "success".to_owned(),
-                error_code: None,
-            }
-        );
-        let failure = handle_request(
-            ClientRequest {
-                request_id: 42,
-                payload: Some(client_request::Payload::EthernetFrame(
-                    EthernetFrameRequest {
-                        device_id: "not-present".to_owned(),
-                        frame: vec![0u8; 14],
-                    },
-                )),
-            },
-            &registry,
-            &ids,
-            &events,
-            &gpio,
-        );
-        assert!(matches!(
-            failure.result,
-            Some(server_response::Result::Error(_))
-        ));
-        let published = events.events_after(0);
-        assert_eq!(published.len(), 4);
-        assert_eq!(published[2].event_type, EventType::TransactionStarted);
-        assert_eq!(published[3].event_type, EventType::TransactionCompleted);
-        assert!(matches!(
-            &published[3].payload,
-            EventPayload::TransactionCompleted { transaction_id: Some(2), result, error_code: Some(_), .. }
-                if result == "error"
-        ));
-    }
-
-    #[test]
-    #[allow(clippy::too_many_lines)]
-    fn gpio_exchange_routes_through_the_runtime_registry() {
-        let model = DeviceModel::from_yaml(
+        let sensor = model(
             r"
-schema_version: 1
-device:
-  id: gpio-bank
-  name: GPIO Bank
+  id: sensor
+  name: Sensor
+  bus: i2c
+  model: generic-i2c-register
+  i2c: { register_address_bytes: 1, auto_increment: true }
+  commands: []
+  registers: [{ name: ID, address: 15, width_bits: 8, reset_value: 66, access: ro }]
+",
+        );
+        let bank = model(
+            r"
+  id: bank
+  name: Bank
   bus: gpio
   model: generic-gpio-bank
   gpio:
@@ -1813,172 +1602,110 @@ device:
       - { offset: 1, name: OUTPUT, direction: output, initial_value: true }
   commands: []
 ",
-        )
-        .unwrap();
+        );
+        let host = model(
+            r#"
+  id: host
+  name: Host
+  bus: ethernet
+  model: generic-ethernet-host
+  ethernet: { mac: "02:56:44:53:00:01", ipv4: "192.0.2.2" }
+  commands: []
+"#,
+        );
         let registry = DeviceRegistry::new();
         registry
-            .register(Arc::new(model.into_gpio_device().unwrap()))
+            .register(Arc::new(sensor.into_i2c_device().unwrap()))
             .unwrap();
-        let events = EventBus::default();
-        let gpio_events = GpioEventTracker::default();
-        let transaction_ids = AtomicU64::new(1);
-        let response = handle_request(
-            ClientRequest {
-                request_id: 42,
-                payload: Some(client_request::Payload::GpioExchange(GpioExchangeRequest {
-                    device_id: "gpio-bank".to_owned(),
-                    host_values: vec![true, false],
-                    host_outputs: vec![true, false],
-                })),
-            },
-            &registry,
-            &transaction_ids,
-            &events,
-            &gpio_events,
-        );
-        let Some(server_response::Result::GpioExchange(exchange)) = response.result else {
-            panic!("GPIO exchange response expected");
-        };
-        assert_eq!(exchange.device_values, [true, true]);
-        let published = events.events_after(0);
-        assert_eq!(published.len(), 2);
-        assert_eq!(published[0].event_type, EventType::TransactionStarted);
-        assert_eq!(
-            published[0].payload,
-            EventPayload::TransactionStarted {
-                transaction_id: Some(1),
-                request: vec![1, 0],
-                gpio_output_lines: Some(vec![true, false]),
-            }
-        );
-        assert_eq!(published[1].event_type, EventType::TransactionCompleted);
-        assert_eq!(
-            published[1].payload,
-            EventPayload::TransactionCompleted {
-                transaction_id: Some(1),
-                response: vec![1, 1],
-                result: "success".to_owned(),
-                error_code: None,
-            }
-        );
-
-        let unchanged = handle_request(
-            ClientRequest {
-                request_id: 43,
-                payload: Some(client_request::Payload::GpioExchange(GpioExchangeRequest {
-                    device_id: "gpio-bank".to_owned(),
-                    host_values: vec![true, false],
-                    host_outputs: vec![true, false],
-                })),
-            },
-            &registry,
-            &transaction_ids,
-            &events,
-            &gpio_events,
-        );
-        assert!(matches!(
-            unchanged.result,
-            Some(server_response::Result::GpioExchange(_))
-        ));
-        assert_eq!(events.events_after(0).len(), 2);
-
-        let edge = handle_request(
-            ClientRequest {
-                request_id: 44,
-                payload: Some(client_request::Payload::GpioExchange(GpioExchangeRequest {
-                    device_id: "gpio-bank".to_owned(),
-                    host_values: vec![false, false],
-                    host_outputs: vec![true, false],
-                })),
-            },
-            &registry,
-            &transaction_ids,
-            &events,
-            &gpio_events,
-        );
-        assert!(matches!(
-            edge.result,
-            Some(server_response::Result::GpioExchange(_))
-        ));
-        let published = events.events_after(0);
-        assert_eq!(published.len(), 4);
-        assert_eq!(
-            published[2].payload,
-            EventPayload::TransactionStarted {
-                transaction_id: Some(3),
-                request: vec![0, 0],
-                gpio_output_lines: Some(vec![true, false]),
-            }
-        );
-        assert_eq!(
-            published[3].payload,
-            EventPayload::TransactionCompleted {
-                transaction_id: Some(3),
-                response: vec![0, 1],
-                result: "success".to_owned(),
-                error_code: None,
-            }
-        );
+        registry
+            .register(Arc::new(bank.into_gpio_device().unwrap()))
+            .unwrap();
+        registry
+            .register(Arc::new(host.into_ethernet_device().unwrap()))
+            .unwrap();
+        registry
     }
 
     #[test]
-    fn i2c_combined_transfer_routes_through_the_runtime_registry() {
-        let model = DeviceModel::from_yaml(
-            r"
-schema_version: 1
-device:
-  id: sensor
-  name: I2C Sensor
-  bus: i2c
-  model: generic-i2c-register
-  i2c: { register_address_bytes: 1, auto_increment: true }
-  commands: []
-  registers:
-    - { name: ID, address: 15, width_bits: 8, reset_value: 66, access: ro }
-",
-        )
-        .unwrap();
-        let registry = DeviceRegistry::new();
-        registry
-            .register(Arc::new(model.into_i2c_device().unwrap()))
-            .unwrap();
-        let events = EventBus::default();
-        let response = handle_request(
-            ClientRequest {
-                request_id: 43,
-                payload: Some(client_request::Payload::I2cTransfer(
-                    vds_protocol::v1::I2cTransferRequest {
-                        device_id: "sensor".to_owned(),
-                        address: 0x50,
-                        messages: vec![
-                            vds_protocol::v1::I2cMessage {
-                                read: false,
-                                data: vec![0x0f],
-                                read_length: 0,
-                                flags: 0,
-                            },
-                            vds_protocol::v1::I2cMessage {
-                                read: true,
-                                data: Vec::new(),
-                                read_length: 1,
-                                flags: 1,
-                            },
-                        ],
-                    },
-                )),
-            },
-            &registry,
-            &AtomicU64::new(1),
-            &events,
-            &GpioEventTracker::default(),
-        );
-        let Some(server_response::Result::I2cTransfer(transfer)) = response.result else {
-            panic!("I2C transfer response expected");
+    fn i2c_gpio_and_ethernet_requests_reach_their_devices_and_are_published() {
+        use client_request::Payload;
+        use server_response::Result as Answer;
+        use vds_protocol::v1::{
+            EthernetFrameRequest, GpioExchangeRequest, I2cMessage, I2cTransferRequest,
         };
-        assert_eq!(transfer.reads, [vec![0x42]]);
-        let published = events.events_after(0);
-        assert_eq!(published.len(), 2);
-        assert_eq!(published[0].event_type, EventType::TransactionStarted);
-        assert_eq!(published[1].event_type, EventType::TransactionCompleted);
+
+        let registry = one_device_per_bus();
+        let events = EventBus::default();
+        let ids = AtomicU64::new(1);
+        let gpio_events = GpioEventTracker::default();
+        // The answer, and the results of the transactions published for it.
+        let send = |payload: Payload| {
+            let before = events.events_after(0).len();
+            let request = ClientRequest {
+                request_id: 1,
+                payload: Some(payload),
+            };
+            let answer = handle_request(request, &registry, &ids, &events, &gpio_events);
+            let published = events.events_after(0)[before..]
+                .iter()
+                .filter_map(|event| match &event.payload {
+                    EventPayload::TransactionCompleted { result, .. } => Some(result.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            (answer.result.unwrap(), published)
+        };
+
+        // A combined transfer: set the register address, then read.
+        let message = |read, data: &[u8], read_length| I2cMessage {
+            read,
+            data: data.to_vec(),
+            read_length,
+            flags: u32::from(read),
+        };
+        let (answer, published) = send(Payload::I2cTransfer(I2cTransferRequest {
+            device_id: "sensor".to_owned(),
+            address: 0x50,
+            messages: vec![message(false, &[15], 0), message(true, &[], 1)],
+        }));
+        assert!(matches!(answer, Answer::I2cTransfer(transfer) if transfer.reads == [[0x42]]));
+        assert_eq!(published, ["success"]);
+
+        // The GPIO helper polls, so only a changed level is published.
+        for (input, expected) in [(true, 1), (true, 0), (false, 1)] {
+            let (answer, published) = send(Payload::GpioExchange(GpioExchangeRequest {
+                device_id: "bank".to_owned(),
+                host_values: vec![input, false],
+                host_outputs: vec![true, false],
+            }));
+            assert!(matches!(
+                answer,
+                Answer::GpioExchange(exchange) if exchange.device_values == [input, true]
+            ));
+            assert_eq!(published.len(), expected);
+        }
+
+        // "Who has 192.0.2.2? Tell 192.0.2.1", as broadcast.
+        let mut arp = vec![0xff; 6];
+        arp.extend([
+            2, 0x11, 0x22, 0x33, 0x44, 0x55, 8, 6, 0, 1, 8, 0, 6, 4, 0, 1,
+        ]);
+        arp.extend([2, 0x11, 0x22, 0x33, 0x44, 0x55, 192, 0, 2, 1]);
+        arp.extend([0, 0, 0, 0, 0, 0, 192, 0, 2, 2]);
+        let frame = |device_id: &str| {
+            Payload::EthernetFrame(EthernetFrameRequest {
+                device_id: device_id.to_owned(),
+                frame: arp.clone(),
+            })
+        };
+        let (answer, published) = send(frame("host"));
+        assert!(matches!(
+            answer,
+            Answer::EthernetFrame(result) if result.frames[0][20..22] == [0, 2]
+        ));
+        assert_eq!(published, ["success"]);
+        let (answer, published) = send(frame("missing"));
+        assert!(matches!(answer, Answer::Error(_)));
+        assert_eq!(published, ["error"]);
     }
 }

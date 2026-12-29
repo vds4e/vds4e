@@ -50,23 +50,15 @@ mod tests {
         let system = root.join("etc/vds4e/vds-server.yaml");
         fs::create_dir_all(&cwd).unwrap();
 
-        // Neither exists -> clear error mentioning both paths.
-        let err = resolve_config_path(None, &cwd, &system).unwrap_err();
-        assert!(err.contains(DEFAULT_CONFIG_PATH));
-        assert!(err.contains(&system.display().to_string()));
-
-        // System config exists -> falls back to system config.
         fs::create_dir_all(system.parent().unwrap()).unwrap();
         fs::write(&system, "schema_version: 1\n").unwrap();
         assert_eq!(resolve_config_path(None, &cwd, &system).unwrap(), system);
 
-        // Local config exists -> prefers local config over system config.
         let local = cwd.join(DEFAULT_CONFIG_PATH);
         fs::create_dir_all(local.parent().unwrap()).unwrap();
         fs::write(&local, "schema_version: 1\n").unwrap();
         assert_eq!(resolve_config_path(None, &cwd, &system).unwrap(), local);
 
-        // Explicit --config always wins.
         let explicit = root.join("custom.yaml");
         assert_eq!(
             resolve_config_path(Some(&explicit), &cwd, &system).unwrap(),

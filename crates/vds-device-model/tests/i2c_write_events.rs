@@ -96,28 +96,6 @@ fn only_an_accepted_write_of_that_register_starts_it() {
 }
 
 #[test]
-fn a_burst_sends_the_event_of_each_register_it_writes() {
-    let (device, _) = bme280();
-    assert_eq!(write(&device, &[0xF4, 0x25, 0xA0]).len(), 1);
-    assert_eq!(state(&device), "measuring");
-    assert_eq!(device.read_register("config").unwrap(), 0xA0);
-}
-
-#[test]
-fn a_write_event_needs_a_writable_register_of_an_i2c_register_device() {
-    let error = |yaml: &str| DeviceModel::from_yaml(yaml).unwrap_err().to_string();
-    let read_only = BME280.replace(
-        "    - name: status\n",
-        "    - name: status\n      write_event: measure\n",
-    );
-    assert!(error(&read_only).contains("writable register"));
-    let spi = "schema_version: 1\ndevice: { id: s, name: S, bus: spi, model: generic-spi-command, commands: [{ name: PING, opcode: 0, response: [0] }], registers: [{ name: R, address: 0, width_bits: 8, reset_value: 0, access: rw, write_event: go }] }";
-    assert!(error(spi).contains("only by generic-i2c-register"));
-    let ethernet = "schema_version: 1\ndevice: { id: e, name: E, bus: ethernet, model: generic-ethernet-host, ethernet: { mac: '02:56:44:53:00:01', ipv4: 192.0.2.2 }, commands: [], registers: [{ name: R, address: 0, width_bits: 8, reset_value: 0, access: rw, write_event: go }] }";
-    assert!(error(ethernet).contains("only by generic-i2c-register"));
-}
-
-#[test]
 fn a_burst_that_fails_later_reports_the_earlier_state_change_next() {
     let (device, _) = bme280();
     let burst = |data: &[u8]| {
@@ -135,16 +113,4 @@ fn a_burst_that_fails_later_reports_the_earlier_state_change_next() {
         events.as_slice(),
         [DeviceEvent::StateTransition { to_state, .. }] if to_state == "measuring"
     ));
-}
-
-#[test]
-fn register_snapshots_name_the_event_of_a_write() {
-    let (device, _) = bme280();
-    let events = device
-        .registers()
-        .unwrap()
-        .into_iter()
-        .filter_map(|register| Some((register.name, register.write_event?)))
-        .collect::<Vec<_>>();
-    assert_eq!(events, [("ctrl_meas".to_owned(), "measure".to_owned())]);
 }

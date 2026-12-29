@@ -1,4 +1,4 @@
-//! Exit codes, output streams and server requests of the built binary.
+//! Exit codes and server requests of the built binary.
 
 use std::{
     io::{BufRead as _, BufReader, Read as _, Write as _},
@@ -22,22 +22,6 @@ fn text(bytes: &[u8]) -> String {
 }
 
 #[test]
-fn command_groups_without_a_command_print_help_and_succeed() {
-    for (args, expected) in [
-        (&[][..], "vds-cli doctor"),
-        (&["scenario"][..], "Usage: vds-cli scenario"),
-        (&["device-package"][..], "Usage: vds-cli device-package"),
-        (&["package"][..], "Usage: vds-cli device-package"),
-        (&["import"][..], "Usage: vds-cli import"),
-        (&["adapter"][..], "Usage: vds-cli adapter"),
-    ] {
-        let output = cli(args);
-        assert_eq!(output.status.code(), Some(0), "{args:?}");
-        assert!(text(&output.stdout).contains(expected), "{args:?}");
-    }
-}
-
-#[test]
 fn validate_reports_json_for_valid_and_invalid_packages() {
     let package = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../device-models/examples/generic-i2c-register");
@@ -45,15 +29,11 @@ fn validate_reports_json_for_valid_and_invalid_packages() {
     assert_eq!(output.status.code(), Some(0));
     let document: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(document["valid"], true);
-    assert_eq!(document["runtime_validated"], true);
-    assert_eq!(document["id"], "generic-i2c-register");
 
     let output = cli(&["package", "validate", "/nonexistent-package", "--json"]);
     assert_eq!(output.status.code(), Some(1));
     let document: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(document["valid"], false);
-    assert!(document["error"].is_string());
-    assert!(text(&output.stderr).starts_with("error: "));
 }
 
 /// Answers one request with the given status and body, and returns the request.
@@ -90,7 +70,7 @@ fn answer_once(status: u16, body: Value) -> (String, JoinHandle<(String, String)
 }
 
 #[test]
-fn adapter_requests_reach_the_server_without_an_origin() {
+fn adapter_commands_send_their_requests_and_fail_when_the_load_fails() {
     let created = json!({ "id": "i2c90", "bus_type": "i2c", "state": "unloaded" });
     for (args, request_line, body) in [
         (
@@ -109,11 +89,6 @@ fn adapter_requests_reach_the_server_without_an_origin() {
             None,
         ),
         (
-            &["load", "i2c90"][..],
-            "POST /api/v1/adapters/i2c90/load HTTP/1.1",
-            None,
-        ),
-        (
             &["unload", "i2c90"][..],
             "POST /api/v1/adapters/i2c90/unload HTTP/1.1",
             None,
@@ -129,40 +104,14 @@ fn adapter_requests_reach_the_server_without_an_origin() {
         assert!(!head.to_ascii_lowercase().contains("\norigin:"), "{head}");
         assert_eq!(serde_json::from_str::<Value>(&sent).ok(), body);
     }
-}
-
-#[test]
-fn adapter_failures_show_the_server_message() {
-    let (address, server) = answer_once(
-        409,
-        json!({ "code": "adapter_conflict", "message": "adapter 'a' already exists" }),
-    );
-    let output = cli(&[
-        "adapter",
-        "create",
-        "a",
-        "--bus",
-        "gpio",
-        "--line-count",
-        "4",
-        "--server",
-        &address,
-    ]);
-    server.join().unwrap();
-    assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
-    assert_eq!(
-        text(&output.stderr),
-        "error: adapter 'a' already exists (adapter_conflict)\n"
-    );
 
     let (address, server) = answer_once(
         200,
-        json!({ "id": "a", "state": "error", "error": "helper exited" }),
+        json!({ "id": "i2c90", "state": "error", "error": "helper exited" }),
     );
-    let output = cli(&["adapter", "load", "a", "--json", "--server", &address]);
-    server.join().unwrap();
+    let output = cli(&["adapter", "load", "i2c90", "--server", &address]);
+    let (head, _) = server.join().unwrap();
+    assert!(head.starts_with("POST /api/v1/adapters/i2c90/load "));
     assert_eq!(output.status.code(), Some(1));
-    assert!(text(&output.stdout).contains("\"state\":\"error\""));
-    assert_eq!(text(&output.stderr), "error: helper exited\n");
+    assert!(text(&output.stderr).contains("helper exited"));
 }

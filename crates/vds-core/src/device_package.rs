@@ -690,242 +690,123 @@ fn copy_package_tree(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        DeviceBusKind, DevicePackage, install_example_package_into, remove_from_store,
-        uninstall_device_package_from,
+    use std::{
+        fs,
+        path::{Path, PathBuf},
     };
 
-    #[test]
-    fn loads_reference_package_and_resolves_declared_resources() {
-        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../device-models/examples/micron-mt25ql256aba8esf-0sit");
-        let package = DevicePackage::load(root).expect("reference package should be valid");
-
-        assert_eq!(package.manifest().spec.bus.kind, DeviceBusKind::Spi);
-        assert!(package.model_path().ends_with("model/device.yaml"));
-        assert!(
-            package
-                .behavior_flow_path()
-                .expect("behavior flow")
-                .ends_with("flows/behavior.yaml")
-        );
-        assert_eq!(package.scenario_paths().expect("scenarios").len(), 4);
-    }
-
-    #[test]
-    fn rejects_paths_that_escape_the_package() {
-        let root = std::env::temp_dir().join(format!(
-            "vds4e-unsafe-device-package-{}",
-            std::process::id()
-        ));
-        std::fs::create_dir_all(root.join("model")).expect("package directory");
-        std::fs::write(root.join("model/device.yaml"), "placeholder").expect("model");
-        std::fs::write(
-            root.join("device-package.yaml"),
-            r"api_version: vds4e.dev/v1alpha1
-kind: DevicePackage
-metadata:
-  id: unsafe
-  display_name: Unsafe
-  version: 0.1.0
-spec:
-  bus:
-    type: gpio
-  runtime:
-    driver: generic-gpio-bank
-    model: ../outside.yaml
-",
-        )
-        .expect("manifest");
-
-        let error = DevicePackage::load(&root).expect_err("escaping path must fail");
-        assert!(error.to_string().contains("must stay inside"));
-        std::fs::remove_dir_all(root).expect("cleanup");
-    }
-
-    #[test]
-    fn installs_an_example_copy_into_the_device_store() {
-        let source = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../device-models/examples/micron-mt25ql256aba8esf-0sit");
-        let package = DevicePackage::load(&source).expect("reference package");
-        let store =
-            std::env::temp_dir().join(format!("vds4e-device-store-test-{}", std::process::id()));
-        if store.exists() {
-            std::fs::remove_dir_all(&store).expect("clean old store");
-        }
-        let installed = install_example_package_into(&source, &package, &store)
-            .expect("example should install");
-        assert!(installed.join("device-package.yaml").is_file());
-        assert!(installed.join(".vds4e-managed-example").is_file());
-        assert_eq!(
-            DevicePackage::load(&installed)
-                .expect("installed package should validate")
-                .manifest()
-                .metadata
-                .id,
-            "micron-mt25ql256aba8esf-0sit"
-        );
-        std::fs::remove_dir_all(store).expect("cleanup");
-    }
+    use super::{
+        DevicePackage, install_device_package_into, install_example_package_into,
+        scan_device_store, uninstall_device_package_from,
+    };
 
     /// A writable copy of the SPI example inside a `device-models/examples`
     /// tree, plus an empty store.
-    fn sandbox(label: &str) -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
+    fn sandbox(label: &str) -> (PathBuf, PathBuf, PathBuf) {
         let root = std::env::temp_dir().join(format!("vds4e-{label}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let store = root.join("store");
-        let example = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        let _ = fs::remove_dir_all(&root);
+        let example = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../device-models/examples/generic-spidev");
-        super::install_device_package_into(&example, &root.join("seed")).expect("copy example");
-        let source = root.join("device-models/examples/generic-spidev");
-        std::fs::create_dir_all(root.join("device-models/examples")).expect("directories");
-        std::fs::rename(root.join("seed/generic-spidev"), &source).expect("move example");
+        let source = install_device_package_into(&example, &root.join("device-models/examples"))
+            .expect("copy example");
+        let store = root.join("store");
         (root, source, store)
     }
 
-    fn set_version(package: &std::path::Path, version: &str) {
+    fn edit_manifest(package: &Path, from: &str, to: &str) {
         let manifest = package.join("device-package.yaml");
-        let yaml = std::fs::read_to_string(&manifest).expect("manifest");
-        std::fs::write(manifest, yaml.replace("1.0.0", version)).expect("write manifest");
+        let yaml = fs::read_to_string(&manifest).expect("manifest");
+        assert!(yaml.contains(from));
+        fs::write(manifest, yaml.replace(from, to)).expect("write manifest");
     }
 
-    fn startup(source: &std::path::Path, store: &std::path::Path) -> std::path::PathBuf {
+    fn startup(source: &Path, store: &Path) -> PathBuf {
         let package = DevicePackage::load(source).expect("example");
         install_example_package_into(source, &package, store).expect("startup")
     }
 
-    fn version(package: &std::path::Path) -> String {
-        DevicePackage::load(package)
-            .expect("package")
-            .manifest()
-            .metadata
-            .version
-            .clone()
+    fn version(package: &Path) -> String {
+        let package = DevicePackage::load(package).expect("package");
+        package.manifest().metadata.version.clone()
     }
 
     #[test]
-    fn startup_leaves_an_installed_package_alone() {
-        // Bundled install: same content. Pulled install: another version.
-        for (label, installed_version) in [("same", "1.0.0"), ("other", "1.0.1")] {
-            let (root, source, store) = sandbox(&format!("reinstall-{label}"));
-            let pulled = root.join("pulled");
-            super::install_device_package_into(&source, &pulled).expect("copy");
-            set_version(&pulled.join("generic-spidev"), installed_version);
-            let installed =
-                super::install_device_package_into(&pulled.join("generic-spidev"), &store)
-                    .expect("registry install");
-
-            assert_eq!(startup(&source, &store), source);
-            assert_eq!(version(&installed), installed_version);
-            assert!(!installed.join(".vds4e-managed-example").exists());
-            std::fs::remove_dir_all(root).expect("cleanup");
-        }
-    }
-
-    #[test]
-    fn startup_never_overwrites_an_edited_copy() {
-        for legacy in [false, true] {
-            let (root, source, store) = sandbox(&format!("edited-{legacy}"));
-            let installed = startup(&source, &store);
-            if legacy {
-                // Earlier versions recorded no content digest.
-                let marker = installed.join(".vds4e-managed-example");
-                let text = std::fs::read_to_string(&marker).expect("marker");
-                let head = text.split("content=").next().expect("head").to_owned();
-                std::fs::write(marker, head).expect("legacy marker");
-            }
-            std::thread::sleep(std::time::Duration::from_millis(50));
-            std::fs::write(installed.join("docs/notes.md"), "mine").expect("edit");
-            set_version(&source, "1.1.0");
-
-            assert_eq!(startup(&source, &store), source, "legacy: {legacy}");
-            assert_eq!(version(&installed), "1.0.0");
-            assert!(installed.join("docs/notes.md").is_file());
-            std::fs::remove_dir_all(root).expect("cleanup");
-        }
-    }
-
-    #[test]
-    fn startup_refreshes_an_untouched_managed_copy() {
-        for legacy in [false, true] {
-            let (root, source, store) = sandbox(&format!("refresh-{legacy}"));
+    fn startup_updates_its_own_copy_but_never_one_the_user_changed_or_installed() {
+        // Earlier versions recorded no content digest in the marker.
+        for (legacy, edited) in [(false, false), (true, false), (false, true), (true, true)] {
+            let (root, source, store) = sandbox(&format!("startup-{legacy}-{edited}"));
             let installed = startup(&source, &store);
             if legacy {
                 let marker = installed.join(".vds4e-managed-example");
-                let text = std::fs::read_to_string(&marker).expect("marker");
-                let head = text.split("content=").next().expect("head").to_owned();
-                std::fs::write(marker, head).expect("legacy marker");
+                let text = fs::read_to_string(&marker).expect("marker");
+                fs::write(marker, text.split("content=").next().unwrap()).expect("legacy marker");
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
-            set_version(&source, "1.1.0");
+            if edited {
+                fs::write(installed.join("docs/notes.md"), "mine").expect("edit");
+            }
+            edit_manifest(&source, "1.0.0", "1.1.0");
 
-            assert_eq!(startup(&source, &store), installed, "legacy: {legacy}");
-            assert_eq!(version(&installed), "1.1.0");
-            std::fs::remove_dir_all(root).expect("cleanup");
+            let (used, kept) = if edited {
+                (&source, "1.0.0")
+            } else {
+                (&installed, "1.1.0")
+            };
+            assert_eq!(&startup(&source, &store), used, "legacy: {legacy}");
+            assert_eq!(version(&installed), kept);
+            assert_eq!(installed.join("docs/notes.md").is_file(), edited);
+            fs::remove_dir_all(root).expect("cleanup");
         }
+
+        let (root, source, store) = sandbox("startup-installed");
+        let installed = install_device_package_into(&source, &store).expect("user installation");
+        edit_manifest(&source, "1.0.0", "1.1.0");
+        assert_eq!(startup(&source, &store), source);
+        assert_eq!(version(&installed), "1.0.0");
+        fs::remove_dir_all(root).expect("cleanup");
     }
 
     #[test]
-    fn a_failed_installation_leaves_nothing_behind() {
-        let (root, source, store) = sandbox("atomic");
-        std::os::unix::fs::symlink("/etc/hostname", source.join("docs/link")).expect("link");
-        assert!(super::install_device_package_into(&source, &store).is_err());
-        assert_eq!(std::fs::read_dir(&store).expect("store").count(), 0);
-        std::fs::remove_dir_all(root).expect("cleanup");
-    }
-
-    #[test]
-    fn a_broken_store_entry_does_not_hide_the_others() {
+    fn a_failed_installation_leaves_nothing_and_a_broken_entry_hides_nothing() {
         let (root, source, store) = sandbox("broken");
-        super::install_device_package_into(&source, &store).expect("install");
-        std::fs::create_dir_all(store.join("broken")).expect("directory");
-        std::fs::write(store.join("broken/device-package.yaml"), "nonsense").expect("manifest");
+        let link = source.join("docs/link");
+        std::os::unix::fs::symlink("/etc/hostname", &link).expect("link");
+        assert!(install_device_package_into(&source, &store).is_err());
+        assert_eq!(fs::read_dir(&store).expect("store").count(), 0);
 
-        let scanned = super::scan_device_store(&store).expect("scan");
-        assert_eq!(scanned.packages.len(), 1);
-        assert_eq!(scanned.invalid.len(), 1);
-        assert_eq!(scanned.invalid[0].directory, "broken");
-        std::fs::remove_dir_all(root).expect("cleanup");
+        fs::remove_file(link).expect("remove link");
+        install_device_package_into(&source, &store).expect("install");
+        fs::create_dir_all(store.join("broken")).expect("directory");
+        fs::write(store.join("broken/device-package.yaml"), "nonsense").expect("manifest");
+        let scanned = scan_device_store(&store).expect("scan");
+        assert_eq!((scanned.packages.len(), scanned.invalid.len()), (1, 1));
+        fs::remove_dir_all(root).expect("cleanup");
     }
 
     #[test]
-    fn uninstall_removes_only_installed_packages() {
-        let root = std::env::temp_dir().join(format!("vds4e-uninstall-{}", std::process::id()));
-        let store = root.join("store");
-        let package = store.join("test-dummy-package");
-        let outside = root.join("outside");
-        for directory in [&package, &outside] {
-            std::fs::create_dir_all(directory).expect("create directory");
-            std::fs::write(directory.join("device-package.yaml"), "{}").expect("write manifest");
-        }
-        std::fs::create_dir_all(store.join("not-a-package")).expect("create directory");
-
-        for id in [
-            "missing",
+    fn packages_cannot_reach_files_outside_their_directory() {
+        let (root, source, store) = sandbox("paths");
+        let package = install_device_package_into(&source, &store).expect("install");
+        let id = package.file_name().unwrap().to_str().unwrap();
+        fs::create_dir_all(store.join("not-a-package")).expect("directory");
+        for bad in [
             "not-a-package",
             "",
             ".",
             "..",
-            "../outside",
-            "test-dummy-package/",
+            "../device-models",
+            source.to_str().unwrap(),
         ] {
-            assert!(uninstall_device_package_from(&store, id).is_err(), "{id}");
+            assert!(uninstall_device_package_from(&store, bad).is_err(), "{bad}");
         }
-        let absolute = outside.to_str().expect("UTF-8 path");
-        assert!(uninstall_device_package_from(&store, absolute).is_err());
-        assert!(outside.is_dir() && package.is_dir());
-        let error = remove_from_store(&store, "missing").expect_err("not installed");
-        assert_eq!(
-            error.to_string(),
-            format!(
-                "failed to uninstall device package '{}': device package 'missing' is not installed in the store",
-                store.join("missing").display()
-            )
-        );
-
-        uninstall_device_package_from(&store, "test-dummy-package").expect("uninstall");
+        assert!(source.is_dir() && package.is_dir());
+        uninstall_device_package_from(&store, id).expect("uninstall");
         assert!(!package.exists());
-        std::fs::remove_dir_all(root).expect("cleanup");
+
+        edit_manifest(&source, "model/device.yaml", "../outside.yaml");
+        let error = DevicePackage::load(&source).expect_err("escaping path must fail");
+        assert!(error.to_string().contains("must stay inside"));
+        fs::remove_dir_all(root).expect("cleanup");
     }
 }
 

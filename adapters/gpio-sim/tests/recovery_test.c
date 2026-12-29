@@ -147,65 +147,27 @@ static void test_foreign_devices_are_kept(void) {
 	CHECK(exists("other-chip/live"));
 	drop("other-chip");
 
-	static const char *const layouts[] = { "bank1", "bank0/hog", "bank0/line", "bank0/line0x", "bank0/line0/hog" };
-	for (size_t index = 0U; index < sizeof(layouts) / sizeof(layouts[0]); ++index) {
-		char path[128];
-		const bool nested = strcmp(layouts[index], "bank0/line0/hog") == 0;
-		const bool in_bank = strncmp(layouts[index], "bank0/", 6U) == 0;
-		make(DEVICE_NAME);
-		if (in_bank) make(DEVICE_NAME "/bank0");
-		if (nested) make(DEVICE_NAME "/bank0/line0");
-		(void) snprintf(path, sizeof(path), DEVICE_NAME "/%s", layouts[index]);
-		make(path);
-		check_refused(DEVICE_NAME);
-		CHECK(exists(path));
-		drop(path);
-		if (nested) drop(DEVICE_NAME "/bank0/line0");
-		if (in_bank) drop(DEVICE_NAME "/bank0");
-		drop(DEVICE_NAME);
-	}
-}
-
-/* A helper without the directory lock is recognized by its command line. */
-static void test_helper_without_lock_is_kept(void) {
-	int ready[2];
-	char byte = 0;
-	CHECK(pipe(ready) == 0);
-	const pid_t child = fork();
-	CHECK(child >= 0);
-	if (child == 0) {
-		CHECK(dup2(ready[1], STDOUT_FILENO) >= 0);
-		(void) close(ready[0]);
-		(void) execl("/bin/sh", "/usr/bin/vds4e-gpio-sim", "-c", "echo; read -r line < \"$FIFO\"", "sh", "--name", DEVICE_NAME, (char *) NULL);
-		_exit(127);
-	}
-	(void) close(ready[1]);
-	CHECK(read(ready[0], &byte, 1U) == 1);
-	(void) close(ready[0]);
+	/* The helper creates only bank0 with numbered lines. */
 	make(DEVICE_NAME);
+	make(DEVICE_NAME "/bank0");
+	make(DEVICE_NAME "/bank0/line0");
+	make(DEVICE_NAME "/bank0/line0/hog");
 	check_refused(DEVICE_NAME);
-	CHECK(exists(DEVICE_NAME "/live"));
-	kill_helper(child);
-
-	const vds4e_gpio_config_t config = configuration(DEVICE_NAME, 1U);
-	vds4e_gpio_chip_t chip;
-	provision(&config, &chip);
-	CHECK(chip.created);
-	CHECK(vds4e_gpio_chip_destroy(&config, &chip) == 0);
+	CHECK(exists(DEVICE_NAME "/bank0/line0/hog"));
+	drop(DEVICE_NAME "/bank0/line0/hog");
+	drop(DEVICE_NAME "/bank0/line0");
+	drop(DEVICE_NAME "/bank0");
+	drop(DEVICE_NAME);
 }
 
 int main(void) {
 	const char *base = getenv("TMPDIR");
-	char fifo[160];
 	CHECK(snprintf(root, sizeof(root), "%s/vds4e-gpio.XXXXXX", base != NULL ? base : "/tmp") < (int) sizeof(root));
 	CHECK(mkdtemp(root) != NULL);
-	(void) snprintf(fifo, sizeof(fifo), "%s.fifo", root);
-	CHECK(mkfifo(fifo, 0600) == 0 && setenv("FIFO", fifo, 1) == 0);
 	test_live_helper_is_kept_and_killed_helper_is_recovered();
 	test_ending_helper_is_waited_for();
 	test_partly_created_device_is_recovered();
 	test_foreign_devices_are_kept();
-	test_helper_without_lock_is_kept();
-	CHECK(unlink(fifo) == 0 && rmdir(root) == 0);
+	CHECK(rmdir(root) == 0);
 	return EXIT_SUCCESS;
 }

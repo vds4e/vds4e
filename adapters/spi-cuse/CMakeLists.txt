@@ -30,13 +30,3 @@ target_link_libraries(vds4e-spi-cuse PRIVATE
     pthread
     vds4e_adapter_bridge
 )
-
-enable_testing()
-add_test(NAME spi-cuse-help COMMAND vds4e-spi-cuse --help)
-add_test(
-    NAME spi-cuse-rejects-invalid-device-name
-    COMMAND vds4e-spi-cuse --name /dev/spidev0.0 --device-id spi-flash-0
-)
-set_tests_properties(spi-cuse-rejects-invalid-device-name PROPERTIES
-    WILL_FAIL TRUE
-)

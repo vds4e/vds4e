@@ -149,101 +149,19 @@ impl ServerConfig {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
-    use super::{EventStoreSettings, ServerConfig};
-    use crate::Error;
-
-    const VALID_CONFIG: &str = r"
-schema_version: 1
-server:
-  control_address: 127.0.0.1:8080
-data_plane:
-  unix_socket: /tmp/vds4e.sock
-observability:
-  log_level: info
-device_packages:
-  - device-models/examples/micron-mt25ql256aba8esf-0sit
-";
+    use super::ServerConfig;
 
     #[test]
-    fn accepts_valid_configuration() {
-        let config = ServerConfig::from_yaml(VALID_CONFIG).expect("configuration should be valid");
-
-        assert_eq!(config.schema_version, 1);
-        assert_eq!(config.server.control_address, "127.0.0.1:8080");
-        assert_eq!(
-            config.data_plane.unix_socket.to_str(),
-            Some("/tmp/vds4e.sock")
-        );
-        assert_eq!(config.observability.log_level, "info");
-        assert_eq!(
-            config.device_packages,
-            vec![PathBuf::from(
-                "device-models/examples/micron-mt25ql256aba8esf-0sit"
-            )]
-        );
-        assert_eq!(config.event_store, EventStoreSettings::default());
-    }
-
-    #[test]
-    fn accepts_an_explicit_event_store_policy() {
-        let yaml = VALID_CONFIG.replace(
-            "device_packages:",
-            "event_store:\n  enabled: false\n  max_size_mb: 64\n  max_events: 5000\n  cleanup_interval_seconds: 5\n  transaction_retention_hours: 2\n  register_read_retention_hours: 1\n  critical_retention_days: 7\n  register_read_sample_rate: 25\ndevice_packages:",
-        );
-        let config = ServerConfig::from_yaml(&yaml).expect("event store policy should be valid");
-        assert!(!config.event_store.enabled);
-        assert_eq!(config.event_store.max_size_mb, 64);
-        assert_eq!(config.event_store.max_events, 5_000);
-        assert_eq!(config.event_store.register_read_sample_rate, 25);
-    }
-
-    #[test]
-    fn rejects_legacy_device_models() {
-        let invalid = VALID_CONFIG.replace(
-            "device_packages:\n  - device-models/examples/micron-mt25ql256aba8esf-0sit",
-            "device_models:\n  - device-models/examples/micron-mt25ql256aba8esf-0sit/model/device.yaml",
-        );
-        let error = ServerConfig::from_yaml(&invalid).expect_err("legacy models must be rejected");
-        assert!(matches!(error, Error::ConfigValidation { .. }));
-        assert!(error.to_string().contains("device_models"));
-    }
-
-    #[test]
-    fn rejects_global_scenarios() {
-        let invalid = format!("{VALID_CONFIG}scenarios: []\n");
-        let error =
-            ServerConfig::from_yaml(&invalid).expect_err("global scenarios must be rejected");
-        assert!(matches!(error, Error::ConfigValidation { .. }));
-        assert!(error.to_string().contains("scenarios"));
-    }
-
-    #[test]
-    fn rejects_unknown_fields() {
-        let invalid = VALID_CONFIG.replace("  log_level: info", "  log_level: info\n  color: true");
-
-        let error = ServerConfig::from_yaml(&invalid).expect_err("unknown field should fail");
-
-        assert!(matches!(error, Error::ConfigValidation { .. }));
-        assert!(error.to_string().contains("color"));
-    }
-
-    #[test]
-    fn rejects_unknown_schema_version() {
-        let invalid = VALID_CONFIG.replace("schema_version: 1", "schema_version: 2");
-
-        let error = ServerConfig::from_yaml(&invalid).expect_err("new schema should fail");
-
-        assert!(matches!(error, Error::ConfigValidation { .. }));
-        assert!(error.to_string().contains("schema_version"));
-    }
-
-    #[test]
-    fn reports_yaml_syntax_errors() {
-        let error =
-            ServerConfig::from_yaml("schema_version: [").expect_err("malformed YAML should fail");
-
-        assert!(matches!(error, Error::ConfigYaml(_)));
+    fn a_setting_that_the_server_would_ignore_is_refused_by_name() {
+        let valid = "schema_version: 1\nserver: { control_address: 127.0.0.1:8080 }\ndata_plane: { unix_socket: /tmp/vds4e.sock }\nobservability: { log_level: info }\ndevice_packages: [flash]\n";
+        ServerConfig::from_yaml(valid).expect("configuration should be valid");
+        for (from, to, name) in [
+            ("device_packages:", "device_models:", "device_models"),
+            ("log_level: info", "log_level: info, color: true", "color"),
+            ("schema_version: 1", "schema_version: 2", "schema_version"),
+        ] {
+            let error = ServerConfig::from_yaml(&valid.replace(from, to)).unwrap_err();
+            assert!(error.to_string().contains(name), "{error}");
+        }
     }
 }

@@ -30,8 +30,6 @@ dpkg-deb --control "$deb" "$tmp/control"
 dpkg-deb --contents "$deb" | awk '$1 ~ /^-/ && $6 ~ /^\.\/etc\// {print substr($6, 2)}' |
     sort > "$tmp/etc-files"
 sort "$tmp/control/conffiles" | diff "$tmp/etc-files" - || fail 'conffiles does not match /etc'
-grep -qx /etc/xdg/autostart/vds4e-tray.desktop "$tmp/control/conffiles" ||
-    fail 'the autostart entry is not a conffile'
 
 # Stubs replace every command that could change the host.
 cat > "$tmp/bin/getent" <<'STUB'

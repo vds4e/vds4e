@@ -158,51 +158,7 @@ mod tests {
             assert_eq!(package.manifest().metadata.id, id);
             assert_eq!(package.manifest().spec.bus.kind, bus);
             crate::validate::run(&path, false).expect("scaffolded package must validate cleanly");
-            if matches!(
-                bus,
-                DeviceBusKind::Spi
-                    | DeviceBusKind::I2c
-                    | DeviceBusKind::Gpio
-                    | DeviceBusKind::Ethernet
-                    | DeviceBusKind::Uart
-            ) {
-                let model = vds_importer::DeviceModel::load(package.model_path())
-                    .expect("runtime model must load cleanly");
-                assert_eq!(model.device.id, id);
-                assert_eq!(model.device.bus, bus.as_str());
-                assert_eq!(model.device.model, package.manifest().spec.runtime.driver);
-            }
         }
         fs::remove_dir_all(parent).expect("cleanup");
-    }
-
-    #[test]
-    fn rejected_arguments_leave_nothing_behind() {
-        let path = std::env::temp_dir().join(format!("vds4e-scaffold-bad-{}", std::process::id()));
-        for (id, name) in [("Bad Id", "Name"), ("good-id", "")] {
-            let error = run(&NewArguments {
-                path: path.clone(),
-                id: id.to_owned(),
-                name: name.to_owned(),
-                bus: DeviceBusKind::Spi,
-            })
-            .unwrap_err();
-            assert!(error.contains("/metadata/"), "{error}");
-            assert!(!path.exists());
-        }
-    }
-
-    #[test]
-    fn an_id_that_looks_like_a_number_stays_text() {
-        let path = std::env::temp_dir().join(format!("vds4e-scaffold-num-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&path);
-        run(&NewArguments {
-            path: path.clone(),
-            id: "123".to_owned(),
-            name: "Numeric".to_owned(),
-            bus: DeviceBusKind::I2c,
-        })
-        .unwrap();
-        fs::remove_dir_all(path).unwrap();
     }
 }

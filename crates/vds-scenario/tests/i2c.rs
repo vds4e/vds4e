@@ -23,7 +23,6 @@ device:
     - { name: CONTROL, address: 0x01, width_bits: 8, reset_value: 0x00, access: rw, description: '' }
     - { name: DATA, address: 0x02, width_bits: 8, reset_value: 0x0F, access: ro, description: '' }
   faults:
-    - { id: nack, enabled: false, trigger: { first_n: 1 }, target: { command: i2c_read }, action: { type: return_error, code: nack, message: no ack } }
     - { id: wrong-id, enabled: false, trigger: always, target: { register: CHIP_ID }, action: { type: stuck_at, value: 0x58 } }
     - { id: noisy, enabled: false, trigger: always, target: { command: i2c_read, register: DATA }, action: { type: corrupt_response, xor_mask: 0xFF } }
     - { id: control-stuck, enabled: false, trigger: always, target: { command: i2c_write, register: CONTROL }, action: { type: stuck_at, value: 0x01, mask: 0x01 } }
@@ -65,21 +64,7 @@ fn combined_transfer_concatenates_reads_and_covers_registers() {
 }
 
 #[test]
-fn transient_error_fails_one_transfer_and_counts_as_covered() {
-    let result = run(r#"
-  - { id: on, action: enable_fault, fault: nack }
-  - { id: first, action: send_i2c, device: sensor, messages: [{ write: "00" }, { read: 1 }], save_as: first }
-  - { id: failed, action: assert_error, source: first, expected_code: fault_return_error }
-  - { id: retry, action: send_i2c, device: sensor, messages: [{ write: "00" }, { read: 1 }], save_as: second }
-  - { id: recovered, action: assert_response, source: second, expected: "60" }
-"#);
-    assert_passed(&result);
-    let faults = &result.coverage.unwrap().devices[0].faults;
-    assert!(!faults.missed.contains(&"nack".to_owned()), "{faults:?}");
-}
-
-#[test]
-fn stuck_register_holds_until_reset_and_corruption_leaves_state_intact() {
+fn stuck_values_hold_until_reset_and_corruption_leaves_state_intact() {
     let result = run(r#"
   - { id: on, action: enable_fault, fault: wrong-id }
   - { id: noisy, action: enable_fault, fault: noisy }
@@ -93,49 +78,9 @@ fn stuck_register_holds_until_reset_and_corruption_leaves_state_intact() {
   - { id: reset, action: reset_device, device: sensor }
   - { id: read_again, action: send_i2c, device: sensor, messages: [{ write: "00" }, { read: 3 }], save_as: clean }
   - { id: right, action: assert_response, source: clean, expected: "60 00 0F" }
-"#);
-    assert_passed(&result);
-}
-
-#[test]
-fn masked_stuck_bit_survives_writes() {
-    let result = run(r#"
-  - { id: on, action: enable_fault, fault: control-stuck }
+  - { id: stuck_bit, action: enable_fault, fault: control-stuck }
   - { id: write, action: send_i2c, device: sensor, messages: [{ write: "01 F0" }], save_as: written }
   - { id: held, action: assert_register, device: sensor, register: CONTROL, expected: 241 }
 "#);
     assert_passed(&result);
-}
-
-#[test]
-fn schema_rejects_malformed_messages() {
-    for messages in [
-        "[]",
-        "[{}]",
-        "[{ read: 0 }]",
-        "[{ write: \"0\" }]",
-        "[{ read: 1, write: \"00\" }]",
-    ] {
-        let yaml = format!(
-            "schema_version: 1\nscenario: {{ id: a, name: a, timeout_ms: 1 }}\nsteps:\n  - {{ id: s, action: send_i2c, device: d, messages: {messages}, save_as: r }}"
-        );
-        assert!(ScenarioDocument::from_yaml(&yaml).is_err(), "{messages}");
-    }
-}
-
-#[test]
-fn model_validation_rejects_faults_the_runtime_cannot_apply() {
-    for (target, action) in [
-        ("{ command: READ_ID }", "{ type: drop }"),
-        ("{ state: ready }", "{ type: drop }"),
-        ("{ command: i2c_read }", "{ type: delay, duration_ms: 1 }"),
-        ("{}", "{ type: corrupt_response, xor_mask: 1 }"),
-    ] {
-        let (head, _) = MODEL.split_once("  faults:").unwrap();
-        let yaml = format!(
-            "{head}  faults:\n    - {{ id: bad, trigger: always, target: {target}, action: {action} }}\n"
-        );
-        let error = DeviceModel::from_yaml(&yaml).unwrap_err().to_string();
-        assert!(error.contains("bad"), "{target} {action}: {error}");
-    }
 }

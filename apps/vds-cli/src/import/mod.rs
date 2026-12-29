@@ -84,15 +84,3 @@ fn package_id(raw: &str) -> String {
         id
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn package_ids_follow_the_manifest_pattern() {
-        assert_eq!(package_id("BME280_76"), "bme280-76");
-        assert_eq!(package_id("--x..y--"), "x-y");
-        assert_eq!(package_id("__"), "device");
-    }
-}

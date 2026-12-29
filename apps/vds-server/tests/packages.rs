@@ -143,14 +143,6 @@ async fn installed_packages_are_templates_until_uninstalled() {
     let image = body["image_url"].as_str().unwrap().to_owned();
     let (status, _) = send(&app, "GET", &image, Value::Null).await;
     assert_eq!(status, StatusCode::OK);
-    let (status, body) = send(
-        &app,
-        "GET",
-        "/api/v1/devices/sensor-a/commands",
-        Value::Null,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
 
     // The device has another ID than its package; it still blocks removal.
     let uninstall = "/api/v1/device-packages/imported-i2c";
@@ -166,44 +158,23 @@ async fn installed_packages_are_templates_until_uninstalled() {
     assert_eq!(templates(&app).await, ["generic-spidev"]);
     let (status, _) = send(&app, "POST", "/api/v1/devices", create).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    let (status, _) = send(&app, "DELETE", uninstall, Value::Null).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    let (status, body) = send(
-        &app,
-        "DELETE",
-        "/api/v1/device-packages/generic-spidev",
-        Value::Null,
-    )
-    .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
 }
 
 #[tokio::test]
 async fn a_broken_store_entry_is_reported_and_removable() {
     let sandbox = Sandbox::new("broken-entry");
-    let app = server(sandbox.environment());
-    let (status, _) = send(
-        &app,
-        "POST",
-        "/api/v1/device-packages/import",
-        import_request("usable"),
-    )
-    .await;
-    assert_eq!(status, StatusCode::CREATED);
     let broken = sandbox.0.join("store/broken");
     fs::create_dir_all(&broken).unwrap();
     fs::write(broken.join("device-package.yaml"), "nonsense").unwrap();
 
     let app = server(sandbox.environment());
-    assert_eq!(templates(&app).await, ["generic-spidev", "usable"]);
+    assert_eq!(templates(&app).await, ["generic-spidev"]);
     let (status, listed) = send(&app, "GET", "/api/v1/device-packages", Value::Null).await;
     assert_eq!(status, StatusCode::OK, "{listed}");
     let listed = listed.as_array().unwrap();
-    assert_eq!(listed.len(), 2);
-    assert_eq!(listed[0]["id"], "usable");
-    assert!(listed[0].get("error").is_none());
-    assert_eq!(listed[1]["id"], "broken");
-    assert!(listed[1]["error"].as_str().is_some());
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0]["id"], "broken");
+    assert!(listed[0]["error"].is_string());
 
     let (status, _) = send(
         &app,

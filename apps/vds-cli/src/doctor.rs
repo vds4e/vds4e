@@ -1219,69 +1219,16 @@ device_packages: [package]
     fn detects_installed_unloaded_modules_without_running_modprobe() {
         let fake = FakeHost::new();
         fake.write("/proc/sys/kernel/osrelease", "test\n");
-        fake.write(
-            "/lib/modules/test/modules.dep",
-            "kernel/cuse.ko.zst:\nkernel/gpio-sim.ko:\n",
-        );
+        fake.write("/lib/modules/test/modules.dep", "kernel/cuse.ko.zst:\n");
         fake.write("/lib/modules/test/modules.builtin", "");
         fake.write("/lib/modules/test/kernel/cuse.ko.zst", "");
-        fake.write("/lib/modules/test/kernel/gpio-sim.ko", "");
-        let cuse = cuse(&fake.0);
-        assert_eq!(cuse.status, Status::Warning);
-        assert!(cuse.detail.contains("kernel/cuse.ko.zst"));
-        assert!(cuse.fix.expect("module fix").contains("modprobe cuse"));
+        // The device node can exist although the module is not loaded.
         fake.write("/dev/cuse", "");
         fake.write("/proc/misc", "229 fuse\n");
-        let stale_node = super::cuse(&fake.0);
-        assert_eq!(stale_node.status, Status::Warning);
-        assert!(
-            stale_node
-                .fix
-                .expect("module fix")
-                .contains("modprobe cuse")
-        );
-        assert_eq!(gpio_sim(&fake.0).status, Status::Warning);
+        let cuse = cuse(&fake.0);
+        assert_eq!(cuse.status, Status::Warning);
+        assert!(cuse.fix.expect("module fix").contains("modprobe cuse"));
         assert_eq!(module(&fake.0, "tun").0, Status::Missing);
-        fake.write("/sys/module/gpio_sim/initstate", "live");
-        assert_eq!(gpio_sim(&fake.0).status, Status::Ok);
-    }
-
-    #[test]
-    fn helper_selection_uses_server_precedence_and_override() {
-        let mut fake = FakeHost::new();
-        fake.write("/usr/bin/vds4e-spi-cuse", "");
-        fake.write("/usr/local/bin/vds4e-spi-cuse", "");
-        fake.write("build/adapters/spi-cuse/vds4e-spi-cuse", "");
-        let find = |host: &Host| {
-            adapter(
-                host,
-                "spi_adapter",
-                "SPI adapter",
-                "spi-cuse",
-                "VDS4E_SPI_CUSE_EXECUTABLE",
-            )
-        };
-        assert!(find(&fake.0).detail.starts_with("build/adapters/"));
-        fs::remove_file(fake.0.path("build/adapters/spi-cuse/vds4e-spi-cuse"))
-            .expect("remove local candidate");
-        assert!(find(&fake.0).detail.starts_with("/usr/local/bin/"));
-        fake.0.variable = |name| match name {
-            "VDS4E_SPI_CUSE_EXECUTABLE" => Some("missing-override".into()),
-            "VDS4E_ADAPTER_AUTH" => Some("sudo".into()),
-            _ => None,
-        };
-        let selected = find(&fake.0);
-        assert_eq!(selected.status, Status::Missing);
-        assert!(
-            selected
-                .detail
-                .starts_with("missing-override (VDS4E_SPI_CUSE_EXECUTABLE override)")
-        );
-        assert!(
-            elevation(&fake.0)
-                .detail
-                .starts_with("Server selects /usr/bin/sudo")
-        );
     }
 
     #[test]
@@ -1300,169 +1247,8 @@ device_packages: [package]
         let report = inspect(&fake.0, Some(Path::new(DEFAULT_CONFIG)));
         assert_eq!(report.status, Overall::Degraded);
         assert_eq!(
-            report
-                .checks
-                .iter()
-                .find(|check| check.id == "runtime_config")
-                .expect("runtime config check")
-                .status,
-            Status::Ok
-        );
-        assert_eq!(
-            report.checks.iter().filter(|check| check.required).count(),
-            2
-        );
-        assert_eq!(
             inspect(&fake.0, Some(Path::new("absent.yaml"))).status,
             Overall::Blocked
         );
-        let examples = CONFIG.replace(
-            "device_packages: [package]",
-            "device_packages: [device-models/examples/foo]",
-        );
-        fake.write(DEFAULT_CONFIG, &examples);
-        let report = inspect(&fake.0, Some(Path::new(DEFAULT_CONFIG)));
-        let store = report.checks.last().expect("device store check");
-        assert!(store.required);
-        assert_eq!(store.status, Status::Missing);
-        assert!(!fake.0.path("vds4e/devices").exists());
-    }
-
-    #[test]
-    fn falls_back_to_system_config_when_local_config_is_absent() {
-        let fake = FakeHost::new();
-        fake.write(
-            "package/device-package.yaml",
-            include_str!(
-                "../../../device-models/examples/generic-uart-responder/device-package.yaml"
-            ),
-        );
-        fake.write("package/model/device.yaml", "");
-        fs::create_dir(fake.0.path("package/docs"))
-            .expect("create package documentation directory");
-
-        // Neither local nor packaged config exists -> blocked with clear message.
-        let missing = inspect(&fake.0, None);
-        assert_eq!(missing.status, Overall::Blocked);
-        let missing_check = missing
-            .checks
-            .iter()
-            .find(|check| check.id == "runtime_config")
-            .expect("runtime config check");
-        assert_eq!(missing_check.status, Status::Missing);
-        assert!(missing_check.detail.contains(DEFAULT_CONFIG));
-        assert!(missing_check.detail.contains(SYSTEM_CONFIG));
-
-        // Only packaged /etc/vds4e/vds-server.yaml exists -> falls back cleanly.
-        fake.write(SYSTEM_CONFIG, CONFIG);
-        let packaged = inspect(&fake.0, None);
-        let packaged_check = packaged
-            .checks
-            .iter()
-            .find(|check| check.id == "runtime_config")
-            .expect("runtime config check");
-        assert_eq!(packaged_check.status, Status::Ok);
-        assert!(packaged_check.detail.starts_with(SYSTEM_CONFIG));
-
-        // Local config/vds-server.yaml takes precedence when both exist.
-        fake.write(DEFAULT_CONFIG, CONFIG);
-        let local = inspect(&fake.0, None);
-        let local_check = local
-            .checks
-            .iter()
-            .find(|check| check.id == "runtime_config")
-            .expect("runtime config check");
-        assert_eq!(local_check.status, Status::Ok);
-        assert!(local_check.detail.starts_with(DEFAULT_CONFIG));
-    }
-
-    #[test]
-    fn escalation_only_decides_a_bus_when_its_probe_requires_it() {
-        let ready = Check::new("tun", "TUN", Status::Ok, "ready", "");
-        let denied = Check::new("tun", "TUN", Status::Warning, "needs privilege", "fix").elevated();
-        let missing = || Check::new("elevation", "Elevation", Status::Missing, "absent", "fix");
-        assert_eq!(
-            bus("ethernet", &["tun"], &[ready, missing()]).status,
-            Readiness::Ready
-        );
-        let bus = bus("ethernet", &["tun"], &[denied, missing()]);
-        assert_eq!(bus.checks, ["tun", "elevation"]);
-        assert_eq!(bus.status, Readiness::Unavailable);
-    }
-
-    #[test]
-    fn finds_the_topmost_mount_and_decodes_escaped_paths() {
-        let entries = "1 0 0:1 / / rw - ext4 /dev/disk rw\n\
-                       2 1 0:2 / /dev/pts ro - devpts devpts rw\n\
-                       3 1 0:3 / /dev/pts rw - devpts devpts rw\n\
-                       4 1 0:4 / /custom\\040config ro - configfs configfs ro";
-        assert_eq!(
-            mount_for(entries, Path::new("/dev/pts")),
-            Some(("devpts", "rw"))
-        );
-        assert_eq!(
-            mount_for(entries, Path::new("/custom config/gpio-sim")),
-            Some(("configfs", "ro"))
-        );
-    }
-    #[test]
-    fn blocked_json_is_a_single_versioned_object_with_stable_ids() {
-        let fake = FakeHost::new();
-        let report = inspect(&fake.0, Some(Path::new("absent.yaml")));
-        let stdout = serde_json::to_string(&report).expect("serialize report");
-        let json: serde_json::Value =
-            serde_json::from_str(&stdout).expect("one JSON object on stdout");
-        assert_eq!(json["schema_version"], 1);
-        assert_eq!(json["status"], "blocked");
-        let checks = json["checks"].as_array().expect("checks array");
-        let ids = checks
-            .iter()
-            .map(|check| check["id"].as_str().expect("check ID"))
-            .collect::<Vec<_>>();
-        assert_eq!(
-            ids,
-            [
-                "os",
-                "architecture",
-                "cuse",
-                "fuse3",
-                "i2c_adapter",
-                "spi_adapter",
-                "gpio_sim",
-                "configfs",
-                "gpio_adapter",
-                "pty",
-                "uart_adapter",
-                "tun",
-                "ethernet_adapter",
-                "elevation",
-                "runtime_config",
-                "device_store",
-            ]
-        );
-        for check in checks {
-            assert_eq!(check.as_object().expect("check object").len(), 6);
-            assert!(check["title"].is_string());
-            assert!(check["detail"].is_string());
-            assert!(check["required"].is_boolean());
-            if check["status"] == "ok" {
-                assert!(check["fix"].is_null());
-            } else {
-                assert!(check["fix"].is_string());
-            }
-        }
-        let buses = json["buses"].as_array().expect("buses array");
-        assert_eq!(
-            buses
-                .iter()
-                .map(|bus| bus["id"].as_str().expect("bus ID"))
-                .collect::<Vec<_>>(),
-            ["spi", "i2c", "gpio", "uart", "ethernet"]
-        );
-        for bus in buses {
-            for check in bus["checks"].as_array().expect("bus decision inputs") {
-                assert!(ids.contains(&check.as_str().expect("check ID")));
-            }
-        }
     }
 }

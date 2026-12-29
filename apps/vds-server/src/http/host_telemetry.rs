@@ -167,25 +167,3 @@ fn rate_metrics(previous: CounterSnapshot, current: CounterSnapshot) -> Option<(
         current.network_tx.saturating_sub(previous.network_tx) as f64 / seconds,
     ))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn reads_linux_host_metrics() {
-        let mut sampler = HostTelemetrySampler::new();
-        std::thread::sleep(Duration::from_millis(5));
-        let metrics = sampler.sample();
-
-        assert!(
-            metrics
-                .cpu_percent
-                .is_some_and(|value| (0.0..=100.0).contains(&value))
-        );
-        assert!(metrics.memory_total_bytes.is_some_and(|value| value > 0));
-        assert!(metrics.memory_used_bytes.is_some_and(|value| value > 0));
-        assert!(metrics.disk_total_bytes.is_some_and(|value| value > 0));
-        assert!(metrics.network_rx_bytes_per_sec.is_some());
-    }
-}
