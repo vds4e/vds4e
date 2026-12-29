@@ -29,3 +29,4 @@ update `VDS4E_ARCHITECTURE.md` before implementing the change.
 - [0018: Let timing nodes start states](0018-let-timing-nodes-start-states.md)
 - [0019: Run device events at their deadline](0019-run-device-events-at-their-deadline.md)
 - [0020: Send events on I2C register writes](0020-send-events-on-i2c-register-writes.md)
+- [0021: Expose VDS4E control plane and authoring workflows through MCP](0021-expose-vds4e-through-mcp.md)

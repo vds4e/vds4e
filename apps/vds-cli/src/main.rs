@@ -8,6 +8,7 @@ mod config;
 mod doctor;
 mod http;
 mod import;
+mod mcp;
 mod oci;
 mod package;
 mod scaffold;
@@ -61,6 +62,7 @@ async fn run(command: Command) -> Result<ExitCode, String> {
             command: Some(ImportCommand::Svd(arguments)),
         } => import::svd::run(&arguments)?,
         Command::Adapter(arguments) => adapter::run(&arguments)?,
+        Command::Mcp(arguments) => mcp::run(&arguments).await?,
     }
     Ok(ExitCode::SUCCESS)
 }

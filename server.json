@@ -1,0 +1,32 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
+  "name": "io.github.vds4e/vds4e",
+  "title": "VDS4E — Virtual Device Simulator for Embedded Linux",
+  "description": "Control virtual SPI, I2C, GPIO, UART and Ethernet peripherals, inspect registers, inject faults, and run headless Embedded Linux test scenarios.",
+  "version": "0.3.0",
+  "websiteUrl": "https://vds4e.dev",
+  "repository": {
+    "url": "https://github.com/vds4e/vds4e",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@vds4e/mcp-server",
+      "version": "0.3.0",
+      "transport": {
+        "type": "stdio"
+      }
+    },
+    {
+      "registryType": "oci",
+      "registryBaseUrl": "https://ghcr.io",
+      "identifier": "ghcr.io/vds4e/vds4e-mcp",
+      "version": "0.3.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

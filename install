@@ -25,6 +25,7 @@ fi
 required_outputs=(
   "$ROOT_DIR/build/rust/release/vds-server"
   "$ROOT_DIR/build/rust/release/vds-cli"
+  "$ROOT_DIR/build/rust/release/vds-mcp"
   "$ROOT_DIR/build/web/index.html"
   "$ADAPTER_BUILD_DIR/spi-cuse/vds4e-spi-cuse"
   "$ADAPTER_BUILD_DIR/i2c-cuse/vds4e-i2c-cuse"
@@ -66,6 +67,8 @@ install_file 0755 "$ROOT_DIR/build/rust/release/vds-server" \
   "$INSTALL_ROOT/bin/vds-server"
 install_file 0755 "$ROOT_DIR/build/rust/release/vds-cli" \
   "$INSTALL_ROOT/bin/vds-cli"
+install_file 0755 "$ROOT_DIR/build/rust/release/vds-mcp" \
+  "$INSTALL_ROOT/bin/vds-mcp"
 install_file 0755 "$ROOT_DIR/packaging/vds4e" \
   "$INSTALL_ROOT/bin/vds4e"
 install_file 0755 "$ADAPTER_BUILD_DIR/spi-cuse/vds4e-spi-cuse" \

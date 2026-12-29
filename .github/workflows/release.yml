@@ -94,6 +94,7 @@ jobs:
           command -v vds4e
           command -v vds-server
           command -v vds-cli
+          command -v vds-mcp
           test -x /usr/bin/vds4e-spi-cuse
           test -x /usr/bin/vds4e-i2c-cuse
           test -x /usr/bin/vds4e-gpio-sim
@@ -105,6 +106,7 @@ jobs:
           vds4e --help >/dev/null
           vds-server --help >/dev/null
           vds-cli --help >/dev/null
+          vds-mcp --help >/dev/null
           bme280_read --self-test
           gpio_tool -h >/dev/null 2>&1
 

@@ -1828,6 +1828,7 @@ dependencies = [
  "tokio",
  "vds-core",
  "vds-importer",
+ "vds-mcp",
  "vds-protocol",
  "vds-scenario",
  "vds-server",
@@ -1878,6 +1879,29 @@ dependencies = [
  "thiserror",
  "vds-device-model",
  "vds-registers",
+]
+
+[[package]]
+name = "vds-mcp"
+version = "0.3.0"
+dependencies = [
+ "axum",
+ "clap",
+ "futures-util",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "thiserror",
+ "tokio",
+ "tokio-tungstenite 0.30.0",
+ "tracing",
+ "tracing-subscriber",
+ "vds-core",
+ "vds-device-model",
+ "vds-events",
+ "vds-importer",
+ "vds-scenario",
+ "vds-server",
 ]
 
 [[package]]

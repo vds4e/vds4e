@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use clap::{Args, CommandFactory as _, Parser, Subcommand, builder::NonEmptyStringValueParser};
 use vds_core::device_package::DeviceBusKind;
 
-use crate::{adapter, doctor, oci::OciReference, spi};
+use crate::{adapter, doctor, mcp, oci::OciReference, spi};
 
 /// Develop and test embedded Linux applications against virtual devices.
 #[derive(Debug, Parser)]
@@ -45,6 +45,8 @@ pub enum Command {
     },
     /// Manage the host adapters of a running server
     Adapter(adapter::Arguments),
+    /// Run a Model Context Protocol (MCP) stdio server for AI agents
+    Mcp(mcp::Arguments),
 }
 
 #[derive(Debug, Subcommand)]

@@ -1,0 +1,34 @@
+{
+  "name": "@vds4e/mcp-server",
+  "version": "0.3.0",
+  "mcpName": "io.github.vds4e/vds4e",
+  "description": "Model Context Protocol (MCP) server for VDS4E virtual Embedded Linux peripherals",
+  "license": "Apache-2.0",
+  "bin": {
+    "vds-mcp": "./bin/vds-mcp.js"
+  },
+  "files": [
+    "bin/",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/vds4e/vds4e.git",
+    "directory": "packaging/mcp-npm"
+  },
+  "homepage": "https://vds4e.dev",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "embedded-linux",
+    "spi",
+    "i2c",
+    "gpio",
+    "uart",
+    "simulator",
+    "vds4e"
+  ]
+}

@@ -22,7 +22,7 @@ need more detail than the project README.
 | Write a scenario | [Scenario format](development/scenario-format.md) |
 | Work with one bus | [SPI](guides/spi.md), [I²C](guides/i2c.md), [GPIO](guides/gpio.md), [UART](guides/uart.md), [Ethernet TAP](guides/ethernet.md) |
 | Connect device signals to GPIO | [Topology guide](guides/topology.md) |
-| Automate or control the server | [Control-plane API](guides/api.md) |
+| Automate or control the server | [Control-plane API](guides/api.md), [MCP server](guides/mcp.md) |
 | Publish results to CI | [JUnit export](development/junit-export.md), [Scenario coverage](development/scenario-coverage.md) |
 
 ## Author and contribute
