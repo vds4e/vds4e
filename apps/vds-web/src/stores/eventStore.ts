@@ -7,6 +7,8 @@ const MAX_EVENTS = 5_000
 interface EventState {
   events: DomainEvent[]
   lastEventId: number
+  /** The server's ID sequence that `lastEventId` belongs to; empty when unknown. */
+  streamId: string
   connectionStatus: EventConnectionStatus
   reconnectAttempt: number
   selectedEventId: number | null
@@ -18,8 +20,9 @@ interface EventState {
   acceptEvents: (events: DomainEvent[]) => void
   setConnection: (status: EventConnectionStatus, reconnectAttempt?: number) => void
   selectEvent: (eventId: number | null) => void
-  /** Forgets all events, because the server counts from `resumeEventId` again. */
-  restartEvents: (resumeEventId: number) => void
+  setStreamId: (streamId: string) => void
+  /** Forgets all events, because the server counts from `resumeEventId` in another stream. */
+  restartEvents: (resumeEventId: number, streamId?: string) => void
   markResyncRequired: () => void
   clearResyncRequired: () => void
   reset: () => void
@@ -28,6 +31,7 @@ interface EventState {
 const initialState = {
   events: [] as DomainEvent[],
   lastEventId: 0,
+  streamId: '',
   connectionStatus: 'disconnected' as EventConnectionStatus,
   reconnectAttempt: 0,
   selectedEventId: null as number | null,
@@ -53,8 +57,9 @@ export const useEventStore = create<EventState>((set) => ({
   setConnection: (connectionStatus, reconnectAttempt = 0) =>
     set({ connectionStatus, reconnectAttempt }),
   selectEvent: (selectedEventId) => set({ selectedEventId }),
-  restartEvents: (resumeEventId) =>
-    set((state) => ({ events: [], lastEventId: resumeEventId - 1, selectedEventId: null, restartCount: state.restartCount + 1 })),
+  setStreamId: (streamId) => set({ streamId }),
+  restartEvents: (resumeEventId, streamId = '') =>
+    set((state) => ({ events: [], lastEventId: resumeEventId - 1, streamId, selectedEventId: null, restartCount: state.restartCount + 1 })),
   markResyncRequired: () =>
     set((state) => ({ resyncRequired: true, resyncCount: state.resyncCount + 1 })),
   clearResyncRequired: () => set({ resyncRequired: false }),

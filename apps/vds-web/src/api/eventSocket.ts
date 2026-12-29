@@ -11,14 +11,28 @@ interface SocketLike {
 /** Tells that events after the cursor are missing, or that the event IDs restarted. */
 export interface ResyncNotice {
   after_event_id: number
-  /** First event that follows; not above `after_event_id` when the IDs restarted. */
+  /** First event that follows. */
   resume_event_id: number
+  /** Only sent when the IDs restarted: the stream that `resume_event_id` belongs to. */
+  stream_id?: string
 }
 
+/** The position of a client: an event ID only has a meaning within its stream. */
+export interface EventCursor {
+  lastEventId: number
+  /** Empty until the server has named its stream. */
+  streamId: string
+}
+
+/** A server that does not know stream IDs shows a restart only by an ID that is not above the cursor. */
+export const idsRestarted = (notice: ResyncNotice) =>
+  notice.stream_id !== undefined || notice.resume_event_id <= notice.after_event_id
+
 interface EventStreamOptions {
-  getCursor: () => number
+  getCursor: () => EventCursor
   onEvent: (event: DomainEvent) => void
   onStatus: (status: EventConnectionStatus, attempt: number) => void
+  onStreamId?: (streamId: string) => void
   onResyncRequired?: (notice: ResyncNotice) => void
   createSocket?: (url: string) => SocketLike
   schedule?: (callback: () => void, delayMs: number) => ReturnType<typeof setTimeout>
@@ -31,12 +45,13 @@ export interface EventStreamController {
   stop: () => void
 }
 
-export function buildEventSocketUrl(cursor: number, location: Pick<Location, 'protocol' | 'host'>) {
+export function buildEventSocketUrl(cursor: EventCursor, location: Pick<Location, 'protocol' | 'host'>) {
   const configured = import.meta.env.VITE_WS_ROOT as string | undefined
   const root =
     configured ?? `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/api/v1/events`
   const url = new URL(root)
-  url.searchParams.set('after_event_id', String(cursor))
+  url.searchParams.set('after_event_id', String(cursor.lastEventId))
+  url.searchParams.set('stream_id', cursor.streamId)
   return url.toString()
 }
 
@@ -61,11 +76,15 @@ export function createEventStream(options: EventStreamOptions): EventStreamContr
       options.onStatus('connected', 0)
     }
     currentSocket.onmessage = (message: MessageEvent<string>) => {
-      let payload: DomainEvent | DomainEvent[] | { resync_required: ResyncNotice }
+      let payload: DomainEvent | DomainEvent[] | { resync_required: ResyncNotice } | { event_stream: { stream_id: string } }
       try {
         payload = JSON.parse(message.data) as typeof payload
       } catch (error) {
         console.warn('Ignored a malformed event stream message', error)
+        return
+      }
+      if (!Array.isArray(payload) && 'event_stream' in payload) {
+        options.onStreamId?.(payload.event_stream.stream_id)
         return
       }
       // Events are missing or their IDs restarted; the listener brings the views up to date.

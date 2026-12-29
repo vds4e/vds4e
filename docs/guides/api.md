@@ -363,7 +363,7 @@ The server sends JSON arrays containing up to 256 domain events, batching for
 up to roughly 20 ms. Each event contains:
 
 - `event_id`: increasing event ID; it starts at 1 again with the server when the
-  event store is disabled;
+  event store is disabled (see [Event ID restarts](#event-id-restarts));
 - `event_type`;
 - `timestamp_virtual_ns`;
 - `timestamp_wall_ns`;
@@ -420,13 +420,58 @@ The next messages resume from the oldest event still available. Clients that
 need a complete current view should refresh relevant REST snapshots after a
 resync notice.
 
-The server sends the same notice when the cursor is newer than its newest event,
-for example after a restart with the event store disabled. `resume_event_id` is
-then not greater than `after_event_id`: the IDs have restarted. The client must
-drop its cursor and the IDs it remembers, and continue with
-`resume_event_id - 1` as its cursor. Otherwise it takes the new events for old
-ones. A restart cannot be detected this way once the new IDs have reached the
-cursor.
+### Event ID restarts
+
+Event IDs restart when the server restarts with the event store disabled, or
+when the store file was deleted or replaced. To notice this, name the stream
+that the cursor belongs to. A new client sends an empty `stream_id`:
+
+```text
+ws://127.0.0.1:8080/api/v1/events?stream_id=
+```
+
+The first message is then the ID of the current stream, an opaque string:
+
+```json
+{ "event_stream": { "stream_id": "9f2c51d07ab3e846" } }
+```
+
+Remember it and send it with the cursor on every reconnect:
+
+```text
+ws://127.0.0.1:8080/api/v1/events?after_event_id=1234&stream_id=9f2c51d07ab3e846
+```
+
+If the stream is still the same, the connection starts with the same message.
+Otherwise it starts with a resynchronization notice that contains the new
+`stream_id`, and continues with the oldest event still available:
+
+```json
+{
+  "resync_required": {
+    "after_event_id": 1234,
+    "resume_event_id": 1,
+    "stream_id": "03be77c1f5a2904d"
+  }
+}
+```
+
+A `stream_id` in the notice always means that the IDs have restarted, even if
+`resume_event_id` is above `after_event_id`. The client must drop its cursor and
+the IDs it remembers, and store the new `stream_id` together with
+`resume_event_id - 1` as its cursor. A cursor above 0 with an empty `stream_id`
+gets this notice too, because the server cannot tell where the cursor is from.
+
+The stream ID is kept in the event store and survives a normal server restart.
+It also changes when the server did not stop cleanly, because the newest events
+may be missing from the store and their IDs are then used again. A store that is
+replaced by an older copy of itself keeps its stream ID; the server cannot
+notice that.
+
+Without the `stream_id` parameter, the server sends neither the stream message
+nor the additional field. It then reports a restart only when the cursor is newer
+than its newest event: `resume_event_id` is not greater than `after_event_id`. A
+restart goes unnoticed once the new IDs have reached the cursor.
 
 The socket responds to WebSocket Ping frames with Pong. Other incoming payloads
 are ignored; the stream is server-to-client observability, not a transaction

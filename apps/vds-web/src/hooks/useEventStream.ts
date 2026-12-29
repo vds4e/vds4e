@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 
-import { createEventStream } from '../api/eventSocket'
+import { createEventStream, idsRestarted } from '../api/eventSocket'
 import { queryKeys } from '../api/queries'
 import { useEventStore } from '../stores/eventStore'
 import { useRunStore } from '../stores/runStore'
@@ -69,19 +69,20 @@ export function useEventStream() {
     }
 
     const controller = createEventStream({
-      getCursor: () => useEventStore.getState().lastEventId,
+      getCursor: () => useEventStore.getState(),
       onEvent: (event) => {
         eventBatch.push(event)
         storeTimer ??= setTimeout(flushEvents, 50)
       },
       onStatus: (status, attempt) => useEventStore.getState().setConnection(status, attempt),
+      onStreamId: (streamId) => useEventStore.getState().setStreamId(streamId),
       onResyncRequired: (notice) => {
-        if (notice.resume_event_id <= notice.after_event_id) {
+        if (idsRestarted(notice)) {
           // The waiting batch still has the old IDs; storing it would bring the old cursor back.
           eventBatch = []
           if (storeTimer) clearTimeout(storeTimer)
           storeTimer = undefined
-          useEventStore.getState().restartEvents(notice.resume_event_id)
+          useEventStore.getState().restartEvents(notice.resume_event_id, notice.stream_id)
         }
         useEventStore.getState().markResyncRequired()
         void queryClient.invalidateQueries()

@@ -1,7 +1,8 @@
 //! Non-blocking in-memory event distribution and replay.
 
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::{HashSet, VecDeque, hash_map::RandomState},
+    hash::BuildHasher,
     path::Path,
     sync::{
         Arc, Mutex,
@@ -12,7 +13,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use tokio::sync::broadcast;
 
 use crate::{DomainEvent, EventDraft, EventType};
@@ -58,7 +59,8 @@ struct PersistedEvent {
 
 enum PersistenceMessage {
     Event(PersistedEvent),
-    Shutdown,
+    /// Carries the last assigned event ID, also when that event was dropped.
+    Shutdown(u64),
 }
 
 #[derive(Default)]
@@ -85,6 +87,7 @@ impl PersistenceStatus {
 struct PersistenceWorker {
     sender: SyncSender<PersistenceMessage>,
     handle: Mutex<Option<JoinHandle<()>>>,
+    last_event_id: AtomicU64,
     health: Arc<PersistenceHealth>,
 }
 
@@ -110,18 +113,81 @@ fn write_batch(
                     event.event_json
                 ])?;
             }
-            transaction.execute(
-                "INSERT INTO event_store_meta(key, value) VALUES ('last_event_id', ?1)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                [i64::try_from(event.event_id).unwrap_or(i64::MAX)],
+            write_meta(
+                &transaction,
+                "last_event_id",
+                i64::try_from(event.event_id).unwrap_or(i64::MAX),
             )?;
         }
     }
     transaction.commit()
 }
 
+fn write_meta(connection: &Connection, key: &str, value: i64) -> Result<(), rusqlite::Error> {
+    connection
+        .prepare_cached(
+            "INSERT INTO event_store_meta(key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        )?
+        .execute(params![key, value])?;
+    Ok(())
+}
+
+fn read_meta(connection: &Connection, key: &str) -> Result<Option<i64>, rusqlite::Error> {
+    connection
+        .query_row(
+            "SELECT value FROM event_store_meta WHERE key = ?1",
+            [key],
+            |row| row.get(0),
+        )
+        .optional()
+}
+
+/// Marks the store as closed after its last assigned event ID.
+fn close_store(connection: &mut Connection, last_event_id: u64) -> Result<(), rusqlite::Error> {
+    let last_event_id = i64::try_from(last_event_id).unwrap_or(i64::MAX);
+    let transaction = connection.transaction()?;
+    write_meta(&transaction, "last_event_id", last_event_id)?;
+    write_meta(&transaction, "closed_at_event_id", last_event_id)?;
+    transaction.commit()
+}
+
+/// Returns the stored stream ID, or stores a new one when event IDs could be
+/// used twice: a store that was not closed may have lost its newest events.
+fn open_stream(connection: &mut Connection, last_event_id: u64) -> Result<i64, rusqlite::Error> {
+    // The mark must be gone from the disk before the first new event is sent.
+    connection.execute_batch("PRAGMA synchronous=FULL;")?;
+    let transaction = connection.transaction()?;
+    let closed_at = read_meta(&transaction, "closed_at_event_id")?;
+    let continues = closed_at.is_some_and(|id| u64::try_from(id) == Ok(last_event_id));
+    let stream_id = match read_meta(&transaction, "stream_id")? {
+        Some(stream_id) if continues => stream_id,
+        _ => {
+            let stream_id = random_stream_id();
+            write_meta(&transaction, "stream_id", stream_id)?;
+            stream_id
+        }
+    };
+    transaction.execute(
+        "DELETE FROM event_store_meta WHERE key = 'closed_at_event_id'",
+        [],
+    )?;
+    transaction.commit()?;
+    connection.execute_batch("PRAGMA synchronous=NORMAL;")?;
+    Ok(stream_id)
+}
+
+/// The standard library seeds each `RandomState` from the operating system.
+fn random_stream_id() -> i64 {
+    RandomState::new().hash_one(SystemTime::now()).cast_signed()
+}
+
+fn format_stream_id(stream_id: i64) -> String {
+    format!("{stream_id:016x}")
+}
+
 impl PersistenceWorker {
-    fn start(connection: Connection, policy: EventPersistencePolicy) -> Self {
+    fn start(connection: Connection, policy: EventPersistencePolicy, last_event_id: u64) -> Self {
         let (sender, receiver) = mpsc::sync_channel(PERSISTENCE_QUEUE_CAPACITY);
         let health = Arc::new(PersistenceHealth::default());
         let worker_health = Arc::clone(&health);
@@ -132,16 +198,17 @@ impl PersistenceWorker {
                 let mut pending = Vec::with_capacity(PERSISTENCE_BATCH_SIZE);
                 let mut last_cleanup = std::time::Instant::now();
                 loop {
-                    let mut shutdown = false;
+                    let mut shutdown = None;
                     match receiver.recv() {
                         Ok(PersistenceMessage::Event(event)) => pending.push(event),
-                        Ok(PersistenceMessage::Shutdown) | Err(_) => shutdown = true,
+                        Ok(PersistenceMessage::Shutdown(last_id)) => shutdown = Some(last_id),
+                        Err(_) => break,
                     }
                     while pending.len() < PERSISTENCE_BATCH_SIZE {
                         match receiver.try_recv() {
                             Ok(PersistenceMessage::Event(event)) => pending.push(event),
-                            Ok(PersistenceMessage::Shutdown) => {
-                                shutdown = true;
+                            Ok(PersistenceMessage::Shutdown(last_id)) => {
+                                shutdown = Some(last_id);
                                 break;
                             }
                             Err(_) => break,
@@ -165,7 +232,10 @@ impl PersistenceWorker {
                         }
                         last_cleanup = std::time::Instant::now();
                     }
-                    if shutdown {
+                    if let Some(last_id) = shutdown {
+                        if let Err(error) = close_store(&mut connection, last_id) {
+                            tracing_stderr(&format!("closing the event store failed: {error}"));
+                        }
                         break;
                     }
                 }
@@ -174,12 +244,14 @@ impl PersistenceWorker {
         Self {
             sender,
             handle: Mutex::new(Some(handle)),
+            last_event_id: AtomicU64::new(last_event_id),
             health,
         }
     }
 
     /// Queues one event without ever blocking; overflow is counted and dropped.
     fn persist(&self, event: &DomainEvent) {
+        self.last_event_id.store(event.event_id, Ordering::Relaxed);
         let Ok(event_json) = serde_json::to_string(event) else {
             self.health.dropped_events.fetch_add(1, Ordering::Relaxed);
             return;
@@ -326,7 +398,10 @@ fn cleanup_events(
 
 impl Drop for PersistenceWorker {
     fn drop(&mut self) {
-        let _ = self.sender.send(PersistenceMessage::Shutdown);
+        let last_event_id = self.last_event_id.load(Ordering::Relaxed);
+        let _ = self
+            .sender
+            .send(PersistenceMessage::Shutdown(last_event_id));
         if let Some(handle) = self
             .handle
             .lock()
@@ -362,6 +437,7 @@ impl EventFilter {
 }
 
 pub struct EventBus {
+    stream_id: String,
     next_id: AtomicU64,
     capacity: usize,
     events: Arc<Mutex<VecDeque<Arc<DomainEvent>>>>,
@@ -383,6 +459,7 @@ impl EventBus {
         );
         let (sender, _) = broadcast::channel(subscriber_capacity);
         Self {
+            stream_id: format_stream_id(random_stream_id()),
             next_id: AtomicU64::new(1),
             capacity,
             events: Arc::new(Mutex::new(VecDeque::with_capacity(capacity))),
@@ -429,7 +506,7 @@ impl EventBus {
             subscriber_capacity > 0,
             "subscriber capacity must be positive"
         );
-        let connection = Connection::open(path)?;
+        let mut connection = Connection::open(path)?;
         connection.execute_batch(
             "PRAGMA journal_mode=WAL;
              PRAGMA synchronous=NORMAL;
@@ -474,12 +551,18 @@ impl EventBus {
         let next_id = maximum_id.saturating_add(1);
         let (sender, _) = broadcast::channel(subscriber_capacity);
         drop(statement);
+        // Without the stored ID every client resyncs, which is always safe.
+        let stream_id = open_stream(&mut connection, maximum_id).unwrap_or_else(|error| {
+            tracing_stderr(&format!("event stream ID is not stored: {error}"));
+            random_stream_id()
+        });
         Ok(Self {
+            stream_id: format_stream_id(stream_id),
             next_id: AtomicU64::new(next_id),
             capacity,
             events: Arc::new(Mutex::new(restored.into_iter().map(Arc::new).collect())),
             sender,
-            persistence: Some(PersistenceWorker::start(connection, policy)),
+            persistence: Some(PersistenceWorker::start(connection, policy, maximum_id)),
         })
     }
 
@@ -523,6 +606,13 @@ impl EventBus {
             .map_or_else(PersistenceStatus::default, PersistenceWorker::status)
     }
 
+    /// Identifies the event ID sequence. It changes whenever the IDs restart, and
+    /// stays the same while they continue in a store that was closed properly.
+    #[must_use]
+    pub fn stream_id(&self) -> &str {
+        &self.stream_id
+    }
+
     #[must_use]
     pub fn events_after(&self, event_id: u64) -> Vec<Arc<DomainEvent>> {
         self.events
@@ -544,10 +634,29 @@ impl EventBus {
         self.subscribe_filtered(after_event_id, EventFilter::default())
     }
 
+    /// Like [`Self::subscribe_from`], for a consumer that knows the stream of its
+    /// cursor. Any other stream reports a gap with `ids_restarted`. An empty
+    /// `stream_id` stands for an unknown stream, which only a new consumer may have.
+    #[must_use]
+    pub fn subscribe_in_stream(&self, stream_id: &str, after_event_id: u64) -> EventSubscription {
+        let new_consumer = stream_id.is_empty() && after_event_id == 0;
+        let other_stream = stream_id != self.stream_id && !new_consumer;
+        self.subscribe(after_event_id, other_stream, EventFilter::default())
+    }
+
     #[must_use]
     pub fn subscribe_filtered(
         &self,
         after_event_id: u64,
+        filter: EventFilter,
+    ) -> EventSubscription {
+        self.subscribe(after_event_id, false, filter)
+    }
+
+    fn subscribe(
+        &self,
+        after_event_id: u64,
+        other_stream: bool,
         filter: EventFilter,
     ) -> EventSubscription {
         let receiver = self.sender.subscribe();
@@ -559,12 +668,13 @@ impl EventBus {
         let next_id = self.next_id.load(Ordering::Relaxed);
         // An empty ring can also mean that the store deleted all events.
         let resume_event_id = ring.front().map_or(next_id, |event| event.event_id);
-        let (last_event_id, gap) = if after_event_id >= next_id {
-            let gap = (after_event_id > 0).then_some(EventGap {
+        let (last_event_id, gap) = if other_stream || after_event_id >= next_id {
+            let gap = EventGap {
                 after_event_id,
                 resume_event_id,
-            });
-            (resume_event_id.saturating_sub(1), gap)
+                ids_restarted: true,
+            };
+            (resume_event_id.saturating_sub(1), Some(gap))
         } else {
             let gap = gap_before(resume_event_id, after_event_id).filter(|_| after_event_id > 0);
             (after_event_id, gap)
@@ -597,9 +707,10 @@ impl Default for EventBus {
 pub struct EventGap {
     /// Last event ID the consumer saw before the break.
     pub after_event_id: u64,
-    /// First event ID the consumer will receive next. Not above `after_event_id`
-    /// when the IDs have restarted.
+    /// First event ID the consumer will receive next.
     pub resume_event_id: u64,
+    /// The cursor belongs to another ID sequence, so the two IDs are unrelated.
+    pub ids_restarted: bool,
 }
 
 /// The missing events between `after_event_id` and the oldest available event.
@@ -607,6 +718,7 @@ fn gap_before(resume_event_id: u64, after_event_id: u64) -> Option<EventGap> {
     (resume_event_id > after_event_id.saturating_add(1)).then_some(EventGap {
         after_event_id,
         resume_event_id,
+        ids_restarted: false,
     })
 }
 
@@ -828,7 +940,8 @@ mod tests {
             restored.subscribe_from(5).take_gap(),
             Some(EventGap {
                 after_event_id: 5,
-                resume_event_id: 11
+                resume_event_id: 11,
+                ids_restarted: false
             })
         );
         assert!(restored.subscribe_from(10).take_gap().is_none());
@@ -912,7 +1025,8 @@ mod tests {
             bus.subscribe_from(2).take_gap(),
             Some(EventGap {
                 after_event_id: 2,
-                resume_event_id: 6
+                resume_event_id: 6,
+                ids_restarted: false
             })
         );
         // The next event is still retained, and a new client missed nothing.
@@ -929,7 +1043,8 @@ mod tests {
             early.take_gap(),
             Some(EventGap {
                 after_event_id: 100,
-                resume_event_id: 1
+                resume_event_id: 1,
+                ids_restarted: true
             })
         );
         let _ = bus.publish(draft(0));
@@ -945,7 +1060,8 @@ mod tests {
             late.take_gap(),
             Some(EventGap {
                 after_event_id: 6,
-                resume_event_id: 3
+                resume_event_id: 3,
+                ids_restarted: true
             })
         );
         let _ = bus.publish(draft(5));
@@ -956,6 +1072,127 @@ mod tests {
         // The newest event itself is a valid cursor.
         assert!(bus.subscribe_from(6).take_gap().is_none());
         assert!(EventBus::new(3, 8).subscribe_from(0).take_gap().is_none());
+    }
+
+    fn stream_id_after(path: &Path, last_event_id: u64) -> String {
+        let bus = EventBus::persistent(path, 8, 8).expect("store should open");
+        assert_eq!(bus.publish(draft(0)).event_id, last_event_id + 1);
+        bus.stream_id().to_owned()
+    }
+
+    #[tokio::test]
+    async fn a_cursor_from_another_stream_resumes_at_the_oldest_event() {
+        let bus = EventBus::new(3, 8);
+        for value in 0..8 {
+            let _ = bus.publish(draft(value));
+        }
+        // The cursor is valid by number, also when it is below the oldest event.
+        for (stream_id, after_event_id) in [("other", 7), ("other", 2), ("other", 0), ("", 7)] {
+            let mut subscription = bus.subscribe_in_stream(stream_id, after_event_id);
+            assert_eq!(
+                subscription.take_gap(),
+                Some(EventGap {
+                    after_event_id,
+                    resume_event_id: 6,
+                    ids_restarted: true
+                })
+            );
+            assert_eq!(subscription.recv().await.unwrap().event_id, 6);
+        }
+        assert!(bus.subscribe_in_stream("", 0).take_gap().is_none());
+
+        let mut known = bus.subscribe_in_stream(bus.stream_id(), 7);
+        assert!(known.take_gap().is_none());
+        assert_eq!(known.recv().await.unwrap().event_id, 8);
+        let gap = bus.subscribe_in_stream(bus.stream_id(), 2).take_gap();
+        assert!(gap.is_some_and(|gap| !gap.ids_restarted));
+    }
+
+    #[test]
+    fn the_stream_id_lives_as_long_as_the_event_ids_continue() {
+        assert_ne!(
+            EventBus::default().stream_id(),
+            EventBus::default().stream_id()
+        );
+
+        let path = temporary_store("stream");
+        let first = stream_id_after(&path, 0);
+        assert_eq!(stream_id_after(&path, 1), first);
+        assert_eq!(stream_id_after(&path, 2), first);
+
+        remove_temporary_store(&path);
+        assert_ne!(stream_id_after(&path, 0), first);
+        remove_temporary_store(&path);
+    }
+
+    #[test]
+    fn a_store_from_an_older_version_gets_a_stream_id() {
+        let path = temporary_store("legacy");
+        let _ = stream_id_after(&path, 0);
+        Connection::open(&path)
+            .and_then(|store| {
+                store.execute(
+                    "DELETE FROM event_store_meta WHERE key != 'last_event_id'",
+                    [],
+                )
+            })
+            .expect("the stream ID should be deletable");
+        let added = stream_id_after(&path, 1);
+        assert_eq!(stream_id_after(&path, 2), added);
+        remove_temporary_store(&path);
+    }
+
+    #[test]
+    fn a_store_that_refuses_the_stream_id_still_opens() {
+        let path = temporary_store("refused");
+        let first = stream_id_after(&path, 0);
+        Connection::open(&path)
+            .and_then(|store| {
+                store.execute_batch(
+                    "CREATE TRIGGER refuse BEFORE DELETE ON event_store_meta
+                     BEGIN SELECT RAISE(ABORT, 'refused'); END",
+                )
+            })
+            .expect("trigger should be accepted");
+        let bus = EventBus::persistent(&path, 8, 8).expect("store should open");
+        assert_ne!(bus.stream_id(), first);
+        assert_eq!(bus.publish(draft(2)).event_id, 2);
+        drop(bus);
+        remove_temporary_store(&path);
+    }
+
+    #[test]
+    fn a_store_that_was_not_closed_gets_a_new_stream_id() {
+        let path = temporary_store("crash");
+        let first = stream_id_after(&path, 0);
+        // The copy looks like the store after a crash: open, without the newest event.
+        let copy = temporary_store("crash-copy");
+        let running = EventBus::persistent(&path, 8, 8).expect("store should open");
+        assert_eq!(running.stream_id(), first);
+        Connection::open(&path)
+            .and_then(|store| store.execute("VACUUM INTO ?1", [copy.to_string_lossy()]))
+            .expect("store should be copied");
+        let _ = running.publish(draft(1));
+        assert_ne!(stream_id_after(&copy, 1), first);
+        drop(running);
+        remove_temporary_store(&path);
+        remove_temporary_store(&copy);
+    }
+
+    #[test]
+    fn ids_of_dropped_events_are_not_used_again() {
+        let path = temporary_store("dropped-tail");
+        let bus = EventBus::persistent(&path, 8, 8).expect("store should open");
+        let stream_id = bus.stream_id().to_owned();
+        // A second connection takes ID 1, so the write of the bus fails.
+        Connection::open(&path)
+            .and_then(|store| store.execute("INSERT INTO domain_events VALUES (1, 0, '', '')", []))
+            .expect("row should be insertable");
+        let _ = bus.publish(draft(1));
+        let _ = bus.publish(draft(2));
+        drop(bus);
+        assert_eq!(stream_id_after(&path, 2), stream_id);
+        remove_temporary_store(&path);
     }
 
     #[tokio::test]
@@ -970,7 +1207,8 @@ mod tests {
             slow.take_gap(),
             Some(EventGap {
                 after_event_id: 0,
-                resume_event_id: 6
+                resume_event_id: 6,
+                ids_restarted: false
             })
         );
         assert_eq!(slow.recv().await.unwrap().event_id, 7);

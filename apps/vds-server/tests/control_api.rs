@@ -973,6 +973,101 @@ async fn websocket_resyncs_a_cursor_from_an_earlier_server_run() {
 }
 
 #[tokio::test]
+async fn websocket_reports_a_restart_that_the_cursor_cannot_show() {
+    let mut state = state();
+    state.events = Arc::new(EventBus::new(4, 8));
+    let events = Arc::clone(&state.events);
+    for _ in 0..10 {
+        let _ = events.publish(reset_event("new run"));
+    }
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, router(state)).await.unwrap();
+    });
+    // The first two messages for a query, with event batches cut down to their IDs.
+    let start = async |query: String| {
+        let url = format!("ws://{address}/api/v1/events?{query}");
+        let (mut socket, _) = tokio_tungstenite::connect_async(url).await.unwrap();
+        let mut messages = Vec::new();
+        while messages.len() < 2 {
+            let message = tokio::time::timeout(Duration::from_millis(500), socket.next()).await;
+            let Ok(Some(Ok(Message::Text(text)))) = message else {
+                break;
+            };
+            messages.push(match serde_json::from_str(&text).unwrap() {
+                serde_json::Value::Array(batch) => batch
+                    .iter()
+                    .map(|event| event["event_id"].clone())
+                    .collect(),
+                other => other,
+            });
+        }
+        serde_json::Value::Array(messages)
+    };
+    let stream_id = events.stream_id();
+    let hello = serde_json::json!({ "event_stream": { "stream_id": stream_id } });
+    let restart = |after_event_id: u64| {
+        serde_json::json!([
+            { "resync_required": {
+                "after_event_id": after_event_id,
+                "resume_event_id": 7,
+                "stream_id": stream_id,
+            } },
+            [7, 8, 9, 10]
+        ])
+    };
+
+    // The new IDs have passed the cursor, which can also be below the oldest event.
+    assert_eq!(
+        start("after_event_id=8&stream_id=old".into()).await,
+        restart(8)
+    );
+    assert_eq!(
+        start("after_event_id=2&stream_id=old".into()).await,
+        restart(2)
+    );
+    assert_eq!(
+        start("after_event_id=8&stream_id=".into()).await,
+        restart(8)
+    );
+    assert_eq!(
+        start("after_event_id=50&stream_id=".into()).await,
+        restart(50)
+    );
+
+    assert_eq!(
+        start("stream_id=".into()).await,
+        serde_json::json!([hello, [7, 8, 9, 10]])
+    );
+    assert_eq!(
+        start(format!("after_event_id=8&stream_id={stream_id}")).await,
+        serde_json::json!([hello, [9, 10]])
+    );
+    assert_eq!(
+        start(format!("after_event_id=2&stream_id={stream_id}")).await,
+        serde_json::json!([
+            hello,
+            { "resync_required": { "after_event_id": 2, "resume_event_id": 7 } }
+        ])
+    );
+
+    // A client that does not name a stream gets no new message or field.
+    assert_eq!(
+        start("after_event_id=8".into()).await,
+        serde_json::json!([[9, 10]])
+    );
+    assert_eq!(
+        start("after_event_id=50".into()).await,
+        serde_json::json!([
+            { "resync_required": { "after_event_id": 50, "resume_event_id": 7 } },
+            [7, 8, 9, 10]
+        ])
+    );
+    server.abort();
+}
+
+#[tokio::test]
 async fn websocket_reports_a_gap_between_the_events_around_it() {
     let mut state = state();
     state.events = Arc::new(EventBus::new(4, 2));

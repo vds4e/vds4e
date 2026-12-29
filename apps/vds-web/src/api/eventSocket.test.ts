@@ -35,7 +35,7 @@ describe('event stream reconnect', () => {
     let cursor = 7
     const onEvent = vi.fn((event: DomainEvent) => { cursor = event.event_id })
     const stream = createEventStream({
-      getCursor: () => cursor,
+      getCursor: () => ({ lastEventId: cursor, streamId: 'run/a' }),
       onEvent,
       onStatus: (status, attempt) => statuses.push([status, attempt]),
       createSocket: (url) => {
@@ -52,7 +52,7 @@ describe('event stream reconnect', () => {
     })
 
     stream.start()
-    expect(urls[0]).toContain('after_event_id=7')
+    expect(urls[0]).toMatch(/\?after_event_id=7&stream_id=run%2Fa$/)
     sockets[0].emit('open')
     sockets[0].emit('message', { data: JSON.stringify(domainEvent) } as MessageEvent<string>)
     expect(onEvent).toHaveBeenCalledWith(domainEvent)
@@ -74,7 +74,7 @@ describe('event stream reconnect', () => {
     const onEvent = vi.fn()
     const onResyncRequired = vi.fn()
     const stream = createEventStream({
-      getCursor: () => 12,
+      getCursor: () => ({ lastEventId: 12, streamId: '' }),
       onEvent,
       onStatus: vi.fn(),
       onResyncRequired,

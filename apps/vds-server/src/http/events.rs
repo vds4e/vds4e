@@ -9,15 +9,15 @@ use vds_events::{DomainEvent, EventGap};
 #[derive(Deserialize, Default)]
 pub(super) struct EventsQuery {
     after_event_id: Option<u64>,
+    /// Stream that the cursor belongs to; empty when the client does not know it.
+    stream_id: Option<String>,
 }
 pub(super) async fn events(
     State(state): State<ApiState>,
     Query(query): Query<EventsQuery>,
     ws: WebSocketUpgrade,
 ) -> Response {
-    ws.on_upgrade(move |socket| {
-        event_socket(socket, state.events, query.after_event_id.unwrap_or(0))
-    })
+    ws.on_upgrade(move |socket| event_socket(socket, state.events, query))
 }
 
 /// Sends a batch of events. Returns `false` when the client is gone.
@@ -29,23 +29,52 @@ async fn send_batch(socket: &mut WebSocket, batch: &[Arc<DomainEvent>]) -> bool 
     socket.send(Message::Text(json.into())).await.is_ok()
 }
 
-/// Tells the client about a gap. Returns `false` when the client is gone.
-async fn send_gap_notice(socket: &mut WebSocket, gap: EventGap) -> bool {
-    let notice = serde_json::json!({ "resync_required": {
-        "after_event_id": gap.after_event_id,
-        "resume_event_id": gap.resume_event_id,
-    }});
+async fn send_json(socket: &mut WebSocket, message: &serde_json::Value) -> bool {
     socket
-        .send(Message::Text(notice.to_string().into()))
+        .send(Message::Text(message.to_string().into()))
         .await
         .is_ok()
 }
 
-async fn event_socket(mut socket: WebSocket, events: Arc<EventBus>, after_event_id: u64) {
-    let mut subscription = events.subscribe_from(after_event_id);
+fn gap_notice(gap: EventGap) -> serde_json::Value {
+    serde_json::json!({ "resync_required": {
+        "after_event_id": gap.after_event_id,
+        "resume_event_id": gap.resume_event_id,
+    }})
+}
+
+/// Tells the client about a gap. Returns `false` when the client is gone.
+async fn send_gap_notice(socket: &mut WebSocket, gap: EventGap) -> bool {
+    send_json(socket, &gap_notice(gap)).await
+}
+
+async fn event_socket(mut socket: WebSocket, events: Arc<EventBus>, query: EventsQuery) {
+    let after_event_id = query.after_event_id.unwrap_or(0);
+    let mut subscription = match &query.stream_id {
+        Some(stream_id) => events.subscribe_in_stream(stream_id, after_event_id),
+        None => events.subscribe_from(after_event_id),
+    };
     // A gap known at the start is reported even while no event follows.
-    if let Some(gap) = subscription.take_gap()
-        && !send_gap_notice(&mut socket, gap).await
+    let gap = subscription.take_gap();
+    let mut notice = gap.map(gap_notice);
+    if query.stream_id.is_some() {
+        let stream_id = events.stream_id();
+        match &mut notice {
+            // One message replaces stream and cursor, so a client that loses the
+            // connection never keeps the new stream with its old cursor.
+            Some(notice) if gap.is_some_and(|gap| gap.ids_restarted) => {
+                notice["resync_required"]["stream_id"] = stream_id.into();
+            }
+            _ => {
+                let hello = serde_json::json!({ "event_stream": { "stream_id": stream_id } });
+                if !send_json(&mut socket, &hello).await {
+                    return;
+                }
+            }
+        }
+    }
+    if let Some(notice) = &notice
+        && !send_json(&mut socket, notice).await
     {
         return;
     }
