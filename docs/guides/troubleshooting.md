@@ -115,15 +115,26 @@ Web UI:      127.0.0.1:4174
 Control API: 127.0.0.1:8080
 ```
 
-For the development UI, choose another port:
+`ss -ltnp 'sport = :8080'` shows the program that holds a port. Stop it, or
+choose other ports for the development workspace:
 
 ```shell
-VDS_WEB_PORT=4200 ./dev.sh
+VDS_WEB_PORT=4200 VDS_CONTROL_PORT=8090 ./dev.sh
 ```
 
-If the API port is occupied, stop the other workspace or change the server
-configuration rather than starting competing runtimes against the same adapter
-state.
+For an installed package:
+
+```shell
+vds4e --control-address 127.0.0.1:8090
+```
+
+For the systemd service, set `server.control_address` in
+`/etc/vds4e/vds-server.yaml` and run `sudo systemctl restart vds4e`. The service
+does not restart itself while the port is taken; `journalctl -u vds4e` names the
+address.
+
+Do not use a second port to run two servers at once: both would use the same
+adapter state.
 
 ## Adapter state looks stale after a restart
 

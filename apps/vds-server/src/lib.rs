@@ -175,8 +175,20 @@ pub async fn run_with_options(config: ServerConfig, allow_remote: bool) -> Resul
     serve(config).await
 }
 
+async fn bind_control_address(address: &str) -> Result<tokio::net::TcpListener, ServerError> {
+    tokio::net::TcpListener::bind(address)
+        .await
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::AddrInUse => ServerError::ControlAddressInUse(address.to_owned()),
+            _ => ServerError::Io(error),
+        })
+}
+
 #[allow(clippy::too_many_lines)]
 async fn serve(config: ServerConfig) -> Result<(), ServerError> {
+    // Bound first: a second server must not touch the event store or adapters.
+    let control_listener = bind_control_address(&config.server.control_address).await?;
+    let control_address = control_listener.local_addr()?;
     let clock: Arc<dyn SimulatorClock> = Arc::new(RealTimeClock::new());
     let registry = Arc::new(load_registry_with_clock(&config, Arc::clone(&clock))?);
     let event_store_path = std::env::var_os("HOME")
@@ -246,8 +258,6 @@ async fn serve(config: ServerConfig) -> Result<(), ServerError> {
     )
     .map_err(ServerError::Api)?;
     let adapters = Arc::clone(&api_state.adapters);
-    let control_listener = tokio::net::TcpListener::bind(&config.server.control_address).await?;
-    let control_address = control_listener.local_addr()?;
     let api = http::router(api_state);
     let http_server = async move { axum::serve(control_listener, api).await };
     tokio::pin!(http_server);
@@ -1422,6 +1432,11 @@ pub enum ServerError {
     #[error(transparent)]
     Device(#[from] DeviceError),
 
+    #[error(
+        "{0} is already used by another program; stop it, or choose another port with --control-address or server.control_address, for example 127.0.0.1:8090"
+    )]
+    ControlAddressInUse(String),
+
     #[error("refusing to replace non-socket path '{0}'")]
     UnsafeSocketPath(PathBuf),
 
@@ -1436,6 +1451,18 @@ pub enum ServerError {
 mod tests {
     use super::*;
     use vds_events::EventType;
+
+    #[tokio::test]
+    async fn an_occupied_control_address_names_the_address_and_the_option() {
+        let occupied = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = occupied.local_addr().unwrap().to_string();
+        let message = bind_control_address(&address)
+            .await
+            .expect_err("the address is occupied")
+            .to_string();
+        assert!(message.starts_with(&address), "{message}");
+        assert!(message.contains("--control-address"), "{message}");
+    }
 
     use vds_protocol::v1::{EthernetFrameRequest, GpioExchangeRequest};
 

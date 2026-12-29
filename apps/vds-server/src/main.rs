@@ -3,10 +3,15 @@ use std::{env, path::PathBuf, process::ExitCode};
 use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
 use vds_core::config::ServerConfig;
+use vds_server::ServerError;
+
+/// `EX_TEMPFAIL`; the systemd unit does not restart after it.
+const EXIT_ADDRESS_IN_USE: u8 = 75;
 
 #[derive(Debug)]
 struct Arguments {
     config: PathBuf,
+    control_address: Option<String>,
     check_config: bool,
     allow_remote: bool,
 }
@@ -14,6 +19,7 @@ struct Arguments {
 impl Arguments {
     fn parse() -> Result<Self, String> {
         let mut config = PathBuf::from("config/vds-server.yaml");
+        let mut control_address = None;
         let mut check_config = false;
         let mut allow_remote = false;
         let mut args = env::args().skip(1);
@@ -26,11 +32,17 @@ impl Arguments {
                         .map(PathBuf::from)
                         .ok_or_else(|| "--config requires a path".to_owned())?;
                 }
+                "--control-address" => {
+                    control_address = Some(args.next().ok_or_else(|| {
+                        "--control-address requires an address, for example 127.0.0.1:8090"
+                            .to_owned()
+                    })?);
+                }
                 "--check-config" => check_config = true,
                 "--allow-remote" => allow_remote = true,
                 "--help" | "-h" => {
                     println!(
-                        "vds-server\n\nUSAGE:\n    vds-server [--config PATH] [--check-config] [--allow-remote]"
+                        "vds-server\n\nUSAGE:\n    vds-server [--config PATH] [--control-address HOST:PORT] [--check-config] [--allow-remote]"
                     );
                     return Err(String::new());
                 }
@@ -40,6 +52,7 @@ impl Arguments {
 
         Ok(Self {
             config,
+            control_address,
             check_config,
             allow_remote,
         })
@@ -57,13 +70,17 @@ async fn main() -> ExitCode {
         }
     };
 
-    let config = match ServerConfig::load(&arguments.config) {
+    let mut config = match ServerConfig::load(&arguments.config) {
         Ok(config) => config,
         Err(error) => {
             eprintln!("error: {error}");
             return ExitCode::FAILURE;
         }
     };
+
+    if let Some(address) = arguments.control_address {
+        config.server.control_address = address;
+    }
 
     if let Err(error) = initialize_logging(&config.observability.log_level) {
         eprintln!("error: failed to initialize logging: {error}");
@@ -92,7 +109,10 @@ async fn main() -> ExitCode {
 
     if let Err(error) = vds_server::run_with_options(config, arguments.allow_remote).await {
         error!(component = "vds-server", %error, "server stopped with error");
-        return ExitCode::FAILURE;
+        return match error {
+            ServerError::ControlAddressInUse(_) => ExitCode::from(EXIT_ADDRESS_IN_USE),
+            _ => ExitCode::FAILURE,
+        };
     }
 
     ExitCode::SUCCESS

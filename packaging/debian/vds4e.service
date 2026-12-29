@@ -11,6 +11,8 @@ StateDirectory=vds4e
 WorkingDirectory=/var/lib/vds4e
 Restart=on-failure
 RestartSec=2
+# 75: the control address is used by another program. See the journal.
+RestartPreventExitStatus=75
 KillMode=mixed
 
 [Install]

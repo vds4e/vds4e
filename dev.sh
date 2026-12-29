@@ -6,7 +6,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WEB_DIR="$ROOT_DIR/apps/vds-web"
 WEB_PORT="${VDS_WEB_PORT:-4174}"
 WEB_HOST="${VDS_WEB_HOST:-0.0.0.0}"
-CONTROL_PORT=8080
+CONTROL_PORT="${VDS_CONTROL_PORT:-8080}"
 SPI_CUSE_BUILD_DIR="$ROOT_DIR/build/adapters/spi-cuse"
 SPI_CUSE_EXECUTABLE="$SPI_CUSE_BUILD_DIR/vds4e-spi-cuse"
 I2C_CUSE_BUILD_DIR="$ROOT_DIR/build/adapters/i2c-cuse"
@@ -88,7 +88,7 @@ fi
 
 if port_is_open "$CONTROL_PORT"; then
   echo "Control API port $CONTROL_PORT is already in use." >&2
-  echo "Stop the existing vds-server before starting dev.sh." >&2
+  echo "Stop the program that uses it or choose VDS_CONTROL_PORT=<port>." >&2
   exit 1
 fi
 
@@ -168,7 +168,8 @@ if [[ "${VDS4E_ADAPTER_AUTH:-pkexec}" == "sudo" ]]; then
     VDS4E_UART_PTY_EXECUTABLE="$UART_PTY_EXECUTABLE" \
     VDS4E_ETHERNET_TAP_EXECUTABLE="$ETHERNET_TAP_EXECUTABLE" \
     VDS4E_GPIO_SIM_EXECUTABLE="$GPIO_SIM_EXECUTABLE" \
-    "$ROOT_DIR/build/rust/debug/vds-server" --config config/vds-server.yaml &
+    "$ROOT_DIR/build/rust/debug/vds-server" --config config/vds-server.yaml \
+      --control-address "127.0.0.1:$CONTROL_PORT" &
   SERVER_PID=$!
 else
   setsid env \
@@ -177,14 +178,16 @@ else
     VDS4E_UART_PTY_EXECUTABLE="$UART_PTY_EXECUTABLE" \
     VDS4E_ETHERNET_TAP_EXECUTABLE="$ETHERNET_TAP_EXECUTABLE" \
     VDS4E_GPIO_SIM_EXECUTABLE="$GPIO_SIM_EXECUTABLE" \
-    cargo run -p vds-server -- --config config/vds-server.yaml &
+    cargo run -p vds-server -- --config config/vds-server.yaml \
+      --control-address "127.0.0.1:$CONTROL_PORT" &
   SERVER_PID=$!
   SERVER_OWN_PROCESS_GROUP=true
 fi
 
 wait_for_control_api
 
-setsid npm --prefix "$WEB_DIR" run dev -- --host "$WEB_HOST" --port "$WEB_PORT" --strictPort &
+VDS_API_PROXY_TARGET="http://127.0.0.1:$CONTROL_PORT" \
+  setsid npm --prefix "$WEB_DIR" run dev -- --host "$WEB_HOST" --port "$WEB_PORT" --strictPort &
 WEB_PID=$!
 
 echo
