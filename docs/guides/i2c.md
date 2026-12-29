@@ -3,7 +3,7 @@
 [Documentation](../README.md) · [Getting started](getting-started.md) · [Adapters](adapters.md) · [Device models](../device-models/README.md) · [Troubleshooting](troubleshooting.md)
 
 See [device-node permissions](spi.md#device-node-permissions) for who can open
-the node. With the packaged service, join the `vds4e` group. The supported ioctls and error codes are listed in the
+the node. The supported ioctls and error codes are listed in the
 [I2C adapter reference](../../adapters/i2c-cuse/README.md).
 
 ## Create `/dev/i2c-N`

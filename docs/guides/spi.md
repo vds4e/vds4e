@@ -10,13 +10,18 @@ server runs:
 | Server | Owner of the nodes |
 | --- | --- |
 | `run.sh`, `dev.sh`, or `vds4e` started by you | you and your primary group |
-| systemd service of the Debian package | `root` and the `vds4e` group |
+| systemd service of the Debian package | the user who installed the package with `sudo`, and the `vds4e` group |
 
 This applies to `/dev/spidevX.Y`, `/dev/i2c-N` and `/dev/gpiochipX`. The UART
 adapter needs no privileges when you start the server, and its `/dev/pts/N` is
 then an ordinary terminal of yours; in the service it follows the table.
 
-To use the devices of the service without `sudo`, join the group once:
+The installation stores that user in `/etc/default/vds4e`
+(`VDS4E_DEVICE_UID=1000`). Without this file, for example after an installation
+from a root shell, the nodes belong to `root` and the group. After a change, run
+`sudo systemctl restart vds4e`.
+
+Other users can use the devices without `sudo` after joining the group once:
 
 ```shell
 sudo usermod -aG vds4e "$USER"

@@ -4,7 +4,7 @@
 
 The [UART PTY adapter](../../adapters/uart-pty/README.md) creates a standard
 TTY endpoint. It belongs to you when you start the server yourself. With the
-packaged service it belongs to `root` and the `vds4e` group; see
+packaged service it belongs to the user who installed the package; see
 [device-node permissions](spi.md#device-node-permissions). Create a UART adapter in the Web UI, attach
 `generic-uart-responder`, and load it. Use the reported PTY slave path rather
 than assuming its numeric suffix:

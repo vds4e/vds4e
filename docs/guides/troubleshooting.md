@@ -65,7 +65,10 @@ ls -l /dev/gpiochip0
 id -nG
 ```
 
-- **`root vds4e`**: the packaged service created the node. Run
+- **`root vds4e`**: the packaged service does not know your user, for example after
+  an installation from a root shell. Put `VDS4E_DEVICE_UID=` with the output of
+  `id -u` into `/etc/default/vds4e` and run `sudo systemctl restart vds4e`.
+- **Another user and `vds4e`**: that user installed the package. Run
   `sudo usermod -aG vds4e "$USER"`, then log out and in again.
 - **`root root`**: the helper found no `vds4e` group, or a release before the
   group created the node. Install the current package and run

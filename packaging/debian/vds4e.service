@@ -7,6 +7,8 @@ Type=simple
 ExecStart=/usr/bin/vds-server --config /etc/vds4e/vds-server.yaml
 Environment=HOME=/var/lib/vds4e
 Environment=VDS4E_WEB_ROOT=/usr/share/vds4e/web
+# VDS4E_DEVICE_UID: the user that owns the device nodes, set at installation.
+EnvironmentFile=-/etc/default/vds4e
 StateDirectory=vds4e
 WorkingDirectory=/var/lib/vds4e
 Restart=on-failure

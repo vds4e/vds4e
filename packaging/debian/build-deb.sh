@@ -97,12 +97,29 @@ EOF
 cat > "$DEBIAN_DIR/postinst" <<'EOF'
 #!/bin/sh
 set -e
-# Members may open the devices of the system service. Nobody is added here.
-if [ "$1" = "configure" ] && ! getent group vds4e >/dev/null; then
-  groupadd --system vds4e
+settings="${DPKG_ROOT:-}/etc/default/vds4e"
+if [ "$1" = "configure" ]; then
+  # Members may open the devices of the system service. Nobody is added here.
+  if ! getent group vds4e >/dev/null; then
+    groupadd --system vds4e
+  fi
+  # The user who installs the package owns the devices, unless already chosen.
+  uid="${SUDO_UID:-${PKEXEC_UID:-0}}"
+  case "$uid" in *[!0-9]*) uid=0 ;; esac
+  if [ ! -e "$settings" ] && [ "$uid" -ne 0 ]; then
+    mkdir -p "${settings%/*}"
+    printf '%s\n' \
+      '# User ID that owns the device nodes of the vds4e service.' \
+      "VDS4E_DEVICE_UID=$uid" > "$settings"
+    chmod 0644 "$settings"
+  fi
 fi
 if command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload >/dev/null 2>&1 || true
+  # A running service would keep the old program and device owner.
+  if [ "$1" = "configure" ]; then
+    systemctl try-restart vds4e.service >/dev/null 2>&1 || true
+  fi
 fi
 exit 0
 EOF
@@ -125,6 +142,9 @@ cat > "$DEBIAN_DIR/postrm" <<'EOF'
 set -e
 # The vds4e group stays, also on purge: its ID could be given to a new group
 # while sessions of former members still hold it.
+if [ "$1" = "purge" ]; then
+  rm -f "${DPKG_ROOT:-}/etc/default/vds4e"
+fi
 if command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload >/dev/null 2>&1 || true
 fi

@@ -17,7 +17,7 @@
 #define DEVICE_MODE 0660
 
 /* Accepts only a decimal, non-root user ID that has an account. */
-static bool elevating_user(const char *variable, vds_device_owner_t *owner) {
+static bool user_from_environment(const char *variable, vds_device_owner_t *owner) {
 	const char *text = getenv(variable);
 	if (text == NULL || *text < '0' || *text > '9') return false;
 	char *end = NULL;
@@ -43,7 +43,8 @@ vds_device_owner_t vds_device_access_owner(pid_t parent_pid) {
 			return owner;
 		}
 	}
-	if (elevating_user("SUDO_UID", &owner) || elevating_user("PKEXEC_UID", &owner)) return owner;
+	if (user_from_environment("SUDO_UID", &owner) || user_from_environment("PKEXEC_UID", &owner)) return owner;
+	(void) user_from_environment(VDS4E_DEVICE_UID, &owner);
 	const struct group *group = getgrnam(VDS4E_DEVICE_GROUP);
 	if (group != NULL) owner.gid = group->gr_gid;
 	return owner;

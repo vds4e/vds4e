@@ -50,13 +50,19 @@ STUB
 for tool in usermod gpasswd adduser addgroup delgroup groupdel; do
     cp "$tmp/bin/refuse" "$tmp/bin/$tool"
 done
-printf '#!/bin/sh\n' > "$tmp/bin/systemctl"
+cat > "$tmp/bin/systemctl" <<'STUB'
+#!/bin/sh
+echo "$*" >> "$STATE/systemctl"
+STUB
 chmod +x "$tmp/bin/"*
-export STATE="$tmp/state"
+export STATE="$tmp/state" DPKG_ROOT="$tmp/root"
 mkdir "$STATE"
+unset SUDO_UID PKEXEC_UID
+settings="$DPKG_ROOT/etc/default/vds4e"
 
 run() { # run <script> <arguments...>
     : > "$STATE/calls"
+    : > "$STATE/systemctl"
     PATH="$tmp/bin:$PATH" sh "$tmp/control/$1" "${@:2}" || fail "$* failed"
 }
 
@@ -64,6 +70,20 @@ run postinst configure
 [[ $(cat "$STATE/calls") == 'groupadd --system vds4e' ]] || fail 'the first installation must only create the group'
 run postinst configure 0.9.0
 [[ ! -s $STATE/calls ]] || fail 'an upgrade must keep the existing group'
+grep -qx 'try-restart vds4e.service' "$STATE/systemctl" || fail 'an upgrade must restart a running service'
+[[ ! -e $settings ]] || fail 'an installation by root must not choose a user'
+SUDO_UID='1; id' run postinst configure
+[[ ! -e $settings ]] || fail 'an invalid user ID must be ignored'
+SUDO_UID=1000 run postinst configure
+grep -qx VDS4E_DEVICE_UID=1000 "$settings" || fail 'the installing user must own the devices'
+SUDO_UID=1001 run postinst configure 1.0.0
+grep -qx VDS4E_DEVICE_UID=1000 "$settings" || fail 'an upgrade must keep the chosen user'
+grep -qxF 'EnvironmentFile=-/etc/default/vds4e' "$root/packaging/debian/vds4e.service" ||
+    fail 'the service must read the chosen user'
+run postrm remove
+[[ -e $settings ]] || fail 'remove must keep the chosen user'
+run postrm purge
+[[ ! -e $settings ]] || fail 'purge must delete the settings'
 for action in remove purge; do
     run postrm "$action"
     [[ ! -s $STATE/calls && -e $STATE/group ]] || fail "$action must keep the group"

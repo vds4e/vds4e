@@ -99,18 +99,17 @@ checks. To opt into systemd service startup, run
 
 ### Use the devices of the service
 
-The service runs as root. Its device nodes belong to `root` and the `vds4e`
-system group with mode `0660`. The package creates the group but adds nobody to
-it. To run applications against the devices without `sudo`, add yourself, then
-log out and in again:
+The service runs as root, but its device nodes belong to the user who installed
+the package with `sudo`. You can run applications against them without `sudo`
+right away. To let another user do so, add them to the `vds4e` system group; they
+must log out and in again:
 
 ```sh
-sudo usermod -aG vds4e "$USER"
+sudo usermod -aG vds4e USER
 ```
 
-See [device-node permissions](spi.md#device-node-permissions). When you upgrade
-from a release without the group, restart the service once with
-`sudo systemctl restart vds4e`.
+See [device-node permissions](spi.md#device-node-permissions). An upgrade
+restarts a running service.
 
 ### Desktop service indicator
 
@@ -142,14 +141,15 @@ explicit version. APT refreshes indexes only when its initial simulation
 cannot resolve dependencies. The installer keeps modified
 `/etc/vds4e/vds-server.yaml` and validates the configuration after installing
 an upgrade or a fresh package. If dpkg writes a replacement, review it at
-`/etc/vds4e/vds-server.yaml.dpkg-dist`. After validating, restart a running
-service with `sudo systemctl restart vds4e` to use the new binaries. If a
+`/etc/vds4e/vds-server.yaml.dpkg-dist`. The package restarts a running service
+to use the new binaries. If it does not come back, correct the configuration and
+run `sudo systemctl start vds4e`. If a
 source installation shadows the package in `PATH`, use `/usr/bin/vds4e` to
 launch the packaged server.
 
 Use `sudo apt-get remove vds4e` to uninstall while retaining the dpkg
 conffiles. Use `sudo apt-get purge vds4e` if you also want to remove that
-configuration. Both keep the `vds4e` group, because its numeric ID could
+configuration and `/etc/default/vds4e`. Both keep the `vds4e` group, because its numeric ID could
 otherwise be given to a new group while a session of a former member still holds
 it. To delete the group, run `sudo groupdel vds4e` and log out its members.
 

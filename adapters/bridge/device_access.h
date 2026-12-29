@@ -5,6 +5,8 @@
 
 /* Group that may open the devices of a service running as root. */
 #define VDS4E_DEVICE_GROUP "vds4e"
+/* Environment variable with the user ID that owns the devices of such a service. */
+#define VDS4E_DEVICE_UID "VDS4E_DEVICE_UID"
 
 typedef struct {
 	uid_t uid;
@@ -15,7 +17,8 @@ typedef struct {
  * Selects who may open a device created by a helper running as root:
  * 1. the user that owns the parent process, when parent_pid is positive;
  * 2. the user that started the helper through sudo or pkexec;
- * 3. root and VDS4E_DEVICE_GROUP, or root alone when the group is missing.
+ * 3. the user in VDS4E_DEVICE_UID, or root, together with VDS4E_DEVICE_GROUP if
+ *    that group exists.
  */
 vds_device_owner_t vds_device_access_owner(pid_t parent_pid);
 

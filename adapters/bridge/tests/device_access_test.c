@@ -40,6 +40,7 @@ static int test_owner(void) {
 	/* PID 1 is root's, like a system service that starts a helper. */
 	(void) unsetenv("SUDO_UID");
 	(void) unsetenv("PKEXEC_UID");
+	(void) unsetenv(VDS4E_DEVICE_UID);
 	group_exists = true;
 	owner = vds_device_access_owner(1);
 	CHECK(owner.uid == 0 && owner.gid == TEST_GROUP_ID);
@@ -53,10 +54,12 @@ static int test_owner(void) {
 	static const char *const rejected[] = { "", "0", "-1", "+5", " 5", "5x", "4294967295", "99999999999999999999" };
 	for (size_t index = 0U; index < sizeof(rejected) / sizeof(rejected[0]); ++index) {
 		CHECK(setenv("SUDO_UID", rejected[index], 1) == 0);
+		CHECK(setenv(VDS4E_DEVICE_UID, rejected[index], 1) == 0);
 		owner = vds_device_access_owner(1);
 		CHECK(owner.uid == 0 && owner.gid == TEST_GROUP_ID);
 	}
 	(void) unsetenv("SUDO_UID");
+	(void) unsetenv(VDS4E_DEVICE_UID);
 
 	const struct passwd *account = getpwuid(getuid());
 	if (getuid() == 0 || account == NULL) return EXIT_SUCCESS;
@@ -69,6 +72,16 @@ static int test_owner(void) {
 		CHECK(owner.uid == getuid() && owner.gid == primary);
 		CHECK(unsetenv(variables[index]) == 0);
 	}
+
+	/* The user of a service shares its devices with the group. */
+	CHECK(setenv(VDS4E_DEVICE_UID, text, 1) == 0);
+	owner = vds_device_access_owner(1);
+	CHECK(owner.uid == getuid() && owner.gid == TEST_GROUP_ID);
+	group_exists = false;
+	owner = vds_device_access_owner(1);
+	CHECK(owner.uid == getuid() && owner.gid == primary);
+	group_exists = true;
+	CHECK(unsetenv(VDS4E_DEVICE_UID) == 0);
 
 	/* A parent that runs as a user takes precedence over the environment. */
 	CHECK(setenv("SUDO_UID", "1", 1) == 0);
