@@ -33,14 +33,6 @@ pub fn import_svd(xml: &str) -> Result<SvdDevice> {
     SvdDevice::from_xml(xml)
 }
 
-/// Loads and parses a CMSIS-SVD document from a file.
-///
-/// # Errors
-/// Returns [`ImporterError`] on file I/O or parsing errors.
-pub fn import_svd_file(path: impl AsRef<Path>) -> Result<SvdDevice> {
-    SvdDevice::from_file(path)
-}
-
 /// Parses Device Tree source (DTS / DTBO) and produces a virtual board draft.
 ///
 /// # Errors

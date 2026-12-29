@@ -11,7 +11,6 @@ serde.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true
 thiserror.workspace = true
-vds-core = { path = "../vds-core" }
 vds-device-model = { path = "../vds-device-model" }
 vds-registers = { path = "../vds-registers" }
 

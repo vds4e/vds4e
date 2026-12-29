@@ -125,15 +125,6 @@ pub struct DtsNode {
 }
 
 impl DtsNode {
-    /// Returns the primary compatible string if present.
-    #[must_use]
-    pub fn primary_compatible(&self) -> Option<&str> {
-        match self.properties.get("compatible") {
-            Some(DtsValue::StringList(list)) => list.first().map(String::as_str),
-            _ => None,
-        }
-    }
-
     /// Returns all compatible strings.
     #[must_use]
     pub fn compatible_strings(&self) -> Vec<String> {
@@ -217,15 +208,6 @@ impl VirtualBoardDraft {
     #[must_use]
     pub fn device(&self, id: &str) -> Option<&DeviceStubDraft> {
         self.devices.iter().find(|d| d.id == id)
-    }
-
-    /// Returns all devices connected to a given bus name.
-    #[must_use]
-    pub fn devices_on_bus(&self, bus_name: &str) -> Vec<&DeviceStubDraft> {
-        self.devices
-            .iter()
-            .filter(|d| d.bus_name == bus_name)
-            .collect()
     }
 }
 
@@ -437,16 +419,6 @@ impl DeviceStubDraft {
                 self.bus_type
             ))),
         }
-    }
-
-    /// Attaches custom registers (for instance, imported from SVD) and returns a `DeviceModel`.
-    ///
-    /// # Errors
-    /// Returns `ImporterError::Conversion` if generating the base model fails.
-    pub fn with_registers(&self, registers: Vec<RegisterDefinition>) -> Result<DeviceModel> {
-        let mut model = self.to_device_model()?;
-        model.device.registers = registers;
-        Ok(model)
     }
 
     /// Serializes this device stub into a YAML string.

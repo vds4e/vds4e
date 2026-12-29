@@ -1824,7 +1824,6 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "thiserror",
- "vds-core",
  "vds-device-model",
  "vds-registers",
 ]
