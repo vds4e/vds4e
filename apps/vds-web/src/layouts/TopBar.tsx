@@ -1,9 +1,11 @@
-import { ArrowLeftRight, Clock3, ListChecks, Timer, TriangleAlert } from 'lucide-react'
-import { useMemo } from 'react'
+import { Activity, ArrowLeftRight, Clock3, Cpu, Plug, Timer, TriangleAlert } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink } from 'react-router-dom'
 
-import { useAdapters, useClock, useHealth } from '../api/queries'
+import { useAdapters, useClock, useDevices, useHealth } from '../api/queries'
 import { percentile, transactionWallDurationUs, useSessionTransactions } from '../hooks/useSessionTransactions'
+import { useWorkspaceProblems } from '../hooks/useWorkspaceProblems'
+import { countProblems } from '../utils/problems'
 import { useNow } from '../hooks/useNow'
 import { useEventStore } from '../stores/eventStore'
 import type { LiveTransaction } from '../features/transactions/transactionModel'
@@ -50,7 +52,7 @@ function ServerKpi() {
   const tone = health.isError ? 'err' : connected ? (status === 'connected' ? 'ok' : 'warn') : 'warn'
   const label = health.isError ? 'Server unreachable' : connected ? 'Server connected' : 'Connecting to server'
   return (
-    <div className="kpi kpi-server">
+    <div className="kpi kpi-server" title={label}>
       <i aria-hidden="true" className={`kpi-dot ${tone}`} />
       <div className="kpi-text">
         <span className="kpi-title">{label}</span>
@@ -60,16 +62,26 @@ function ServerKpi() {
   )
 }
 
-function AdaptersKpi() {
+function DeviceCounts() {
+  const devices = useDevices()
   const adapters = useAdapters()
-  const used = (adapters.data ?? []).filter((adapter) => adapter.bindings.length > 0)
-  const loaded = used.filter((adapter) => adapter.state === 'loaded').length
-  const ready = used.length > 0 && loaded === used.length
+  const exposed = new Set(adapters.data?.flatMap((adapter) =>
+    adapter.state === 'loaded' ? adapter.bindings.map((binding) => binding.device_id) : [],
+  ))
+  const connected = adapters.isSuccess && devices.isSuccess
+    ? devices.data.filter((device) => exposed.has(device.id)).length
+    : '—'
   return (
-    <Kpi icon={ListChecks} label="Adapters" tone={used.length > 0 && !ready ? 'warn' : undefined}>
-      {adapters.data ? <>{loaded} / {used.length} <small>{ready ? 'ready' : 'loaded'}</small></> : '—'}
-    </Kpi>
+    <>
+      <Kpi icon={Cpu} label="Devices">{devices.isSuccess ? devices.data.length : '—'}</Kpi>
+      <Kpi icon={Plug} label="Connected">{connected}</Kpi>
+    </>
   )
+}
+
+function ErrorsKpi() {
+  const { errors } = countProblems(useWorkspaceProblems())
+  return <Kpi icon={TriangleAlert} label="Errors" tone={errors ? 'err' : undefined}>{errors}</Kpi>
 }
 
 function VirtualTimeKpi() {
@@ -137,9 +149,54 @@ function LatencyKpi({ transactions }: { transactions: LiveTransaction[] }) {
   )
 }
 
-/** Global run-state strip: is the simulator up, and what is the bus doing right now. */
-export function TopBar() {
+function PerformanceMetrics() {
   const transactions = useSessionTransactions()
+  return (
+    <div aria-label="Performance metrics" className="performance-metrics" role="region">
+      <VirtualTimeKpi />
+      <RateKpi transactions={transactions} />
+      <LatencyKpi transactions={transactions} />
+      <FailuresKpi transactions={transactions} />
+    </div>
+  )
+}
+
+function PerformanceMenu() {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    function closeOutside(event: Event) {
+      if (!root.current?.contains(event.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOutside)
+    document.addEventListener('focusin', closeOutside)
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside)
+      document.removeEventListener('focusin', closeOutside)
+    }
+  }, [open])
+
+  return (
+    <div className="performance-menu" ref={root}>
+      <button
+        aria-expanded={open}
+        aria-label="Performance"
+        className="button button-ghost"
+        onClick={() => setOpen(!open)}
+        onKeyDown={(event) => { if (event.key === 'Escape') setOpen(false) }}
+        title="Performance"
+        type="button"
+      >
+        <Activity aria-hidden="true" size={15} />
+        <span>Performance</span>
+      </button>
+      {open && <PerformanceMetrics />}
+    </div>
+  )
+}
+
+export function TopBar() {
   return (
     <header aria-label="Simulator summary" className="topbar">
       <NavLink aria-label="VDS4E overview" className="brand" end to="/">
@@ -148,12 +205,10 @@ export function TopBar() {
       </NavLink>
       <div className="topbar-kpis">
         <ServerKpi />
-        <AdaptersKpi />
-        <VirtualTimeKpi />
-        <RateKpi transactions={transactions} />
-        <FailuresKpi transactions={transactions} />
-        <LatencyKpi transactions={transactions} />
+        <DeviceCounts />
+        <ErrorsKpi />
       </div>
+      <PerformanceMenu />
     </header>
   )
 }

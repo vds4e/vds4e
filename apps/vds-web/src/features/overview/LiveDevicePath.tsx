@@ -24,18 +24,19 @@ interface Connector {
 }
 
 function adapterStatus(adapter: Adapter) {
-  if (adapter.state === 'loaded') return { tone: 'ok', text: 'Loaded · Ready' }
+  if (adapter.restore_pending) return { tone: 'warn', text: 'Waiting to start' }
+  if (adapter.state === 'loaded') return { tone: 'ok', text: 'Running' }
   if (adapter.state === 'error') return { tone: 'err', text: 'Error' }
-  if (adapter.state === 'loading' || adapter.state === 'unloading') return { tone: 'warn', text: humanize(adapter.state) }
-  if (adapter.readiness === 'unavailable') return { tone: 'warn', text: 'Not loaded · adapter program missing' }
-  if (adapter.readiness === 'authorization_required') return { tone: 'warn', text: 'Not loaded · needs authorization' }
-  return { tone: 'warn', text: 'Not loaded · ready to load' }
+  if (adapter.state === 'loading' || adapter.state === 'unloading') return { tone: 'warn', text: adapter.state === 'loading' ? 'Starting…' : 'Stopping…' }
+  if (adapter.readiness === 'unavailable') return { tone: 'warn', text: 'Adapter unavailable' }
+  if (adapter.readiness === 'authorization_required') return { tone: 'warn', text: 'Permission required' }
+  return { tone: 'warn', text: 'Ready to start' }
 }
 
 function deviceStatus(device: Device | undefined, known: boolean) {
   if (!device && !known) return { tone: 'warn', text: 'Unknown' }
   if (!device) return { tone: 'err', text: 'Missing' }
-  if (!device.state) return { tone: 'ok', text: 'No state machine' }
+  if (!device.state) return { tone: 'ok', text: 'No state reported' }
   if (device.state === 'ready' || device.state === 'idle') return { tone: 'ok', text: humanize(device.state) }
   if (/error|fault/.test(device.state)) return { tone: 'err', text: humanize(device.state) }
   return { tone: 'warn', text: humanize(device.state) }
@@ -120,13 +121,16 @@ export function LiveDevicePath({ transactions }: { transactions: LiveTransaction
 
   const startRows = groups.map((_, index) => 1 + groups.slice(0, index).reduce((total, group) => total + group.links.length, 0))
   return (
-    <Panel className="overview-path" flush title="Live device path">
-      {(adapters.isPending || devices.isPending) && <AsyncState kind="loading" title="Reading topology" />}
-      {adapters.isError && <AsyncState detail={adapters.error.message} kind="error" title="Adapter topology unavailable" />}
-      {adapters.data && groups.length === 0 && (
+    <Panel className="overview-path" flush title="Live connections">
+      {(adapters.isPending || devices.isPending) && <AsyncState kind="loading" title="Checking connections" />}
+      {adapters.isError && <AsyncState detail={adapters.error.message} kind="error" onRetry={() => void adapters.refetch()} title="Cannot read adapter connections" />}
+      {devices.isError && <AsyncState detail={devices.error.message} kind="error" onRetry={() => void devices.refetch()} title="Cannot read device status" />}
+      {adapters.isSuccess && devices.isSuccess && groups.length === 0 && (
         <div className="ldp-empty">
-          <AsyncState detail="An adapter exposes a virtual device to your application as /dev/spidevX.Y, /dev/i2c-N or /dev/gpiochipN." kind="empty" title="No device is bound to an adapter yet" />
-          <Link className="button button-primary" to="/adapters?new=1"><Plus aria-hidden="true" size={14} /> New adapter</Link>
+          <AsyncState detail="An adapter lets your Linux app use a virtual device. You can run a test without one." kind="empty" title="No devices connected to Linux" />
+          {devices.data.length > 0
+            ? <Link className="button" to={adapters.data.length ? '/adapters' : '/adapters?new=1'}>Set up an adapter</Link>
+            : <Link className="button" to="/devices?add=1"><Plus aria-hidden="true" size={14} /> Create your first device</Link>}
         </div>
       )}
       {groups.length > 0 && (
@@ -140,14 +144,14 @@ export function LiveDevicePath({ transactions }: { transactions: LiveTransaction
             ))}
           </svg>
           <div className="ldp-columns" aria-hidden="true">
-            <span className="ldp-col-label ldp-col-runtime">Host ABI / runtime</span>
-            <span className="ldp-col-label ldp-col-devices">Virtual devices (peripherals)</span>
+            <span className="ldp-col-label ldp-col-runtime">Linux interface</span>
+            <span className="ldp-col-label ldp-col-devices">Virtual devices</span>
           </div>
           <div className="ldp-grid">
             <div className="ldp-box ldp-app" data-node="app" style={{ gridRow: `1 / span ${Math.max(1, groups.reduce((total, group) => total + group.links.length, 0))}` }}>
               <Monitor aria-hidden="true" className="ldp-box-icon accent" size={28} strokeWidth={1.5} />
-              <strong>Application under test</strong>
-              <span>Host process · Linux device ABI</span>
+              <strong>Your application</strong>
+              <span>Linux</span>
             </div>
             {groups.map((group, groupIndex) => {
               const status = adapterStatus(group.adapter)
@@ -162,7 +166,7 @@ export function LiveDevicePath({ transactions }: { transactions: LiveTransaction
                 >
                   <CircuitBoard aria-hidden="true" className="ldp-box-icon" size={24} strokeWidth={1.5} />
                   <span className="ldp-box-text">
-                    <strong>{group.adapter.name} / {group.adapter.driver.toUpperCase()}</strong>
+                    <strong title={group.adapter.driver.toUpperCase()}>{group.adapter.name}</strong>
                     <span className={`ldp-status ${status.tone}`}><i className={`status-dot ${status.tone}`} />{status.text}</span>
                     <code>{group.adapter.device_path ?? group.links[0]?.binding.device_path}</code>
                   </span>
@@ -173,7 +177,7 @@ export function LiveDevicePath({ transactions }: { transactions: LiveTransaction
                   const Icon = deviceIcons[group.adapter.bus_type.toLowerCase()] ?? Cpu
                   const gridRow = groupRow + index
                   return [
-                    <span className={`ldp-link-label link-${activity?.kind ?? 'idle'}${activity?.kind === 'active' && activity.failed ? ' failed' : ''}`} key={`label:${link.binding.device_id}`} style={{ gridRow }}>
+                    <span title={activity?.label} className={`ldp-link-label link-${activity?.kind ?? 'idle'}${activity?.kind === 'active' && activity.failed ? ' failed' : ''}`} key={`label:${link.binding.device_id}`} style={{ gridRow }}>
                       {activity?.kind === 'active' && activity.edge ? <GpioEdgeGlyph /> : null}
                       {activity?.label}
                     </span>,
@@ -190,7 +194,7 @@ export function LiveDevicePath({ transactions }: { transactions: LiveTransaction
                           <strong title={link.binding.device_id}>{link.device?.name ?? link.binding.device_id}</strong>
                           <span className={`ldp-status ${status.tone}`}><i className={`status-dot ${status.tone}`} />{status.text}</span>
                         </span>
-                        <span className="ldp-device-desc">{link.device ? `${link.device.id} · ${link.device.model}` : `${group.adapter.bus_type.toUpperCase()} device`}</span>
+                        <span className="ldp-device-desc">{group.adapter.bus_type.toUpperCase()} device</span>
                         <code>{link.binding.device_path}</code>
                       </span>
                     </Link>,

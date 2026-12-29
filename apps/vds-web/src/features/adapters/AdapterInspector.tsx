@@ -1,7 +1,8 @@
-import { CircleAlert, Link2, LoaderCircle, Power, PowerOff, RotateCcw, Unlink } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { CircleAlert, Link2, LoaderCircle, Power, PowerOff, RotateCcw, Trash2, Unlink } from 'lucide-react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
+import { CopyButton } from '../../components/CopyButton'
 import { BusTag } from '../../components/BusTag'
 import { StatusBadge } from '../../components/StatusBadge'
 import type { Adapter, Device } from '../../types/api'
@@ -14,6 +15,7 @@ import {
   busLabel,
   expectedNodePath,
   formatFrequency,
+  isPortFull,
   kernelModuleFor,
   parseEndpoint,
 } from './adapterModel'
@@ -29,10 +31,13 @@ interface AdapterInspectorProps {
   adapter: Adapter
   availableDevices: Device[]
   attachDraft: AttachDraft
+  /** Moves the focus to the connect form whenever it changes to a value above 0. */
+  attachRequest: number
   busy: boolean
   errorMessage?: string
   focusedDeviceId?: string
   onAttach: (endpoint: number) => void
+  onDelete: () => void
   onDetach: (deviceId: string) => void
   onDraft: (draft: AttachDraft) => void
   onLoad: () => void
@@ -41,13 +46,13 @@ interface AdapterInspectorProps {
 
 /** Right-hand inspector for one host adapter: identity, runtime state, bindings and lifecycle. */
 export function AdapterInspector(props: AdapterInspectorProps) {
-  const { adapter, busy, errorMessage, onLoad, onUnload } = props
+  const { adapter, busy, errorMessage, onDelete, onLoad, onUnload } = props
   const loaded = adapter.state === 'loaded'
   const failed = adapter.state === 'error'
   const waiting = adapter.restore_pending === true
   const transitioning = adapter.state === 'loading' || adapter.state === 'unloading'
   const loadBlockedReason = adapter.bindings.length === 0
-    ? 'Attach a device before loading the adapter.'
+    ? 'Connect a device before starting the adapter.'
     : adapter.readiness === 'unavailable'
       ? `${adapter.driver} is unavailable on this host.`
       : undefined
@@ -60,19 +65,22 @@ export function AdapterInspector(props: AdapterInspectorProps) {
         <h2>{adapter.name}</h2>
         <BusTag bus={adapter.bus_type} />
         <code className="adp-inspector-id">{adapter.id}</code>
-        <StatusBadge label={waiting ? 'Waiting to load' : undefined} status={adapter.state} tone={waiting ? 'warning' : undefined} />
+        <StatusBadge label={waiting ? 'Waiting to start' : adapterStateLabel(adapter)} status={adapter.state} tone={waiting ? 'warning' : undefined} />
         <div className="adp-inspector-actions">
+          <button className="button" disabled={busy || transitioning} onClick={onDelete} type="button">
+            <Trash2 aria-hidden="true" size={13} /> Delete
+          </button>
           {waiting && (
-            <button className="button" disabled={busy} onClick={onUnload} title="The adapter stays unloaded." type="button">
-              <PowerOff aria-hidden="true" size={13} /> Cancel Loading
+            <button className="button" disabled={busy} onClick={onUnload} title="The adapter stays stopped." type="button">
+              <PowerOff aria-hidden="true" size={13} /> Cancel start
             </button>
           )}
           {(loaded || failed) && (
             <button className="button button-danger" disabled={busy} onClick={onUnload} type="button">
-              <PowerOff aria-hidden="true" size={13} /> Unload
+              <PowerOff aria-hidden="true" size={13} /> Stop
             </button>
           )}
-          {!loaded && (
+          {!loaded && !waiting && (
             <button
               className="button button-primary"
               disabled={busy || transitioning || Boolean(loadBlockedReason)}
@@ -83,7 +91,7 @@ export function AdapterInspector(props: AdapterInspectorProps) {
               {transitioning
                 ? <LoaderCircle aria-hidden="true" className="spin" size={13} />
                 : failed ? <RotateCcw aria-hidden="true" size={13} /> : <Power aria-hidden="true" size={13} />}
-              {failed ? 'Load Again' : 'Load Adapter'}
+              {failed ? 'Try again' : 'Start adapter'}
             </button>
           )}
         </div>
@@ -104,41 +112,43 @@ export function AdapterInspector(props: AdapterInspectorProps) {
           </div>
         )}
 
-        <div className="adp-facts">
-          <section className="adp-section">
-            <h3 className="panel-section-title">Identity</h3>
-            <dl className="kv-grid adp-kv">
-              <div><dt>Name</dt><dd>{adapter.name}</dd></div>
-              <div><dt>Adapter ID</dt><dd className="mono">{adapter.id}</dd></div>
-              <div><dt>Bus</dt><dd className="mono">{adapter.bus_type === 'gpio' ? 'GPIO' : `${adapter.bus_type.toUpperCase()}${adapter.bus_number}`}</dd></div>
-              <div><dt>Driver</dt><dd className="mono">{adapter.driver}</dd></div>
-              {adapter.bus_type !== 'gpio' && <div><dt>Bus number</dt><dd className="mono">{adapter.bus_number}</dd></div>}
-              {(adapter.bus_type === 'spi' || adapter.bus_type === 'i2c') && (
-                <div><dt>Max frequency</dt><dd className="mono" title={adapter.max_frequency_hz ? `${adapter.max_frequency_hz} Hz` : undefined}>{formatFrequency(adapter.max_frequency_hz)}</dd></div>
-              )}
-              {adapter.bus_type === 'gpio' && <div><dt>Line count</dt><dd className="mono">{adapter.line_count ?? '—'}</dd></div>}
-              <div><dt>Device path</dt><dd className="mono">{adapterNodePath(adapter)}</dd></div>
-            </dl>
-          </section>
-          <section className="adp-section">
-            <h3 className="panel-section-title">Runtime</h3>
-            <dl className="kv-grid adp-kv">
-              <div><dt>Readiness</dt><dd><StatusBadge status={adapter.readiness} /></dd></div>
-              <div>
-                <dt>Daemon PIDs</dt>
-                <dd className="adp-pids">
-                  {adapter.daemon_pids.length
-                    ? adapter.daemon_pids.map((pid) => <code className="chip mono" key={pid} title="Adapter daemon process id">#{pid}</code>)
-                    : <span className="faint">—</span>}
-                </dd>
-              </div>
-              <div><dt>Exposed nodes</dt><dd className="mono">{exposed} / {adapter.bindings.length}{!loaded && adapter.bindings.length > 0 ? <span className="faint"> · {waiting ? adapterStateLabel(adapter) : 'load to expose'}</span> : null}</dd></div>
-            </dl>
-          </section>
-        </div>
-
         <BindingsSection {...props} />
         <AttachSection {...props} />
+        <details className="adp-advanced">
+          <summary>Advanced details</summary>
+          <div className="adp-facts">
+            <section className="adp-section">
+              <h3 className="panel-section-title">Identity</h3>
+              <dl className="kv-grid adp-kv">
+                <div><dt>Name</dt><dd>{adapter.name}</dd></div>
+                <div><dt>Adapter ID</dt><dd className="mono">{adapter.id}</dd></div>
+                <div><dt>Bus</dt><dd className="mono">{adapter.bus_type === 'gpio' ? 'GPIO' : `${adapter.bus_type.toUpperCase()}${adapter.bus_number}`}</dd></div>
+                <div><dt>Driver</dt><dd className="mono">{adapter.driver}</dd></div>
+                {adapter.bus_type !== 'gpio' && <div><dt>Bus number</dt><dd className="mono">{adapter.bus_number}</dd></div>}
+                {(adapter.bus_type === 'spi' || adapter.bus_type === 'i2c') && (
+                  <div><dt>Max frequency</dt><dd className="mono" title={adapter.max_frequency_hz ? `${adapter.max_frequency_hz} Hz` : undefined}>{formatFrequency(adapter.max_frequency_hz)}</dd></div>
+                )}
+                {adapter.bus_type === 'gpio' && <div><dt>Line count</dt><dd className="mono">{adapter.line_count ?? '—'}</dd></div>}
+                <div><dt>Device path</dt><dd className="mono">{adapterNodePath(adapter)}</dd></div>
+              </dl>
+            </section>
+            <section className="adp-section">
+              <h3 className="panel-section-title">Runtime</h3>
+              <dl className="kv-grid adp-kv">
+                <div><dt>Readiness</dt><dd><StatusBadge label={adapter.readiness === 'authorization_required' ? 'Permission required' : undefined} status={adapter.readiness} /></dd></div>
+                <div>
+                  <dt>Daemon PIDs</dt>
+                  <dd className="adp-pids">
+                    {adapter.daemon_pids.length
+                      ? adapter.daemon_pids.map((pid) => <code className="chip mono" key={pid} title="Adapter daemon process id">#{pid}</code>)
+                      : <span className="faint">—</span>}
+                  </dd>
+                </div>
+                <div><dt>Exposed nodes</dt><dd className="mono">{exposed} / {adapter.bindings.length}{!loaded && adapter.bindings.length > 0 ? <span className="faint"> · {waiting ? adapterStateLabel(adapter) : 'start to enable'}</span> : null}</dd></div>
+              </dl>
+            </section>
+          </div>
+        </details>
       </div>
     </section>
   )
@@ -152,10 +162,13 @@ function ReadinessNotice({ adapter }: { adapter: Adapter }) {
       <div className="inline-alert warn">
         <CircleAlert aria-hidden="true" size={14} />
         <div className="adp-alert-text">
-          <span><code>{adapter.driver}</code> needs operating-system authorization before this adapter can load.</span>
-          {module
-            ? <span>Authorize it in a terminal, then load again: <code className="adp-cmd">sudo modprobe {module}</code></span>
-            : <span>{adapterAccessHint(adapter)}.</span>}
+          <strong>Permission required for {adapter.name}</strong>
+          {module ? (
+            <>
+              <span>Run this command in a terminal on the Linux host, then start the adapter.</span>
+              <div className="adp-fix"><code>sudo modprobe {module}</code><CopyButton text={`sudo modprobe ${module}`} /></div>
+            </>
+          ) : <span>{adapterAccessHint(adapter)}.</span>}
         </div>
       </div>
     )
@@ -164,7 +177,7 @@ function ReadinessNotice({ adapter }: { adapter: Adapter }) {
     <div className="inline-alert error">
       <CircleAlert aria-hidden="true" size={14} />
       <div className="adp-alert-text">
-        <span>{adapterAccessHint(adapter)}, so the adapter cannot load.</span>
+        <span>{adapterAccessHint(adapter)}, so the adapter cannot start.</span>
       </div>
     </div>
   )
@@ -176,9 +189,9 @@ function BindingsSection({ adapter, busy, focusedDeviceId, onDetach }: AdapterIn
   const showLines = adapter.bus_type === 'gpio'
   return (
     <section className="adp-section">
-      <h3 className="panel-section-title">Bindings <span className="count">{adapter.bindings.length}</span></h3>
+      <h3 className="panel-section-title">Device connections <span className="count">{adapter.bindings.length}</span></h3>
       {adapter.bindings.length === 0 ? (
-        <p className="adp-empty">No virtual device attached. Linux applications see nothing on <code>{adapterNodePath(adapter)}</code> until one is attached and the adapter is loaded.</p>
+        <p className="adp-empty">Connect a virtual device and start the adapter to use <code>{adapterNodePath(adapter)}</code> in Linux.</p>
       ) : (
         <div className="adp-table-wrap">
           <table className="data-table adp-bindings">
@@ -206,11 +219,11 @@ function BindingsSection({ adapter, busy, focusedDeviceId, onDetach }: AdapterIn
                   )}
                   <td className="adp-row-actions">
                     <button
-                      aria-label={`Detach ${binding.device_id}`}
+                      aria-label={`Disconnect ${binding.device_id}`}
                       className="icon-button sm"
                       disabled={busy || detachLocked}
                       onClick={() => onDetach(binding.device_id)}
-                      title={detachLocked ? 'Unload the adapter before disconnecting this device.' : 'Detach device'}
+                      title={detachLocked ? 'Stop the adapter before disconnecting this device.' : 'Disconnect device'}
                       type="button"
                     >
                       <Unlink aria-hidden="true" size={13} />
@@ -235,14 +248,22 @@ function Guidance({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function AttachSection({ adapter, availableDevices, attachDraft, busy, onAttach, onDraft }: AdapterInspectorProps) {
+function AttachSection({ adapter, availableDevices, attachDraft, attachRequest, busy, onAttach, onDraft }: AdapterInspectorProps) {
+  const sectionRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    const section = sectionRef.current
+    if (attachRequest === 0 || !section) return
+    section.scrollIntoView?.({ block: 'nearest' })
+    const field = section.querySelector<HTMLElement>('select, a')
+    ;(field ?? section).focus()
+  }, [attachRequest])
   const loaded = adapter.state === 'loaded'
   const busName = busLabel(adapter.bus_type)
   const isGpio = adapter.bus_type === 'gpio'
   const isUart = adapter.bus_type === 'uart'
   const isEthernet = adapter.bus_type === 'ethernet'
   const topologyLocked = loaded && adapter.bus_type !== 'spi'
-  const portFull = (isUart || isGpio || isEthernet) && adapter.bindings.length > 0
+  const portFull = isPortFull(adapter)
   const endpoint = isGpio || isUart || isEthernet ? 0 : parseEndpoint(adapter.bus_type, attachDraft.endpoint)
   const conflict = endpoint === null || isGpio || isUart || isEthernet
     ? undefined
@@ -256,17 +277,17 @@ function AttachSection({ adapter, availableDevices, attachDraft, busy, onAttach,
 
   let body: ReactNode
   if (adapter.state === 'error') {
-    body = <Guidance title="Connections are locked after an error.">Load the adapter again, or unload it to connect or disconnect devices.</Guidance>
+    body = <Guidance title="Connections are locked after an error.">Try again or stop the adapter to connect or disconnect devices.</Guidance>
   } else if (portFull && isEthernet) {
-    body = <Guidance title="This TAP interface is assigned.">Unload the Ethernet adapter before changing its virtual host binding.</Guidance>
+    body = <Guidance title="This TAP interface is assigned.">Stop the Ethernet adapter before changing its virtual host binding.</Guidance>
   } else if (portFull && isUart) {
     body = <Guidance title="This UART port is fully assigned.">Create another UART adapter when you need a second independent serial device.</Guidance>
   } else if (portFull) {
-    body = <Guidance title="This GPIO controller is assigned.">One GPIO bank maps onto the controller lines. Detach {adapter.bindings[0].device_id}{loaded ? ' after unloading' : ''} to connect a different bank.</Guidance>
+    body = <Guidance title="This GPIO controller is assigned.">One GPIO bank maps onto the controller lines. Disconnect {adapter.bindings[0].device_id}{loaded ? ' after stopping the adapter' : ''} to connect a different bank.</Guidance>
   } else if (topologyLocked) {
-    body = <Guidance title="Topology is locked while loaded.">Unload the {busName} adapter to connect or disconnect devices. Existing Linux clients will temporarily lose this endpoint.</Guidance>
+    body = <Guidance title="This adapter is running.">Stop the {busName} adapter to connect or disconnect devices. Existing Linux clients will temporarily lose this endpoint.</Guidance>
   } else if (availableDevices.length === 0) {
-    body = <Guidance title="No compatible unassigned devices.">Add a {busName} device on the <Link className="inline-link" to="/devices">Devices</Link> page, or detach one from another adapter.</Guidance>
+    body = <Guidance title="No available devices for this interface.">Add a {busName} device on the <Link className="inline-link" to="/devices?add=1">Devices</Link> page, or disconnect one from another adapter.</Guidance>
   } else {
     body = (
       <form
@@ -301,7 +322,7 @@ function AttachSection({ adapter, availableDevices, attachDraft, busy, onAttach,
           <code>{expectedNodePath(adapter, endpoint)}</code>
         </div>
         <button className="button" disabled={!canAttach} type="submit">
-          <Link2 aria-hidden="true" size={13} /> {isGpio ? 'Attach' : 'Connect device'}
+          <Link2 aria-hidden="true" size={13} /> Connect device
         </button>
         {endpointError && <span className="adp-field-error" role="status">{endpointError}</span>}
       </form>
@@ -309,8 +330,8 @@ function AttachSection({ adapter, availableDevices, attachDraft, busy, onAttach,
   }
 
   return (
-    <section className="adp-section">
-      <h3 className="panel-section-title">Attach device</h3>
+    <section aria-label="Connect a device" className="adp-section adp-attach" ref={sectionRef} tabIndex={-1}>
+      <h3 className="panel-section-title">Connect a device</h3>
       {body}
     </section>
   )

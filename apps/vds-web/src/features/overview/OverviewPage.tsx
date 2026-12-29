@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react'
+import { Plug, Plus, TestTubeDiagonal } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
 import { PageHeader } from '../../components/PageHeader'
@@ -9,6 +9,7 @@ import { useFirstRunChecklist } from '../onboarding/useFirstRunChecklist'
 import { AttentionPanel } from './AttentionPanel'
 import { BusTimelinePanel } from './BusTimelinePanel'
 import { LiveDevicePath } from './LiveDevicePath'
+import { QuickDemo } from './QuickDemo'
 import { RecentTransactionsPanel } from './RecentTransactionsPanel'
 import { RunScenarioMenu } from './RunScenarioMenu'
 import { ScenarioRunPanel } from './ScenarioRunPanel'
@@ -28,15 +29,34 @@ export function OverviewPage() {
         actions={(
           <>
             {!firstRun.visible && <FirstRunReopenButton onReopen={firstRun.reopen} summary={firstRun.summary} />}
-            <Link className="button button-sm" to="/adapters?new=1"><Plus aria-hidden="true" size={12} /> Adapter</Link>
-            <Link className="button button-sm" to="/devices?add=1"><Plus aria-hidden="true" size={12} /> Device</Link>
             <RunScenarioMenu />
+            <Link className="button button-primary button-sm" to="/devices?add=1"><Plus aria-hidden="true" size={14} /> Add device</Link>
           </>
         )}
         title="Overview"
       />
       <div className="page-body overview-body">
-        {firstRun.visible && <FirstRunChecklist onDismiss={firstRun.dismiss} summary={firstRun.summary} />}
+        {firstRun.visible && (
+          <FirstRunChecklist onDismiss={firstRun.dismiss} summary={firstRun.summary}>
+            <div className="start-choices">
+              <QuickDemo />
+              <Link className="start-choice" to="/devices?add=1">
+                <Plug aria-hidden="true" size={20} />
+                <span>
+                  <strong>Connect a device</strong>
+                  <small>Set up a virtual device for your Linux app.</small>
+                </span>
+              </Link>
+              <Link className="start-choice" to="/scenarios">
+                <TestTubeDiagonal aria-hidden="true" size={20} />
+                <span>
+                  <strong>Run a test</strong>
+                  <small>Choose a scenario and check the results.</small>
+                </span>
+              </Link>
+            </div>
+          </FirstRunChecklist>
+        )}
         <div className="overview-top panes">
           <LiveDevicePath transactions={transactions} />
           <div className="overview-side panes">

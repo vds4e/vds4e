@@ -75,6 +75,10 @@ export function useUnloadAdapter() {
   return useAdapterMutation<string>(api.unloadAdapter)
 }
 
+export function useDeleteAdapter() {
+  return useAdapterMutation<string>(api.deleteAdapter)
+}
+
 export function useAttachAdapterDevice() {
   return useAdapterMutation<AttachAdapterDeviceInput>(api.attachAdapterDevice)
 }
@@ -204,7 +208,8 @@ export function useResetDevice() {
 export function useSetFault() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => api.setFault(id, enabled),
+    mutationFn: ({ deviceId, id, enabled }: { deviceId: string; id: string; enabled: boolean }) =>
+      api.setFault(deviceId, id, enabled),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.faults }),
   })
 }

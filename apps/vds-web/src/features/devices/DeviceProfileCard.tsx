@@ -42,8 +42,8 @@ export function DeviceProfileCard({ device, currentState, assignment, actions }:
           <dt>Node</dt>
           <dd>
             {assignment
-              ? <code className={exposed ? 'dv-node' : 'dv-node down'} title={exposed ? 'Exposed to applications' : 'Not exposed: adapter is not loaded'}>{assignment.binding.device_path}</code>
-              : <span className="faint">unbound</span>}
+              ? <code className={exposed ? 'dv-node' : 'dv-node down'} title={exposed ? 'Exposed to applications' : 'Start the adapter to use this path'}>{assignment.binding.device_path}</code>
+              : <span className="faint">No adapter</span>}
           </dd>
         </div>
         {assignment && adapter && (

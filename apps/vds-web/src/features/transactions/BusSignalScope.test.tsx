@@ -18,11 +18,11 @@ function transaction(busType: string, request = [0xa5], response = [0x3c]): Live
 }
 
 describe('protocol signal scopes', () => {
-  it('renders I2C START, repeated START, STOP, and nine clocks per byte', () => {
+  it('renders I2C START, repeated START, STOP, and nine clocks per address and data byte', () => {
     render(<BusSignalScope transaction={transaction('i2c')} />)
 
     expect(screen.getByText('I2C signal scope')).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: /I2C timing diagram with 2 bytes and 18 clock pulses/i })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: /I2C timing diagram with 2 bytes and 36 clock pulses/i })).toBeInTheDocument()
     expect(screen.getByText('START')).toBeInTheDocument()
     expect(screen.getByText('RESTART')).toBeInTheDocument()
     expect(screen.getByText('STOP')).toBeInTheDocument()

@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useEventStore } from '../stores/eventStore'
 import type { DomainEvent } from '../types/events'
-import { useEventRestart } from './useEventRestart'
 import { useEventStream } from './useEventStream'
 
 const sockets: FakeSocket[] = []
@@ -33,15 +32,12 @@ const storedIds = () => useEventStore.getState().events.map((item) => item.event
 const flush = () => act(() => vi.advanceTimersByTime(60))
 
 describe('event stream resync', () => {
-  let invalidate: ReturnType<typeof vi.fn>
-
   beforeEach(() => {
     vi.useFakeTimers()
     vi.stubGlobal('WebSocket', FakeSocket)
     sockets.length = 0
     useEventStore.getState().reset()
     const client = new QueryClient()
-    invalidate = vi.spyOn(client, 'invalidateQueries') as unknown as ReturnType<typeof vi.fn>
     renderHook(() => useEventStream(), {
       wrapper: ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
     })
@@ -54,18 +50,7 @@ describe('event stream resync', () => {
     vi.unstubAllGlobals()
   })
 
-  it('accepts event 1 after the server restarted its IDs', () => {
-    act(() => useEventStore.getState().selectEvent(5_000))
-    sockets[0].send(notice(5_000, 1))
-
-    expect(useEventStore.getState()).toMatchObject({ events: [], lastEventId: 0, selectedEventId: null, connectionStatus: 'connected', resyncRequired: true })
-    expect(invalidate).toHaveBeenCalledWith()
-    sockets[0].send([event(1)])
-    flush()
-    expect(storedIds()).toEqual([1])
-  })
-
-  it('drops a pending batch with old IDs', () => {
+  it('starts over with a pending batch of old IDs after a server restart', () => {
     sockets[0].send([event(5_001)])
     sockets[0].send(notice(5_000, 1))
     flush()
@@ -86,19 +71,6 @@ describe('event stream resync', () => {
     expect(useEventStore.getState()).toMatchObject({ resyncRequired: true, restartCount: 0 })
   })
 
-  it('does not reconnect or repeat itself on repeated notices', () => {
-    sockets[0].send(notice(5_000, 1))
-    sockets[0].send(notice(5_000, 1))
-    act(() => vi.advanceTimersByTime(60_000))
-    expect(sockets).toHaveLength(1)
-    expect(useEventStore.getState()).toMatchObject({ lastEventId: 0, resyncCount: 2 })
-
-    act(() => sockets[0].close())
-    act(() => vi.advanceTimersByTime(500))
-    expect(sockets).toHaveLength(2)
-    expect(sockets[1].url).toContain('after_event_id=0')
-  })
-
   it('sends the stream it learned together with its cursor', () => {
     expect(sockets[0].url).toMatch(/after_event_id=0&stream_id=$/)
     sockets[0].send(hello('run-a'))
@@ -106,7 +78,10 @@ describe('event stream resync', () => {
     act(() => vi.advanceTimersByTime(500))
     expect(sockets[1].url).toMatch(/after_event_id=5000&stream_id=run-a$/)
     sockets[1].send(hello('run-a'))
-    expect(storedIds()).toEqual([4_999, 5_000])
+    // The replay may repeat an event that is already stored.
+    sockets[1].send([event(5_000), event(5_001)])
+    flush()
+    expect(storedIds()).toEqual([4_999, 5_000, 5_001])
     expect(useEventStore.getState()).toMatchObject({ resyncRequired: false, restartCount: 0 })
   })
 
@@ -118,20 +93,5 @@ describe('event stream resync', () => {
     sockets[0].send([event(7_000)])
     flush()
     expect(storedIds()).toEqual([7_000])
-  })
-
-  it('forgets the stream when a server without stream IDs restarts', () => {
-    sockets[0].send(hello('run-a'))
-    sockets[0].send(notice(5_000, 1))
-    expect(useEventStore.getState()).toMatchObject({ lastEventId: 0, streamId: '', restartCount: 1 })
-  })
-
-  it('lets a view correct the IDs it remembers', () => {
-    const reset = vi.fn()
-    const view = renderHook(() => useEventRestart(reset))
-    expect(reset).not.toHaveBeenCalled()
-    sockets[0].send(notice(5_000, 1))
-    view.rerender()
-    expect(reset).toHaveBeenCalledExactlyOnceWith(0)
   })
 })

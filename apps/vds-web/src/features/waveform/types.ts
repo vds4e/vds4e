@@ -1,4 +1,4 @@
-export type DigitalLogicLevel = 0 | 1 | -1 // -1 is high-impedance / idle
+export type DigitalLogicLevel = 0 | 1 | -1 // -1 is a level that is not known
 
 export interface WaveformSample {
   timeNs: number

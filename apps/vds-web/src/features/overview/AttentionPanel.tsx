@@ -8,7 +8,8 @@ import { LoadAdaptersButton } from '../../components/LoadAdaptersButton'
 import { Panel } from '../../components/Panel'
 import { useWorkspaceProblems } from '../../hooks/useWorkspaceProblems'
 import type { LiveTransaction } from '../transactions/transactionModel'
-import { adapterAccessHint } from '../../utils/adapterAccess'
+import { adapterAccessHint, missingKernelModule } from '../../utils/adapterAccess'
+import { busLabel } from '../adapters/adapterModel'
 import { hostPrerequisites } from './overviewModel'
 
 const icons = { error: CircleX, warning: CircleAlert, info: Info }
@@ -23,7 +24,8 @@ export function AttentionPanel({ transactions }: { transactions: LiveTransaction
   const prerequisites = useMemo(() => hostPrerequisites(adapters.data), [adapters.data])
   const failed = useMemo(() => transactions.filter((transaction) => transaction.status === 'error'), [transactions])
   const others = useMemo(() => problems.filter((problem) => !explainedElsewhere.test(problem.id)), [problems])
-  const command = `sudo modprobe ${prerequisites.missingModules.join(' ')}`
+  const missing = prerequisites.missingModules
+  const connected = prerequisites.nodesOpen === prerequisites.nodesTotal
 
   return (
     <Panel className="overview-attention" flush title="Attention">
@@ -48,44 +50,62 @@ export function AttentionPanel({ transactions }: { transactions: LiveTransaction
         {adapters.isError && !adapters.data && (
           <li className="att-row">
             <CircleX aria-hidden="true" className="att-icon err" size={18} />
-            <span className="att-text">Adapter state unavailable<small>{adapters.error.message}</small></span>
+            <span className="att-text">Cannot check connections<small>{adapters.error.message}</small></span>
+            <button className="button button-sm" onClick={() => void adapters.refetch()} type="button">Retry</button>
           </li>
         )}
         {prerequisites.blockedAdapters.map((adapter) => (
           <li className="att-row" key={adapter.id}>
             <TriangleAlert aria-hidden="true" className="att-icon warn" size={18} />
-            <span className="att-text">{adapter.id} cannot load<small>{adapterAccessHint(adapter)}</small></span>
+            <span className="att-text">{adapter.id} cannot start<small>{adapterAccessHint(adapter)}</small></span>
             <Link className="att-link" to={`/adapters?adapter=${encodeURIComponent(adapter.id)}`}>Inspect <ArrowRight aria-hidden="true" size={14} /></Link>
           </li>
         ))}
-        {prerequisites.missingModules.length > 0 ? (
+        {missing.map((module) => {
+          const buses = new Set(adapters.data?.filter((adapter) =>
+            adapter.bindings.length && adapter.state !== 'loaded' && missingKernelModule(adapter) === module,
+          ).map((adapter) => busLabel(adapter.bus_type)))
+          const command = `sudo modprobe ${module}`
+          return (
+            <li className="att-row" key={module}>
+              <TriangleAlert aria-hidden="true" className="att-icon warn" size={18} />
+              <span className="att-text">
+                {[...buses].join(' / ')} needs permission
+                <small>Run this on the Linux host, then start the adapter.</small>
+                <code className="att-command">{command}</code>
+              </span>
+              <CopyButton text={command} />
+            </li>
+          )
+        })}
+        {missing.length > 0 && (
           <li className="att-row">
-            <TriangleAlert aria-hidden="true" className="att-icon warn" size={18} />
-            <span className="att-text">
-              Kernel module{prerequisites.missingModules.length === 1 ? '' : 's'} missing: {prerequisites.missingModules.join(', ')}
-              <small>{prerequisites.nodesTotal - prerequisites.nodesOpen} of {prerequisites.nodesTotal} device nodes are not exposed · <code className="att-command">{command}</code></small>
-            </span>
-            <CopyButton text={command} />
+            <span />
+            <Link className="att-link" to="/adapters">Open adapters</Link>
+            <button className="button button-sm" disabled={adapters.isFetching} onClick={() => void adapters.refetch()} type="button">Check again</button>
           </li>
-        ) : prerequisites.loadableAdapters.length > 0 ? (
+        )}
+        {prerequisites.loadableAdapters.length > 0 ? (
           <li className="att-row">
             <TriangleAlert aria-hidden="true" className="att-icon warn" size={18} />
             <span className="att-text">
-              {prerequisites.loadableAdapters.length} adapter{prerequisites.loadableAdapters.length === 1 ? ' is' : 's are'} not loaded
-              <small>{prerequisites.loadableAdapters.map((adapter) => adapter.id).join(', ')} · load to expose their device nodes</small>
+              {prerequisites.loadableAdapters.length} adapter{prerequisites.loadableAdapters.length === 1 ? ' is' : 's are'} stopped
+              <small>{prerequisites.loadableAdapters.map((adapter) => adapter.id).join(', ')} · start to connect to Linux</small>
             </span>
             <LoadAdaptersButton adapters={prerequisites.loadableAdapters} errorClassName="att-error" />
           </li>
-        ) : adapters.data && prerequisites.failedAdapters.length === 0 && prerequisites.blockedAdapters.length === 0 && (
+        ) : !missing.length && adapters.isSuccess && prerequisites.failedAdapters.length === 0 && prerequisites.blockedAdapters.length === 0 && (
           prerequisites.nodesTotal > 0 ? (
             <li className="att-row">
-              <CircleCheck aria-hidden="true" className="att-icon ok" size={18} />
-              <span className="att-text">All host prerequisites available<small>{prerequisites.nodesOpen} of {prerequisites.nodesTotal} device nodes open</small></span>
+              {connected
+                ? <CircleCheck aria-hidden="true" className="att-icon ok" size={18} />
+                : <Info aria-hidden="true" className="att-icon info" size={18} />}
+              <span className="att-text">{connected ? 'Linux connections ready' : 'Checking Linux connections'}<small>{prerequisites.nodesOpen} of {prerequisites.nodesTotal} devices connected</small></span>
             </li>
           ) : (
             <li className="att-row">
               <Info aria-hidden="true" className="att-icon info" size={18} />
-              <span className="att-text">Host prerequisites unknown<small>No bound adapters to check yet</small></span>
+              <span className="att-text">No Linux connections yet<small>Connect a device when you want to use it from an app.</small></span>
             </li>
           )
         )}

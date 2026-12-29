@@ -3,11 +3,9 @@ import { Cable, Orbit, Plus, Power, PowerOff, RotateCcw, Save, SlidersHorizontal
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import {
-  useCreateDevice,
   useAdapters,
   useDeviceCommands,
   useDevice,
-  useDeviceTemplates,
   useDevices,
   useDeviceState,
   useFaults,
@@ -26,9 +24,11 @@ import { SignalConnectionsPanel } from '../../components/SignalConnectionsPanel'
 import { useConfirmReset } from '../../hooks/useConfirmReset'
 import { useConfirmUnload } from '../../hooks/useConfirmUnload'
 import { useEventStore } from '../../stores/eventStore'
+import { adapterStateLabel } from '../adapters/adapterModel'
 import { AddDeviceDialog } from './AddDeviceDialog'
 import { BitfieldInspector } from './BitfieldInspector'
 import { DeviceConfiguration } from './DeviceConfiguration'
+import { DeviceConnectionDialog } from './DeviceConnectionDialog'
 import { DeviceCommandConsole, DeviceCommandInspector } from './DeviceCommandConsole'
 import { DeviceEventBreakdown, DeviceEvents, type DeviceEventFilter } from './DeviceEvents'
 import { DeviceFaultInspector, DeviceFaults } from './DeviceFaults'
@@ -59,15 +59,6 @@ type DeviceTab = (typeof deviceTabs)[number]['id']
 /** Event kinds after which the runtime's register snapshot may have changed. */
 const registerAffectingEvents = new Set(['register_write', 'transaction_completed', 'operation_completed', 'device_reset', 'state_transition'])
 
-function nextDeviceId(ids: string[], selectedId?: string) {
-  const source = selectedId ?? ids[0] ?? 'device-0'
-  const match = /^(.*?)(\d+)$/.exec(source)
-  const prefix = match?.[1] ?? `${source}-`
-  let sequence = match ? Number(match[2]) + 1 : 1
-  while (ids.includes(`${prefix}${sequence}`)) sequence += 1
-  return `${prefix}${sequence}`
-}
-
 export function DevicesPage() {
   const { deviceId: routeDeviceId } = useParams()
   const location = useLocation()
@@ -80,6 +71,7 @@ export function DevicesPage() {
       : 'registers'
   const [selectedTab, setActiveTab] = useState<DeviceTab>(routeTab)
   const activeTab = routeTab === 'registers' ? selectedTab : routeTab
+  const [connectId, setConnectId] = useState<string>()
   const [showAddDevice, setShowAddDevice] = useState(false)
   const addRequested = searchParams.get('add') === '1'
   const addDialogOpen = showAddDevice || addRequested
@@ -110,8 +102,6 @@ export function DevicesPage() {
   }, [])
   const devices = useDevices()
   const adapters = useAdapters()
-  const deviceTemplates = useDeviceTemplates(addDialogOpen)
-  const createDevice = useCreateDevice()
   const deviceId = routeDeviceId ?? devices.data?.[0]?.id
   const device = useDevice(deviceId)
   const commands = useDeviceCommands(activeTab === 'commands' ? deviceId : undefined)
@@ -165,7 +155,6 @@ export function DevicesPage() {
   }
 
   const openAddDevice = () => {
-    createDevice.reset()
     setShowAddDevice(true)
   }
   const closeAddDevice = () => {
@@ -211,7 +200,7 @@ export function DevicesPage() {
           isToggling={faultToggle.isPending}
           onRetry={() => void faults.refetch()}
           onSelect={setSelectedFaultId}
-          onToggle={(fault) => faultToggle.mutate({ id: fault.id, enabled: !fault.enabled })}
+          onToggle={(fault) => faultToggle.mutate({ deviceId: fault.device_id, id: fault.id, enabled: !fault.enabled })}
           selectedId={selectedFault?.id}
           toggleErrorMessage={faultToggle.error?.message}
         />
@@ -268,7 +257,7 @@ export function DevicesPage() {
                 <div><dt>Adapter</dt><dd className="mono">{summary.adapterId}</dd></div>
                 <div><dt>{isSpiBus ? 'Chip select' : 'Endpoint'}</dt><dd className="mono">{formatEndpoint(busType || 'spi', summary.endpoint)}</dd></div>
                 <div><dt>Driver</dt><dd className="mono">{summary.driver}</dd></div>
-                {adapterAssignment && <div><dt>Adapter state</dt><dd>{adapterAssignment.adapter.state} · {adapterAssignment.adapter.readiness.replaceAll('_', ' ')}</dd></div>}
+                {adapterAssignment && <div><dt>Adapter state</dt><dd>{adapterStateLabel(adapterAssignment.adapter)} · {adapterAssignment.adapter.readiness === 'authorization_required' ? 'Permission required' : adapterAssignment.adapter.readiness}</dd></div>}
               </dl>
             )
             : (
@@ -330,7 +319,7 @@ export function DevicesPage() {
   const adapterLifecyclePending = loadAdapter.isPending || unloadAdapter.isPending
   const adapterLoaded = adapterAssignment?.adapter.state === 'loaded'
   const adapterFailed = adapterAssignment?.adapter.state === 'error'
-  const adapterNotReady = adapterAssignment ? !adapterLoaded && adapterAssignment.adapter.readiness !== 'ready' : false
+  const adapterNotReady = adapterAssignment ? !adapterLoaded && (adapterAssignment.adapter.restore_pending || adapterAssignment.adapter.readiness !== 'ready') : false
   const managementError = reset.error ?? loadAdapter.error ?? unloadAdapter.error
   const unload = async (adapter: Adapter) => { if (await confirmUnload(adapter)) unloadAdapter.mutate(adapter.id) }
   const resetDevice = async () => { if (deviceId && await confirmReset(deviceId)) reset.mutate(deviceId) }
@@ -341,24 +330,23 @@ export function DevicesPage() {
           <Save aria-hidden="true" size={12} /> {configurationBusy ? 'Saving…' : 'Save'}
         </button>
       )}
-      {adapterAssignment
-        ? (
+      {adapterNotReady
+        ? <button className="button button-sm" onClick={() => setConnectId(deviceId)} type="button">Review connection</button>
+        : adapterAssignment ? (
           <button
             className={`button button-sm${adapterLoaded ? ' button-danger' : ''}`}
-            disabled={adapterLifecyclePending || adapterAssignment.adapter.state === 'loading' || adapterAssignment.adapter.state === 'unloading' || adapterNotReady}
+            disabled={adapterLifecyclePending || adapterAssignment.adapter.state === 'loading' || adapterAssignment.adapter.state === 'unloading'}
             onClick={() => adapterLoaded ? void unload(adapterAssignment.adapter) : loadAdapter.mutate(adapterAssignment.adapter.id)}
-            title={adapterNotReady
-              ? `${adapterAssignment.adapter.id} cannot load: ${adapterAssignment.adapter.readiness.replaceAll('_', ' ')}`
-              : `${adapterAssignment.adapter.id} serves ${adapterAssignment.adapter.bindings.length} attached device${adapterAssignment.adapter.bindings.length === 1 ? '' : 's'}.`}
+            title={`${adapterAssignment.adapter.id} serves ${adapterAssignment.adapter.bindings.length} attached device${adapterAssignment.adapter.bindings.length === 1 ? '' : 's'}.`}
             type="button"
           >
             {adapterLoaded ? <PowerOff aria-hidden="true" size={12} /> : <Power aria-hidden="true" size={12} />}
-            {adapterLifecyclePending ? 'Working…' : adapterLoaded ? 'Unload adapter' : adapterFailed ? 'Load again' : 'Load adapter'}
+            {adapterLifecyclePending ? 'Working…' : adapterLoaded ? 'Stop adapter' : adapterFailed ? 'Try again' : 'Start adapter'}
           </button>
         )
         : (
-          <button className="button button-sm" disabled={!deviceId} onClick={() => selectTab('configuration')} type="button">
-            <Cable aria-hidden="true" size={12} /> Assign adapter
+          <button className="button button-sm" disabled={!deviceId} onClick={() => setConnectId(deviceId)} type="button">
+            <Cable aria-hidden="true" size={12} /> Connect device
           </button>
         )}
       <button className="button button-sm" disabled={!deviceId || reset.isPending} onClick={() => void resetDevice()} type="button">
@@ -391,7 +379,7 @@ export function DevicesPage() {
 
           <section aria-label="Device workbench" className="dv-center">
             {devices.isError && <AsyncState detail={devices.error.message} kind="error" onRetry={() => void devices.refetch()} title="Registry unavailable" />}
-            {!deviceId && !devices.isError && !devices.isPending && <AsyncState centered kind="empty" title="Select a device" detail="Pick an instance on the left, or add one from a configured model." />}
+            {!deviceId && !devices.isError && !devices.isPending && <AsyncState centered kind="empty" title="Select a device" detail="Choose a device on the left or add a new one." />}
             {deviceId && (
               <>
                 {device.isPending && <AsyncState kind="loading" title="Loading device profile" />}
@@ -444,20 +432,18 @@ export function DevicesPage() {
 
       {resetDialog}
       {unloadDialog}
+      {connectId && device.data?.id === connectId && !addDialogOpen && (
+        <DeviceConnectionDialog device={device.data} existing onView={() => setConnectId(undefined)} />
+      )}
       {addDialogOpen && (
         <AddDeviceDialog
-          defaultDeviceId={nextDeviceId((devices.data ?? []).map((item) => item.id), deviceId)}
-          errorMessage={createDevice.error?.message ?? deviceTemplates.error?.message}
-          isCreating={createDevice.isPending}
-          isLoadingTemplates={deviceTemplates.isPending}
+          deviceIds={(devices.data ?? []).map((item) => item.id)}
           onClose={closeAddDevice}
-          onSubmit={(input) => createDevice.mutate(input, {
-            onSuccess: (created) => {
-              setShowAddDevice(false)
-              void navigate(`/devices/${encodeURIComponent(created.id)}`)
-            },
-          })}
-          templates={deviceTemplates.data ?? []}
+          onView={(id) => {
+            setShowAddDevice(false)
+            setActiveTab('registers')
+            void navigate(`/devices/${encodeURIComponent(id)}`, { replace: addRequested })
+          }}
         />
       )}
     </div>

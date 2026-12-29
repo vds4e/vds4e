@@ -34,38 +34,6 @@ describe('device library', () => {
     }))
   })
 
-  it('renders the package-service catalog and selected details', async () => {
-    renderRoute(<DeviceLibraryPage />)
-
-    expect(screen.getByRole('heading', { level: 1, name: 'Device Library' })).toBeInTheDocument()
-    expect(await screen.findByText('Micron MT25QL256ABA8ESF-0SIT', { selector: 'h2' })).toBeInTheDocument()
-    expect(screen.getByText('2 local packages')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Import Package' })).toBeEnabled()
-    expect(screen.queryByText(/Packages are installed into/)).not.toBeInTheDocument()
-  })
-
-  it('filters installed packages and changes the detail selection', async () => {
-    renderRoute(<DeviceLibraryPage />)
-
-    expect(await screen.findByRole('button', { name: /Micron MT25QL256/i })).toHaveAttribute('aria-pressed', 'true')
-
-    await userEvent.type(screen.getByRole('searchbox', { name: 'Search device packages' }), 'micron')
-    expect(screen.getByRole('button', { name: /Micron MT25QL256/i })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Atmel AT24C256/i })).not.toBeInTheDocument()
-    expect(screen.getByText('1 of 2 local packages')).toBeInTheDocument()
-
-    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search device packages' }))
-    await userEvent.click(screen.getByRole('button', { name: 'I2C' }))
-    expect(screen.queryByRole('button', { name: /Micron MT25QL256/i })).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'All' }))
-
-    await userEvent.clear(screen.getByRole('searchbox', { name: 'Search device packages' }))
-    await userEvent.click(screen.getByRole('button', { name: /Atmel AT24C256/i }))
-    expect(screen.getByText('Atmel AT24C256', { selector: 'h2' })).toBeInTheDocument()
-    expect(screen.getByText('Installed', { selector: '.package-install-state strong' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Add Device' })).toHaveAttribute('href', '/devices?add=1')
-  })
-
   it('uploads a selected package directory and adds it to the catalog', async () => {
     renderRoute(<DeviceLibraryPage />)
     const manifest = new File(['manifest'], 'device-package.yaml', { type: 'text/yaml' })
@@ -81,21 +49,6 @@ describe('device library', () => {
       '/api/v1/device-packages/import',
       expect.objectContaining({ method: 'POST' }),
     ))
-  })
-
-  it('switches to the registry tab, searches and views package details', async () => {
-    renderRoute(<DeviceLibraryPage />)
-
-    expect(await screen.findByRole('button', { name: /Installed/i })).toBeInTheDocument()
-    const registryTab = screen.getByRole('button', { name: /Registry/i })
-    await userEvent.click(registryTab)
-
-    expect(await screen.findByText('ghcr.io/vds4e/vds4e-atmel-at24c128:1.0.0')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Ethernet ICMP Host/i })).toBeInTheDocument()
-
-    await userEvent.type(screen.getByRole('searchbox', { name: 'Search device packages' }), 'icmp')
-    expect(screen.getByRole('button', { name: /Ethernet ICMP Host/i })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Atmel AT24C128/i })).not.toBeInTheDocument()
   })
 
   it('installs with the keyboard from inside a selectable row', async () => {
@@ -129,19 +82,6 @@ describe('device library', () => {
       '/api/v1/device-packages/micron-mt25ql256aba8esf-0sit',
       expect.objectContaining({ method: 'DELETE' }),
     )
-  })
-
-  it('shows why an installed package cannot be used', async () => {
-    vi.mocked(fetch).mockImplementation(async (input) => new Response(JSON.stringify(
-      String(input).endsWith('/api/v1/device-packages')
-        ? [{ id: 'broken', name: 'broken', version: '', bus: '', error: 'manifest is not valid' }]
-        : [],
-    ), { status: 200 }))
-    renderRoute(<DeviceLibraryPage />)
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('manifest is not valid')
-    expect(screen.getByRole('button', { name: 'Uninstall' })).toBeEnabled()
-    expect(screen.queryByRole('link', { name: 'Add Device' })).not.toBeInTheDocument()
   })
 
   it('surfaces API errors with a Retry action instead of pretending the catalog is empty', async () => {

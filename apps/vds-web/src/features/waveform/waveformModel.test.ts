@@ -49,8 +49,8 @@ describe('waveformSynthesizer', () => {
   })
 
   it('synthesizes I2C START, address, data, ACK, RESTART, and STOP', () => {
-    const txn = createTxn('i2c', [0xa0, 0x12], [0x34])
-    const result = synthesizeWaveforms([txn])
+    const txn = createTxn('i2c', [0x12], [0x34])
+    const result = synthesizeWaveforms([txn], new Map([['i2c-dev', 0x50]]))
 
     expect(result.channels.map((c) => c.name)).toEqual(['SCL', 'SDA'])
     const sda = result.channels.find((c) => c.name === 'SDA')!

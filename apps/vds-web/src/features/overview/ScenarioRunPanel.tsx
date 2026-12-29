@@ -67,7 +67,7 @@ export function ScenarioRunPanel() {
   if (!run) {
     return (
       <Panel className="overview-scenario" title="Scenario run">
-        <AsyncState detail="Start a packaged test scenario with Run scenario above, or from a device's Test Scenarios tab." kind="empty" title="No scenario has run in this session" />
+        <AsyncState detail={<Link className="inline-link" to="/scenarios">Browse test scenarios</Link>} kind="empty" title="No tests run yet" />
       </Panel>
     )
   }
@@ -77,14 +77,15 @@ export function ScenarioRunPanel() {
   const percent = total ? Math.round((done / total) * 100) : 0
   const running = run.status === 'running'
   const current = steps.findIndex((step) => step.state === 'running')
-  const deviceId = scenarios.data?.find((scenario) => scenario.id === run.scenarioId)?.device_ids[0]
+  const scenario = scenarios.data?.find((item) => item.id === run.scenarioId)
+  const deviceId = scenario?.device_ids[0]
   const failedRun = /fail|error|timeout|cancel/i.test(run.status)
 
   return (
     <Panel className="overview-scenario" meta={run.runId} title="Scenario run">
       <div className="scn">
         <div className="scn-head">
-          <strong className="scn-name" title={run.scenarioId}>{run.scenarioId}</strong>
+          <strong className="scn-name" title={run.scenarioId}>{scenario?.name ?? run.scenarioId}</strong>
           <StatusBadge status={run.status} />
         </div>
         <div className="scn-progress-line">
@@ -114,7 +115,7 @@ export function ScenarioRunPanel() {
           </button>
           {deviceId && (
             <Link className="button" to={`/devices/${encodeURIComponent(deviceId)}/scenarios/${encodeURIComponent(run.scenarioId)}`}>
-              <FolderOpen aria-hidden="true" size={14} /> Open scenario…
+              <FolderOpen aria-hidden="true" size={14} /> Open scenario
             </Link>
           )}
         </div>

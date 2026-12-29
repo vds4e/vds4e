@@ -11,9 +11,9 @@ export function useConfirmUnload() {
     if (adapter.bindings.length === 0) return true
     const paths = [...new Set(adapter.bindings.map((binding) => binding.device_path))]
     return confirm({
-      title: 'Unload adapter?',
+      title: 'Stop adapter?',
       body: <p><code>{paths.join(', ')}</code> will disappear, and applications using it lose their connection. The attached devices keep their contents.</p>,
-      confirmLabel: 'Unload adapter',
+      confirmLabel: 'Stop adapter',
     })
   }
   return { confirmUnload, confirmDialog }

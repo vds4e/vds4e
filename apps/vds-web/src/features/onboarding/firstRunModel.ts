@@ -29,6 +29,7 @@ export interface AdapterOverviewItem {
   driver: string
   state: Adapter['state']
   readiness: Adapter['readiness']
+  waiting?: boolean
   bindingCount: number
   devicePath?: string
   prerequisiteNote?: string
@@ -112,7 +113,7 @@ function adapterPrerequisiteNote(adapter: Adapter): string | undefined {
   if (adapter.state === 'error') return adapter.error ? `error: ${adapter.error}` : 'adapter error'
   if (adapter.state === 'loaded') return undefined
   if (adapter.readiness === 'unavailable') return `${adapter.driver} unavailable`
-  if (adapter.readiness === 'authorization_required') return `${adapter.driver} needs OS authorization`
+  if (adapter.readiness === 'authorization_required') return `${adapter.driver} needs permission`
   return undefined
 }
 
@@ -129,6 +130,7 @@ function buildAdapterOverview(adapters: Adapter[]): AdapterOverviewItem[] {
       driver: adapter.driver,
       state: adapter.state,
       readiness: adapter.readiness,
+      waiting: adapter.restore_pending,
       bindingCount: adapter.bindings.length,
       devicePath: firstConcrete ?? directPath,
       prerequisiteNote: adapterPrerequisiteNote(adapter),
@@ -148,7 +150,7 @@ function collectMissingPrerequisites(adapters: Adapter[]): string[] {
     .filter((adapter) => adapter.state !== 'loaded' && adapter.readiness === 'authorization_required')
     .map((adapter) => adapter.driver))].sort()
   if (authDrivers.length > 0) {
-    notes.push(`OS authorization required: ${authDrivers.join(', ')}`)
+    notes.push(`Permission required: ${authDrivers.join(', ')}`)
   }
   for (const adapter of adapters) {
     if (adapter.state === 'error') {
@@ -249,7 +251,7 @@ function buildServerStep(inputs: FirstRunInputs): ChecklistStep {
       title: 'Server reachable',
       status: 'done',
       statusLabel: 'Done',
-      summary: `Control API responding · ${streamLabel}`,
+      summary: `Server online · ${streamLabel}`,
     }
   }
   if (inputs.health.status === 'error') {
@@ -258,7 +260,7 @@ function buildServerStep(inputs: FirstRunInputs): ChecklistStep {
       title: 'Server reachable',
       status: 'error',
       statusLabel: 'Unreachable',
-      summary: 'Control API is not responding',
+      summary: 'Server is not responding',
       detail: 'Start the local workspace from the repository root (or run ./dev.sh).',
       command: './run.sh',
     }
@@ -322,7 +324,7 @@ function buildDeviceStep(inputs: FirstRunInputs): ChecklistStep {
     const boundIds = new Set(inputs.adapters.items.flatMap((adapter) => adapter.bindings.map((binding) => binding.device_id)))
     const unboundCount = active.filter((device) => !boundIds.has(device.id)).length
     if (unboundCount > 0) {
-      detail = `${unboundCount} not bound to an adapter`
+      detail = `${unboundCount} without an adapter`
     }
   }
 
@@ -345,10 +347,10 @@ function buildAdapterStep(
   if (inputs.adapters.status !== 'ready' || !inputs.adapters.items) {
     return {
       id: 'adapter',
-      title: 'Adapter loaded',
+      title: 'Adapter running',
       status: 'unknown',
       statusLabel: 'Unknown',
-      summary: 'Adapters and host prerequisites unknown',
+      summary: 'Adapter status unknown',
       detail: inputs.adapters.status === 'error' ? 'Control API did not return /adapters.' : undefined,
     }
   }
@@ -357,17 +359,17 @@ function buildAdapterStep(
   if (adapters.length === 0) {
     return {
       id: 'adapter',
-      title: 'Adapter loaded',
+      title: 'Adapter running',
       status: 'pending',
       statusLabel: 'Pending',
-      summary: 'No adapters configured · prerequisites unknown',
-      detail: 'Host driver availability is reported once an adapter is configured.',
+      summary: 'No adapters configured',
+      detail: 'Choose an adapter to connect a device to Linux.',
       action: { label: 'New adapter', to: '/adapters?new=1' },
     }
   }
 
   const loaded = adapters.filter((adapter) => adapter.state === 'loaded')
-  const readyUnloaded = adapters.filter((adapter) => adapter.state === 'unloaded' && adapter.readiness === 'ready')
+  const readyUnloaded = adapters.filter((adapter) => !adapter.restore_pending && adapter.state === 'unloaded' && adapter.readiness === 'ready')
   const authRequired = adapters.filter((adapter) => adapter.state !== 'loaded' && adapter.readiness === 'authorization_required')
   const unavailable = adapters.filter((adapter) => adapter.state !== 'loaded' && adapter.readiness === 'unavailable')
   const errored = adapters.filter((adapter) => adapter.state === 'error')
@@ -380,22 +382,24 @@ function buildAdapterStep(
     const detail = missingPrerequisites.length > 0
       ? missingPrerequisites.join(' · ')
       : readyUnloaded.length > 0
-        ? `${readyUnloaded.length} more ready to load`
+        ? `${readyUnloaded.length} more ready to start`
         : undefined
     return {
       id: 'adapter',
-      title: 'Adapter loaded',
+      title: 'Adapter running',
       status: 'done',
       statusLabel: 'Done',
-      summary: `${loaded.length} of ${adapters.length} loaded · ${suffix}`,
+      summary: `${loaded.length} of ${adapters.length} running · ${suffix}`,
       detail,
       action: { label: 'Adapters', to: '/adapters' },
     }
   }
 
-  const parts = [`0 of ${adapters.length} loaded`]
+  const waiting = adapters.filter((adapter) => adapter.restore_pending).length
+  const parts = [`0 of ${adapters.length} running`]
+  if (waiting) parts.push(`${waiting} waiting to start`)
   if (readyUnloaded.length > 0) parts.push(`${readyUnloaded.length} ready`)
-  if (authRequired.length > 0) parts.push(`${authRequired.length} needs auth`)
+  if (authRequired.length > 0) parts.push(`${authRequired.length} needs permission`)
   if (unavailable.length > 0) parts.push(`${unavailable.length} unavailable`)
   if (errored.length > 0) parts.push(`${errored.length} error`)
 
@@ -403,14 +407,14 @@ function buildAdapterStep(
   const detail = missingPrerequisites.length > 0
     ? missingPrerequisites.join(' · ')
     : loadableAdapters.length > 0
-      ? 'Ready to load to expose Linux device nodes.'
+      ? 'Start the adapter to connect to Linux.'
       : readyUnloaded.length > 0
-        ? 'Attach a device to an adapter before loading.'
+        ? 'Connect a device before starting the adapter.'
         : undefined
 
   return {
     id: 'adapter',
-    title: 'Adapter loaded',
+    title: 'Adapter running',
     status: blocked ? 'error' : 'pending',
     statusLabel: blocked ? 'Blocked' : 'Pending',
     summary: parts.join(' · '),
@@ -451,10 +455,10 @@ function buildTransactionStep(
   }
 
   const detail = exampleTargets.length > 0
-    ? 'Run the example command below against the exposed node, or use Run scenario.'
+    ? 'Try the command below or run a scenario.'
     : hasScenarios
-      ? 'Load an adapter for Linux ABI access, or use Run scenario above.'
-      : 'Load an adapter with an attached device, then run an example below.'
+      ? 'Start an adapter for Linux access or run a scenario.'
+      : 'Connect a device, start the adapter and try the command below.'
 
   return {
     id: 'transaction',
@@ -474,7 +478,7 @@ export function buildFirstRunSummary(inputs: FirstRunInputs): FirstRunSummary {
   const prerequisitesKnown = inputs.adapters.status === 'ready' && adapterItems.length > 0
   const missingPrerequisites = prerequisitesKnown ? collectMissingPrerequisites(adapterItems) : []
   const loadableAdapters = adapterItems.filter(
-    (adapter) => adapter.state === 'unloaded' && adapter.readiness === 'ready' && adapter.bindings.length > 0,
+    (adapter) => !adapter.restore_pending && adapter.state === 'unloaded' && adapter.readiness === 'ready' && adapter.bindings.length > 0,
   )
   const exampleTargets = buildExampleTargets(adapterItems, deviceItems)
   const telemetryCount = (inputs.telemetry.buses ?? []).reduce((total, bus) => total + bus.transactions_total, 0)

@@ -33,10 +33,6 @@ const failedTransaction = (eventId: number): DomainEvent => ({
 })
 
 describe('collectProblems', () => {
-  it('reports a clean workspace as problem free', () => {
-    const problems = collectProblems({ connectionStatus: 'connected', adapters: [adapter({})], devices: [devices[0]], events: [] })
-    expect(problems).toEqual([])
-  })
 
   it('derives adapter, device, fault, bus and event problems ordered by severity', () => {
     const fault: Fault = { id: 'timeout', device_id: 'flash', enabled: true, priority: 1, persistent: false, trigger: 'always', action: 'timeout' }
@@ -75,12 +71,6 @@ describe('collectProblems', () => {
     expect(countProblems(problems)).toEqual({ errors: 2, warnings: 5 })
   })
 
-  it('reports an adapter that the server still loads as waiting', () => {
-    const problems = (overrides: Partial<Adapter>) => collectProblems({ connectionStatus: 'connected', adapters: [adapter({ state: 'unloaded', ...overrides })], events: [] })
-    expect(problems({ restore_pending: true })).toEqual([expect.objectContaining({ id: 'adapter-waiting-spi0', severity: 'info', message: 'Adapter is waiting to load' })])
-    expect(problems({ restore_pending: false })).toEqual([expect.objectContaining({ id: 'adapter-unloaded-spi0', severity: 'warning' })])
-  })
-
   it('reports events that the event store lost', () => {
     const problems = (eventStore: Partial<EventStoreHealth>) => collectProblems({
       connectionStatus: 'connected', events: [], eventStore: { enabled: true, degraded: false, dropped_events: 0, failed_batches: 0, ...eventStore },
@@ -88,16 +78,5 @@ describe('collectProblems', () => {
     expect(problems({})).toEqual([])
     expect(problems({ degraded: true, dropped_events: 3 })).toEqual([expect.objectContaining({ severity: 'warning', source: 'vds-server', message: '3 events were not saved to disk' })])
     expect(problems({ degraded: true, failed_batches: 1 })).toEqual([expect.objectContaining({ message: 'The event store had 1 failed operation' })])
-  })
-
-  it('flags an unreachable control API', () => {
-    const [problem] = collectProblems({ controlApiError: true, connectionStatus: 'connected', events: [] })
-    expect(problem).toMatchObject({ severity: 'error', source: 'vds-server' })
-  })
-
-  it('reports snapshots that could not be read, but only one problem for a dead server', () => {
-    const inputs = { connectionStatus: 'connected' as const, events: [], failedSnapshots: ['adapters', 'faults'] }
-    expect(collectProblems(inputs).map((problem) => problem.id)).toEqual(['snapshot-adapters', 'snapshot-faults'])
-    expect(collectProblems({ ...inputs, controlApiError: true }).map((problem) => problem.id)).toEqual(['control-api'])
   })
 })

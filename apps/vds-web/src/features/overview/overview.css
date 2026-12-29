@@ -2,13 +2,15 @@
 .overview-body { display: flex; flex-direction: column; }
 .overview-body > * { flex: 0 0 auto; border-bottom: 1px solid var(--border); }
 .overview-body > .panel { border-width: 0 0 1px; border-radius: 0; }
+/* The device path takes the height that is left on the page, and grows with its devices. */
+.overview-body > .overview-top { flex: 1 0 auto; }
 .overview-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 420px); align-items: stretch; }
 .overview-side { display: flex; flex-direction: column; min-width: 0; }
 .overview-side > .panel:last-child { flex: 1 1 auto; }
 .overview-bottom { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); align-items: stretch; }
 
 .run-menu { position: relative; }
-.run-menu-list { position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; display: flex; flex-direction: column; width: 380px; max-height: 360px; padding: var(--space-1); overflow: auto; background: var(--bg-2); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-pop); }
+.run-menu-list { position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; display: flex; flex-direction: column; width: min(380px, 80vw); max-height: min(360px, 65vh); padding: var(--space-1); overflow: auto; background: var(--bg-2); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: var(--shadow-pop); }
 .run-menu-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--space-2) var(--space-3); color: var(--text); background: transparent; border: 0; border-radius: var(--radius-sm); text-align: left; }
 .run-menu-item:hover:not(:disabled) { background: var(--bg-3); }
 .run-menu-item strong { color: var(--text-strong); font-weight: 600; }
@@ -17,13 +19,16 @@
 .run-menu-note.error { color: var(--err); }
 
 /* ── Live device path ──────────────────────────────────────────────── */
-.overview-path > .panel-body { overflow: auto; }
+.overview-path > .panel-body { display: flex; flex: 1 0 auto; flex-direction: column; overflow: visible; }
 .ldp {
   --ldp-columns: 176px minmax(77px, 1fr) minmax(200px, 240px) minmax(77px, 1fr) minmax(220px, 300px);
   position: relative;
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
   padding: var(--space-2) var(--space-4) var(--space-4);
 }
-.ldp-wires { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
+.ldp-wires { position: absolute; top: 0; left: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .ldp-wire-base { fill: none; stroke: var(--border-strong); stroke-width: 1.5; }
 .ldp-wire.wire-trunk .ldp-wire-base { stroke: color-mix(in srgb, var(--text-muted) 55%, transparent); }
 .ldp-wire.wire-idle .ldp-wire-base { stroke: color-mix(in srgb, var(--text-muted) 55%, transparent); }
@@ -37,7 +42,7 @@
 .ldp-col-runtime { grid-column: 3; text-align: center; }
 .ldp-col-devices { grid-column: 5; padding-left: var(--space-1); }
 
-.ldp-grid { position: relative; display: grid; grid-template-columns: var(--ldp-columns); grid-auto-rows: minmax(84px, auto); row-gap: var(--space-3); }
+.ldp-grid { position: relative; display: grid; flex: 1 0 auto; grid-template-columns: var(--ldp-columns); grid-auto-rows: minmax(84px, 1fr); row-gap: var(--space-3); }
 .ldp-box { position: relative; z-index: 1; display: flex; align-items: center; gap: var(--space-3); min-width: 0; padding: var(--space-3) var(--space-4); color: var(--text); background: var(--bg-2); border: 1px solid var(--border-strong); border-radius: var(--radius); }
 a.ldp-box:hover { border-color: var(--accent-border); background: var(--bg-3); }
 .ldp-box-icon { flex: 0 0 auto; color: var(--text-muted); }
@@ -55,7 +60,7 @@ a.ldp-box:hover { border-color: var(--accent-border); background: var(--bg-3); }
 .ldp-adapter .ldp-status { justify-content: center; }
 .ldp-adapter .ldp-status { white-space: normal; }
 .ldp-device { grid-column: 5; align-self: center; }
-.ldp-device-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+.ldp-device-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
 .ldp-device-desc { overflow: hidden; color: var(--text-muted); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
 .ldp-status { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; color: var(--text-muted); font-size: var(--fs-xs); white-space: nowrap; }
 .ldp-status.ok { color: var(--text); }
@@ -76,7 +81,7 @@ a.ldp-box:hover { border-color: var(--accent-border); background: var(--bg-3); }
 /* ── Scenario run ──────────────────────────────────────────────────── */
 .scn { display: flex; flex-direction: column; gap: var(--space-3); }
 .scn-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
-.scn-name { overflow: hidden; color: var(--text-strong); font-family: var(--font-mono); font-size: var(--fs-lg); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.scn-name { overflow: hidden; color: var(--text-strong); font-size: var(--fs-md); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .scn-progress-line { display: flex; justify-content: space-between; color: var(--text); font-size: var(--fs-md); }
 .scn-percent { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--fs-sm); }
 .scn-progress { height: 6px; overflow: hidden; background: var(--bg-3); border-radius: 3px; }
@@ -87,7 +92,7 @@ a.ldp-box:hover { border-color: var(--accent-border); background: var(--bg-3); }
 .scn-coverage b { color: var(--text-strong); font-weight: 600; }
 .scn-progress > i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
 .scn-progress.failed > i { background: var(--err); }
-.scn-steps { display: flex; flex-direction: column; }
+.scn-steps { display: flex; flex-direction: column; max-height: 228px; overflow-y: auto; }
 .scn-step { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) auto 68px; align-items: center; gap: var(--space-3); min-height: 38px; font-size: var(--fs-sm); }
 .scn-step + .scn-step::before { content: ''; position: absolute; top: -11px; left: 9px; height: 14px; border-left: 1px solid var(--border-strong); }
 .scn-step-name { overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
@@ -112,9 +117,9 @@ a.ldp-box:hover { border-color: var(--accent-border); background: var(--bg-3); }
 .att-icon.ok { color: var(--ok); }
 .att-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; color: var(--text-strong); font-size: var(--fs-md); }
 .att-text > span { min-width: 0; }
-.att-text small { overflow: hidden; color: var(--text-muted); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
+.att-text small { color: var(--text-muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .att-text small code { color: var(--text); }
-.att-command { user-select: all; }
+.att-command { user-select: all; overflow-wrap: anywhere; color: var(--accent-text); }
 .att-link { display: inline-flex; align-items: center; gap: 4px; color: var(--accent-text); font-size: var(--fs-md); text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
 .att-error { grid-column: 2 / -1; color: var(--err); font-size: var(--fs-xs); }
 
@@ -151,6 +156,17 @@ a.ldp-box:hover { border-color: var(--accent-border); background: var(--bg-3); }
 }
 @media (max-width: 1280px) {
   .overview-top, .overview-bottom { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 960px) {
+  .overview-path > .panel-body { overflow-x: auto; }
+}
+@media (max-width: 720px) {
+  .overview-page .page-bar, .overview-page .page-bar-actions, .overview-page .panel-header { flex-wrap: wrap; padding-block: var(--space-2); }
+  .overview-page .page-bar-actions { flex: 0 1 auto; }
+  .att-row { gap: var(--space-2); padding-inline: var(--space-2); }
+  .att-link { white-space: normal; }
+  .run-menu-list { position: fixed; top: auto; left: 50%; transform: translateX(-50%); }
+  .scn-actions { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ldp-wire-flow { animation: none; stroke-dasharray: 0.1 14; }

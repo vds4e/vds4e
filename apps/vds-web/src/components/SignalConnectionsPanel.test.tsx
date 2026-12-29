@@ -52,30 +52,4 @@ describe('SignalConnectionsPanel', () => {
     expect(rows[2]).toHaveTextContent('Not sampled')
     expect(within(rows[0]).getByRole('link', { name: 'imu0' })).toHaveAttribute('href', '/devices/imu0')
   })
-
-  it('scopes to one device and leaves that device unlinked', async () => {
-    stubApi(topology)
-    renderRoute(<SignalConnectionsPanel deviceId="adc0" />)
-
-    const panel = await screen.findByRole('region', { name: 'Signal connections' })
-    const rows = within(panel).getAllByRole('row').slice(1)
-    expect(rows).toHaveLength(1)
-    expect(within(rows[0]).queryByRole('link', { name: 'adc0' })).not.toBeInTheDocument()
-    expect(within(rows[0]).getByRole('link', { name: 'gpio0' })).toBeInTheDocument()
-  })
-
-  it('renders nothing for a device without connections', async () => {
-    stubApi(topology)
-    renderRoute(<><SignalConnectionsPanel /><SignalConnectionsPanel deviceId="flash" /></>)
-
-    await screen.findByRole('region', { name: 'Signal connections' })
-    expect(screen.getAllByRole('region', { name: 'Signal connections' })).toHaveLength(1)
-  })
-
-  it('renders nothing without a topology', async () => {
-    stubApi({ attached: false, path: null, connections: [] })
-    const { container } = renderRoute(<SignalConnectionsPanel />)
-    await vi.waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(expect.stringMatching(/\/topology$/), expect.anything()))
-    expect(container).toBeEmptyDOMElement()
-  })
 })

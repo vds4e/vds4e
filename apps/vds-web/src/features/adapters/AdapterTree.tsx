@@ -1,10 +1,10 @@
-import { CircleAlert, LoaderCircle, Power, PowerOff, RotateCcw } from 'lucide-react'
+import { CircleAlert, LoaderCircle, Plus, Power, PowerOff, RotateCcw } from 'lucide-react'
 import type { KeyboardEvent } from 'react'
 
 import { AsyncState } from '../../components/AsyncState'
 import { BusTag } from '../../components/BusTag'
 import type { Adapter } from '../../types/api'
-import { adapterNodePath, adapterStateLabel, adapterStateTone, bindingEndpointLabel, bindingNodePath } from './adapterModel'
+import { adapterNodePath, adapterStateLabel, adapterStateTone, bindingEndpointLabel, bindingNodePath, isPortFull } from './adapterModel'
 
 export interface AdapterTreeSelection {
   adapterId: string
@@ -17,6 +17,7 @@ interface AdapterTreeProps {
   busy: boolean
   errorMessage?: string
   isLoading: boolean
+  onAddDevice: (adapterId: string) => void
   onLoad: (adapterId: string) => void
   onSelect: (selection: AdapterTreeSelection) => void
   onUnload: (adapterId: string) => void
@@ -39,6 +40,7 @@ export function AdapterTree({
   busy,
   errorMessage,
   isLoading,
+  onAddDevice,
   onLoad,
   onSelect,
   onUnload,
@@ -64,7 +66,7 @@ export function AdapterTree({
         const transitioning = adapter.state === 'loading' || adapter.state === 'unloading'
         const failed = adapter.state === 'error'
         const waiting = adapter.restore_pending === true
-        const loadLabel = failed ? 'Load again' : 'Load adapter'
+        const loadLabel = failed ? 'Start again' : 'Start adapter'
         const select = () => onSelect({ adapterId: adapter.id })
 
         return (
@@ -90,7 +92,7 @@ export function AdapterTree({
                 <code className="adp-tree-id truncate">{adapter.id}</code>
                 {adapter.readiness !== 'ready' && (
                   <CircleAlert
-                    aria-label={adapter.readiness === 'authorization_required' ? 'Needs authorization' : 'Driver unavailable'}
+                    aria-label={adapter.readiness === 'authorization_required' ? 'Permission required' : 'Driver unavailable'}
                     className={adapter.readiness === 'unavailable' ? 'text-err' : 'text-warn'}
                     size={12}
                   />
@@ -98,11 +100,11 @@ export function AdapterTree({
                 <span className={`adp-tree-state adp-state-${waiting ? 'loading' : adapter.state}`}>{adapterStateLabel(adapter)}</span>
               </button>
               <button
-                aria-label={waiting ? `Cancel loading ${adapter.name}` : loaded ? `Unload ${adapter.name}` : failed ? `Load ${adapter.name} again` : `Load ${adapter.name}`}
+                aria-label={waiting ? `Cancel start for ${adapter.name}` : loaded ? `Stop ${adapter.name}` : failed ? `Start ${adapter.name} again` : `Start ${adapter.name}`}
                 className="icon-button sm adp-tree-power"
                 disabled={busy || transitioning || (!loaded && !waiting && (adapter.bindings.length === 0 || adapter.readiness === 'unavailable'))}
                 onClick={(event) => { event.stopPropagation(); if (loaded || waiting) onUnload(adapter.id); else onLoad(adapter.id) }}
-                title={waiting ? 'Cancel loading' : loaded ? 'Unload adapter' : loadLabel}
+                title={waiting ? 'Cancel start' : loaded ? 'Stop adapter' : loadLabel}
                 type="button"
               >
                 {transitioning
@@ -121,7 +123,7 @@ export function AdapterTree({
               {adapter.bindings.length === 0 && (
                 <div className="adp-tree-binding adp-tree-binding-empty">
                   <code className={loaded ? '' : 'adp-node-down'}>{adapterNodePath(adapter)}</code>
-                  <span className="dim">no device attached</span>
+                  <span className="dim">no device connected</span>
                 </div>
               )}
               {adapter.bindings.map((binding) => {
@@ -134,7 +136,7 @@ export function AdapterTree({
                     key={binding.device_id}
                     onClick={(event) => { event.stopPropagation(); onSelect({ adapterId: adapter.id, deviceId: binding.device_id }) }}
                     role="treeitem"
-                    title={loaded ? 'Exposed to applications' : 'Not exposed: adapter is not loaded'}
+                    title={loaded ? 'Exposed to applications' : 'Start the adapter to use this path'}
                     type="button"
                   >
                     <code className={`adp-tree-node truncate${loaded ? '' : ' adp-node-down'}`}>{bindingNodePath(adapter, binding)}</code>
@@ -143,6 +145,17 @@ export function AdapterTree({
                   </button>
                 )
               })}
+              {!isPortFull(adapter) && (
+                <button
+                  aria-level={2}
+                  className="adp-tree-binding adp-tree-add adp-tree-focus"
+                  onClick={(event) => { event.stopPropagation(); onAddDevice(adapter.id) }}
+                  role="treeitem"
+                  type="button"
+                >
+                  <Plus aria-hidden="true" size={12} /> Add device
+                </button>
+              )}
             </div>
           </div>
         )

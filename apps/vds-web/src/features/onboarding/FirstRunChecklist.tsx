@@ -7,7 +7,7 @@ import {
   ListChecks,
   X,
 } from 'lucide-react'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { BusTag } from '../../components/BusTag'
@@ -36,23 +36,24 @@ function adapterDotTone(adapter: AdapterOverviewItem): string {
 }
 
 function adapterShortState(adapter: AdapterOverviewItem): string {
-  if (adapter.state === 'loaded') return adapter.devicePath ?? 'loaded'
+  if (adapter.waiting) return 'waiting to start'
+  if (adapter.state === 'loaded') return adapter.devicePath ?? 'running'
   if (adapter.state === 'error') return 'error'
   if (adapter.readiness === 'unavailable') return `${adapter.driver} unavailable`
-  if (adapter.readiness === 'authorization_required') return 'needs auth'
+  if (adapter.readiness === 'authorization_required') return 'permission required'
   return 'ready'
 }
 
 export function FirstRunReopenButton({ summary, onReopen }: { summary: FirstRunSummary; onReopen: () => void }) {
   return (
     <button
-      aria-label={`Open first run checklist (${summary.completedCount} of ${summary.totalCount} complete)`}
+      aria-label={`Open Getting started (${summary.completedCount} of ${summary.totalCount} complete)`}
       className="button button-ghost button-sm"
       onClick={onReopen}
       type="button"
     >
       <ListChecks aria-hidden="true" size={13} />
-      First run
+      Getting started
       {!summary.allComplete && (
         <span className="onboarding-trigger-count">{summary.completedCount}/{summary.totalCount}</span>
       )}
@@ -103,7 +104,7 @@ function StepCard({ step, summary }: { step: ChecklistStep; summary: FirstRunSum
           {showLoadButton && <LoadAdaptersButton
               adapters={summary.loadableAdapters}
               errorClassName="onboarding-error"
-              label={summary.loadableAdapters.length === 1 ? `Load ${summary.loadableAdapters[0].id}` : `Load ${summary.loadableAdapters.length} adapters`}
+              label={summary.loadableAdapters.length === 1 ? `Start ${summary.loadableAdapters[0].id}` : `Start ${summary.loadableAdapters.length} adapters`}
             />}
           {step.action && (
             <Link className="onboarding-step-link" to={step.action.to}>
@@ -116,99 +117,105 @@ function StepCard({ step, summary }: { step: ChecklistStep; summary: FirstRunSum
   )
 }
 
-export function FirstRunChecklist({ summary, onDismiss }: { summary: FirstRunSummary; onDismiss: () => void }) {
+export function FirstRunChecklist({ children, summary, onDismiss }: { children?: ReactNode; summary: FirstRunSummary; onDismiss: () => void }) {
   const [selectedKey, setSelectedKey] = useState<string>('')
   const activeTarget = summary.exampleTargets.find((target) => target.key === selectedKey) ?? summary.exampleTargets[0]
 
   return (
     <Panel
       actions={(
-        <button aria-label="Dismiss first run checklist" className="button button-ghost button-sm" onClick={onDismiss} type="button">
+        <button aria-label="Dismiss Getting started" className="button button-ghost button-sm" onClick={onDismiss} type="button">
           <X aria-hidden="true" size={14} /> Dismiss
         </button>
       )}
       className="onboarding-panel"
       flush
       icon={ListChecks}
-      meta={`${summary.completedCount} of ${summary.totalCount} complete`}
-      title="First run"
+      title="Getting started"
     >
       <div className="onboarding-body">
-        <ol className="onboarding-steps">
-          {summary.steps.map((step) => (
-            <StepCard key={step.id} step={step} summary={summary} />
-          ))}
-        </ol>
+        {children}
+        <details className="onboarding-details">
+          <summary>
+            Linux setup checklist
+            <span>{summary.completedCount} of {summary.totalCount} complete</span>
+          </summary>
+          <ol className="onboarding-steps">
+            {summary.steps.map((step) => (
+              <StepCard key={step.id} step={step} summary={summary} />
+            ))}
+          </ol>
 
-        <div className="onboarding-example">
-          <div className="onboarding-example-block">
-            <div className="onboarding-example-head">
-              <h3>Launch an example</h3>
-              {activeTarget && (
-                <span className="onboarding-example-target">
-                  <BusTag bus={activeTarget.busType} />
-                  <span>{activeTarget.deviceLabel}</span>
-                  <code>{activeTarget.devicePath}</code>
-                </span>
+          <div className="onboarding-example">
+            <div className="onboarding-example-block">
+              <div className="onboarding-example-head">
+                <h3>Try a command</h3>
+                {activeTarget && (
+                  <span className="onboarding-example-target">
+                    <BusTag bus={activeTarget.busType} />
+                    <span>{activeTarget.deviceLabel}</span>
+                    <code>{activeTarget.devicePath}</code>
+                  </span>
+                )}
+                {summary.exampleTargets.length > 1 && (
+                  <select
+                    aria-label="Example target device node"
+                    className="onboarding-target-select"
+                    onChange={(event) => setSelectedKey(event.target.value)}
+                    value={activeTarget?.key ?? ''}
+                  >
+                    {summary.exampleTargets.map((target) => (
+                      <option key={target.key} value={target.key}>
+                        {target.deviceLabel} ({target.devicePath})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              {activeTarget ? (
+                <>
+                  <div className="onboarding-cmd-row">
+                    <code>{activeTarget.command}</code>
+                    <CopyButton label={`Copy example command for ${activeTarget.devicePath}`} text={activeTarget.command} />
+                  </div>
+                  <p className="onboarding-example-note">
+                    {activeTarget.note ? `${activeTarget.note} ` : ''}
+                    Reference: <code>{activeTarget.guidePath}</code>
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div className="onboarding-cmd-row">
+                    <code>{summary.fallbackExampleCommand}</code>
+                    <CopyButton label={`Copy ${summary.fallbackExampleCommand}`} text={summary.fallbackExampleCommand} />
+                  </div>
+                  <p className="onboarding-example-note">
+                    Start an adapter with a connected device, then run this command from the project root.
+                    {summary.hasScenarios ? ' You can run a scenario without an adapter.' : ''}
+                  </p>
+                </>
               )}
-              {summary.exampleTargets.length > 1 && (
-                <select
-                  aria-label="Example target device node"
-                  className="onboarding-target-select"
-                  onChange={(event) => setSelectedKey(event.target.value)}
-                  value={activeTarget?.key ?? ''}
-                >
-                  {summary.exampleTargets.map((target) => (
-                    <option key={target.key} value={target.key}>
-                      {target.deviceLabel} ({target.devicePath})
-                    </option>
-                  ))}
-                </select>
-              )}
             </div>
 
-            {activeTarget ? (
-              <>
-                <div className="onboarding-cmd-row">
-                  <code>{activeTarget.command}</code>
-                  <CopyButton label={`Copy example command for ${activeTarget.devicePath}`} text={activeTarget.command} />
-                </div>
-                <p className="onboarding-example-note">
-                  {activeTarget.note ? `${activeTarget.note} ` : ''}
-                  Reference: <code>{activeTarget.guidePath}</code>
-                </p>
-              </>
-            ) : (
-              <>
-                <div className="onboarding-cmd-row">
-                  <code>{summary.fallbackExampleCommand}</code>
-                  <CopyButton label={`Copy ${summary.fallbackExampleCommand}`} text={summary.fallbackExampleCommand} />
-                </div>
-                <p className="onboarding-example-note">
-                  Builds and probes active device nodes in <code>examples/</code> once an adapter with an attached device is loaded.
-                  {summary.hasScenarios ? ' You can also run a packaged scenario with Run scenario above.' : ''}
-                </p>
-              </>
-            )}
-          </div>
-
-          <div className="onboarding-example-block">
-            <div className="onboarding-example-head">
-              <h3>Observe the first transaction</h3>
-            </div>
-            <p className="onboarding-example-note">
-              Transactions appear live in Recent transactions and Bus activity below as soon as an application or scenario exercises a device.
-            </p>
-            <div className="onboarding-observe-links">
-              <Link className="button button-sm" to="/transactions">
-                Transactions <ArrowRight aria-hidden="true" size={13} />
-              </Link>
-              <Link className="button button-sm" to="/waveform">
-                Logic Analyzer <ArrowRight aria-hidden="true" size={13} />
-              </Link>
+            <div className="onboarding-example-block">
+              <div className="onboarding-example-head">
+                <h3>Watch device traffic</h3>
+              </div>
+              <p className="onboarding-example-note">
+                When an app or scenario uses a device, you can inspect the data or view it as a waveform.
+              </p>
+              <div className="onboarding-observe-links">
+                <Link className="button button-sm" to="/transactions">
+                  Transactions <ArrowRight aria-hidden="true" size={13} />
+                </Link>
+                <Link className="button button-sm" to="/waveform">
+                  Logic Analyzer <ArrowRight aria-hidden="true" size={13} />
+                </Link>
+              </div>
             </div>
           </div>
-        </div>
+        </details>
       </div>
     </Panel>
   )

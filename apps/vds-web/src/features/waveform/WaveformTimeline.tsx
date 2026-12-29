@@ -6,7 +6,7 @@ import { formatVirtualTime } from '../../utils/format'
 import { downloadSvgRegionAsPng } from '../transactions/svgSnapshot'
 import { ProtocolDecoderBanner } from './ProtocolDecoderBanner'
 import { TimingCursors } from './TimingCursors'
-import type { WaveformChannel } from './types'
+import type { DigitalLogicLevel, WaveformChannel } from './types'
 
 interface WaveformTimelineProps {
   channels: WaveformChannel[]
@@ -259,16 +259,18 @@ export function WaveformTimeline({
               const highY = rowY + TRACE_TOP
               const lowY = highY + TRACE_AMPLITUDE
 
+              const levelY = (level: DigitalLogicLevel) => level === -1 ? (highY + lowY) / 2 : level === 1 ? highY : lowY
+
               let trace = ''
               let highFill = ''
               if (channel.samples.length > 0) {
-                let currentY = channel.samples[0].value === 1 ? highY : lowY
+                let currentY = levelY(channel.samples[0].value)
                 let segmentStart = Math.max(CHANNEL_LABEL_WIDTH, timeToX(channel.samples[0].timeNs))
                 trace = `M ${segmentStart} ${currentY}`
                 for (let sampleIndex = 1; sampleIndex < channel.samples.length; sampleIndex += 1) {
                   const sample = channel.samples[sampleIndex]
                   const nextX = Math.max(CHANNEL_LABEL_WIDTH, Math.min(containerWidth, timeToX(sample.timeNs)))
-                  const nextY = sample.value === 1 ? highY : lowY
+                  const nextY = levelY(sample.value)
                   trace += ` L ${nextX} ${currentY}`
                   if (nextY !== currentY) {
                     if (currentY === highY && nextX > segmentStart) {

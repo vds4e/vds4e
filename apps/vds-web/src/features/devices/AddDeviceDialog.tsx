@@ -1,131 +1,112 @@
-import { Plus } from 'lucide-react'
-import { type FormEvent, useState } from 'react'
+import { Cpu } from 'lucide-react'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
 
+import { useCreateDevice, useDeviceTemplates } from '../../api/queries'
+import { BusTag } from '../../components/BusTag'
 import { Dialog } from '../../components/Dialog'
-import type { CreateDeviceInput, DeviceTemplate } from '../../types/api'
+import type { DeviceTemplate } from '../../types/api'
+import { busLabel } from '../adapters/adapterModel'
+import { SetupSteps } from './SetupSteps'
+import { DeviceConnectionDialog } from './DeviceConnectionDialog'
 
 interface AddDeviceDialogProps {
-  defaultDeviceId: string
-  errorMessage?: string
-  isCreating: boolean
-  isLoadingTemplates: boolean
+  deviceIds: string[]
   onClose: () => void
-  onSubmit: (input: CreateDeviceInput) => void
-  templates: DeviceTemplate[]
+  onView: (id: string) => void
 }
 
-const deviceIdPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
-const busTypes = ['gpio', 'spi', 'i2c', 'qspi', 'uart', 'ethernet'] as const
+function suggestId(templateId: string, ids: string[]) {
+  const stem = templateId.replace(/-\d+$/, '').replace(/[^A-Za-z0-9._-]/g, '-').replace(/^[^A-Za-z0-9]+/, '').slice(0, 56) || 'device'
+  let n = 1
+  while (ids.includes(`${stem}-${n}`)) n += 1
+  return `${stem}-${n}`
+}
 
-export function AddDeviceDialog({
-  defaultDeviceId,
-  errorMessage,
-  isCreating,
-  isLoadingTemplates,
-  onClose,
-  onSubmit,
-  templates,
-}: AddDeviceDialogProps) {
-  const [deviceId, setDeviceId] = useState(defaultDeviceId)
-  const [busType, setBusType] = useState('')
-  const [templateId, setTemplateId] = useState('')
-  const effectiveTemplateId = templates.some((template) => template.id === templateId)
-    ? templateId
-    : templates[0]?.id || ''
-  const selectedTemplate = templates.find((template) => template.id === effectiveTemplateId)
-  const effectiveBusType = busType || selectedTemplate?.bus.toLowerCase() || 'spi'
-  const availableBusTypes = new Set(templates.map((template) => template.bus.toLowerCase()))
-  const idError = deviceId.length > 0 && !deviceIdPattern.test(deviceId)
-    ? 'Use 1–64 letters, numbers, dots, underscores or hyphens.'
-    : undefined
-  const canSubmit = Boolean(effectiveTemplateId && deviceId && !idError && !isCreating)
+export function AddDeviceDialog({ deviceIds, onClose, onView }: AddDeviceDialogProps) {
+  const templates = useDeviceTemplates()
+  const create = useCreateDevice()
+  const [bus, setBus] = useState('')
+  const [selectedId, setSelectedId] = useState('')
+  const [model, setModel] = useState<DeviceTemplate>()
+  const [deviceId, setDeviceId] = useState('')
+  const choices = (templates.data ?? []).filter((item) => !bus || item.bus === bus)
+  const selected = choices.find((item) => item.id === selectedId) ?? choices[0]
+  const error = !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(deviceId)
+    ? 'Start with a letter or number. Use only letters, numbers, dots, underscores and hyphens.'
+    : deviceIds.includes(deviceId) ? 'This ID is already in use.' : undefined
 
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!canSubmit) return
-    onSubmit({ template_id: effectiveTemplateId, device_id: deviceId })
+  if (create.data) {
+    const device = create.data
+    return <DeviceConnectionDialog device={device} onView={() => onView(device.id)} />
   }
 
   return (
     <Dialog
+      key={model ? 'configure' : 'model'}
       className="dv-add-dialog"
-      closeDisabled={isCreating}
+      closeDisabled={create.isPending}
       footer={(
         <>
-          <button className="button" disabled={isCreating} onClick={onClose} type="button">Cancel</button>
-          <button className="button button-primary" disabled={!canSubmit} form="add-device-form" type="submit">
-            <Plus aria-hidden="true" size={13} /> {isCreating ? 'Creating…' : 'Create Instance'}
+          <button className="button" disabled={create.isPending} onClick={() => {
+            if (!model) return onClose()
+            create.reset()
+            setModel(undefined)
+          }} type="button">{model ? 'Back' : 'Cancel'}</button>
+          <button className="button button-primary" disabled={model ? Boolean(error) || create.isPending : !selected} form="add-device-form" type="submit">
+            {create.isPending ? 'Creating…' : model ? 'Create device' : 'Next'}
           </button>
         </>
       )}
+      icon={<Cpu aria-hidden="true" size={16} />}
       onClose={onClose}
-      subtitle="new runtime instance from a configured model"
       title="Add Device"
     >
-      <form className="dv-add-fields" id="add-device-form" onSubmit={submit}>
-        <label className="field">
-          <span>Bus type</span>
-          <select
-            aria-label="Bus type"
-            onChange={(event) => {
-              setBusType(event.target.value)
-              const matchingTemplate = templates.find(
-                (template) => template.bus.toLowerCase() === event.target.value,
-              )
-              setTemplateId(matchingTemplate?.id ?? '')
-            }}
-            value={effectiveBusType}
-          >
-            {busTypes.map((bus) => (
-              <option disabled={!availableBusTypes.has(bus)} key={bus} value={bus}>{bus.toUpperCase()}</option>
-            ))}
-          </select>
-        </label>
-
-        <label className="field">
-          <span>Device model</span>
-          <select
-            aria-label="Device model"
-            disabled={isLoadingTemplates || templates.length === 0}
-            onChange={(event) => {
-              setTemplateId(event.target.value)
-              const template = templates.find((item) => item.id === event.target.value)
-              setBusType(template?.bus.toLowerCase() ?? '')
-            }}
-            value={effectiveTemplateId}
-          >
-            {isLoadingTemplates && <option value="">Loading configured models…</option>}
-            {!isLoadingTemplates && templates.length === 0 && <option value="">No configured models</option>}
-            {templates.map((template) => (
-              <option key={template.id} value={template.id}>{template.name} · {template.bus.toUpperCase()}</option>
-            ))}
-          </select>
-        </label>
-
-        <div className="field dv-add-wide">
-          <label className="field-label" htmlFor="new-device-id">Device instance ID</label>
-          <input
-            aria-describedby={idError ? 'device-id-error' : 'device-id-help'}
-            aria-invalid={Boolean(idError)}
-            data-autofocus
-            className="mono"
-            id="new-device-id"
-            maxLength={64}
-            onChange={(event) => setDeviceId(event.target.value)}
-            placeholder="spi-flash-1"
-            spellCheck={false}
-            value={deviceId}
-          />
-          {idError
-            ? <small className="text-err" id="device-id-error">{idError}</small>
-            : <small id="device-id-help">Must be unique in the current environment.</small>}
-        </div>
-
-        <p className="inline-alert info dv-add-wide">
-          Creates an in-memory runtime instance. Attach it to an adapter in Configuration to expose a Linux device node.
-        </p>
-
-        {errorMessage && <p className="inline-alert error dv-add-wide" role="alert">{errorMessage}</p>}
+      <form className="dv-add-fields" id="add-device-form" onSubmit={(event) => {
+        event.preventDefault()
+        if (model) {
+          if (!error && !create.isPending) create.mutate({ template_id: model.id, device_id: deviceId })
+        } else if (selected) {
+          setDeviceId(suggestId(selected.id, deviceIds))
+          setModel(selected)
+        }
+      }}>
+        <SetupSteps step={model ? 1 : 0} />
+        {model ? (
+          <>
+            <h3><BusTag bus={model.bus} /> {model.name}</h3>
+            <label className="field">
+              <span>Device ID</span>
+              <input aria-label="Device ID" aria-describedby="device-id-help" aria-invalid={Boolean(error)} className="mono" data-autofocus
+                disabled={create.isPending} maxLength={64} onChange={(event) => setDeviceId(event.target.value)} spellCheck={false} value={deviceId} />
+            </label>
+            <p id="device-id-help" className={error ? 'text-err' : 'dim'}>{error ?? 'Use this unique name to find your device in the workbench.'}</p>
+            <p>Creating a virtual device starts the simulation. You can connect it to Linux in the next step or skip that step.</p>
+            {create.error && <p className="inline-alert error" role="alert">{create.error.message}</p>}
+          </>
+        ) : (
+          <>
+            <div className="dv-add-row">
+              <h3>Choose a device model</h3>
+              <select aria-label="Bus type" data-autofocus onChange={(event) => setBus(event.target.value)} value={bus}>
+                <option value="">All buses</option>
+                {[...new Set(templates.data?.map((item) => item.bus))].map((type) => <option key={type} value={type}>{busLabel(type)}</option>)}
+              </select>
+            </div>
+            {templates.isPending && <p role="status">Loading models…</p>}
+            {templates.isError && <p role="alert">{templates.error.message} <button className="button" type="button" onClick={() => void templates.refetch()}>Retry</button></p>}
+            {templates.isSuccess && !choices.length && <p>No models available. <Link className="inline-link" to="/device-library">Open Device Library</Link></p>}
+            <div role="radiogroup" aria-label="Device model" className="dv-add-models">
+              {choices.map((item) => (
+                <label key={item.id}>
+                  <input checked={selected?.id === item.id} name="model" onChange={() => setSelectedId(item.id)} type="radio" />
+                  <span>{item.name}<small className="mono">{item.id}</small></span>
+                  <BusTag bus={item.bus} />
+                </label>
+              ))}
+            </div>
+          </>
+        )}
       </form>
     </Dialog>
   )

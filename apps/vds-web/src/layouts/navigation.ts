@@ -1,23 +1,27 @@
-import { ArrowLeftRight, AudioWaveform, BookCopy, Cpu, FileText, ListTree, SlidersHorizontal, type LucideIcon } from 'lucide-react'
+import { ArrowLeftRight, AudioWaveform, BookCopy, Cpu, FileText, FlaskConical, LayoutDashboard, SlidersHorizontal, type LucideIcon } from 'lucide-react'
 
-export interface NavigationItem {
-  to: string
-  label: string
-  icon: LucideIcon
-  end?: boolean
+interface NavigationGroup {
+  label?: string
+  items: { to: string; label: string; icon: LucideIcon }[]
 }
 
-/**
- * The single source of workspace navigation. Ordered along the data path an
- * embedded application exercises: adapter (Linux device node) -> device
- * runtime -> observed bus traffic -> history -> package library.
- */
-export const navigationItems: NavigationItem[] = [
-  { to: '/', label: 'Overview', icon: ArrowLeftRight, end: true },
-  { to: '/adapters', label: 'Adapters', icon: SlidersHorizontal },
-  { to: '/devices', label: 'Devices', icon: Cpu },
-  { to: '/transactions', label: 'Transactions', icon: ListTree },
-  { to: '/waveform', label: 'Logic Analyzer', icon: AudioWaveform },
-  { to: '/logs', label: 'Event Log', icon: FileText },
-  { to: '/device-library', label: 'Device Library', icon: BookCopy },
+export const navigationGroups: NavigationGroup[] = [
+  { items: [{ to: '/', label: 'Overview', icon: LayoutDashboard }] },
+  {
+    label: 'Workspace',
+    items: [
+      { to: '/devices', label: 'Devices', icon: Cpu },
+      { to: '/adapters', label: 'Adapters', icon: SlidersHorizontal },
+      { to: '/device-library', label: 'Device Library', icon: BookCopy },
+    ],
+  },
+  {
+    label: 'Test & debug',
+    items: [
+      { to: '/scenarios', label: 'Scenarios', icon: FlaskConical },
+      { to: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
+      { to: '/waveform', label: 'Logic Analyzer', icon: AudioWaveform },
+      { to: '/logs', label: 'Event Log', icon: FileText },
+    ],
+  },
 ]

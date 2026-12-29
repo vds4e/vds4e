@@ -101,7 +101,7 @@ describe('first-run summary', () => {
     expect(summary.missingPrerequisites).toEqual([])
     const adapterStep = summary.steps.find((step) => step.id === 'adapter')
     expect(adapterStep?.status).toBe('pending')
-    expect(adapterStep?.summary).toContain('prerequisites unknown')
+    expect(adapterStep?.summary).toContain('No adapters configured')
     expect(adapterStep?.action?.to).toBe('/adapters?new=1')
   })
 
@@ -133,12 +133,12 @@ describe('first-run summary', () => {
     }))
     expect(summary.missingPrerequisites).toEqual([
       'Driver unavailable: cuse',
-      'OS authorization required: gpio-sim',
+      'Permission required: gpio-sim',
     ])
     expect(summary.loadableAdapters.map((adapter) => adapter.id)).toEqual(['i2c0'])
     const adapterStep = summary.steps.find((step) => step.id === 'adapter')
     expect(adapterStep?.status).toBe('pending')
-    expect(adapterStep?.summary).toBe('0 of 3 loaded · 1 ready · 1 needs auth · 1 unavailable')
+    expect(adapterStep?.summary).toBe('0 of 3 running · 1 ready · 1 needs permission · 1 unavailable')
   })
 
   it('counts transactions reported by bus telemetry even before new WebSocket traffic arrives', () => {

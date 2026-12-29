@@ -32,7 +32,7 @@ export function RunScenarioMenu() {
 
   return (
     <div className="run-menu" ref={rootRef}>
-      <button aria-expanded={open} aria-haspopup="menu" className="button button-primary button-sm" onClick={() => setOpen((current) => !current)} type="button">
+      <button aria-expanded={open} aria-haspopup="menu" className="button button-sm" onClick={() => setOpen((current) => !current)} type="button">
         <Play aria-hidden="true" fill="currentColor" size={12} /> Run scenario <ChevronDown aria-hidden="true" size={12} />
       </button>
       {open && (

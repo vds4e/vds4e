@@ -83,7 +83,7 @@ export function parseEndpoint(busType: string, raw: string): number | null {
 
 /** The state in words; an adapter that the server still loads at startup is waiting, not unloaded. */
 export function adapterStateLabel(adapter: Pick<Adapter, 'state' | 'restore_pending'>) {
-  return adapter.restore_pending ? 'waiting to load' : adapter.state
+  return adapter.restore_pending ? 'waiting to start' : stateLabels[adapter.state]
 }
 
 export function adapterStateTone(state: string) {
@@ -108,3 +108,15 @@ export function suggestAdapter(bus: AdapterBus, adapters: Adapter[]) {
   while (ids.has(`${bus}${index}`) || (bus !== 'gpio' && numbers.has(index))) index += 1
   return { id: `${bus}${index}`, name: `${adapterBusSpecs[bus].label} ${index}`, busNumber: index }
 }
+
+const stateLabels: Record<Adapter['state'], string> = {
+  loaded: 'Running',
+  unloaded: 'Stopped',
+  loading: 'Starting',
+  unloading: 'Stopping',
+  error: 'Error',
+}
+
+/** UART, GPIO and Ethernet adapters serve one device; I2C and SPI have an address for each. */
+export const isPortFull = (adapter: Adapter) =>
+  adapter.bus_type !== 'i2c' && adapter.bus_type !== 'spi' && adapter.bindings.length > 0

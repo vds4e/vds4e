@@ -85,6 +85,8 @@ export const api = {
     request<Adapter>(`/adapters/${encodeURIComponent(id)}/load`, { method: 'POST' }),
   unloadAdapter: (id: string) =>
     request<Adapter>(`/adapters/${encodeURIComponent(id)}/unload`, { method: 'POST' }),
+  deleteAdapter: (id: string) =>
+    request<Adapter>(`/adapters/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   attachAdapterDevice: ({ adapterId, ...input }: AttachAdapterDeviceInput) =>
     request<Adapter>(`/adapters/${encodeURIComponent(adapterId)}/bindings`, {
       method: 'POST',
@@ -145,8 +147,8 @@ export const api = {
     request<DeviceState>(`/devices/${encodeURIComponent(id)}/reset`, { method: 'POST' }),
   topology: () => request<Topology>('/topology'),
   faults: () => request<Fault[]>('/faults'),
-  setFault: (id: string, enabled: boolean) =>
-    request<void>(`/faults/${encodeURIComponent(id)}/${enabled ? 'enable' : 'disable'}`, {
+  setFault: (deviceId: string, id: string, enabled: boolean) =>
+    request<void>(`/faults/${encodeURIComponent(id)}/${enabled ? 'enable' : 'disable'}?device_id=${encodeURIComponent(deviceId)}`, {
       method: 'POST',
     }),
   scenarios: () => request<ScenarioSummary[]>('/scenarios'),

@@ -5,6 +5,7 @@ import { AsyncState } from './components/AsyncState'
 import { AppShell } from './layouts/AppShell'
 
 const OverviewPage = lazy(() => import('./features/overview/OverviewPage').then((module) => ({ default: module.OverviewPage })))
+const ScenarioLibraryPage = lazy(() => import('./features/scenarios/ScenarioLibraryPage').then((module) => ({ default: module.ScenarioLibraryPage })))
 const DevicesPage = lazy(() => import('./features/devices/DevicesPage').then((module) => ({ default: module.DevicesPage })))
 const AdaptersPage = lazy(() => import('./features/adapters/AdaptersPage').then((module) => ({ default: module.AdaptersPage })))
 const TransactionsPage = lazy(() => import('./features/transactions/TransactionsPage').then((module) => ({ default: module.TransactionsPage })))
@@ -28,6 +29,7 @@ export function App() {
           <Route element={<ScenarioFlowEditorPage />} path="devices/:deviceId/scenarios/:flowId" />
           <Route element={<DeviceBehaviorEditorPage />} path="devices/:deviceId/flows/new" />
           <Route element={<DeviceBehaviorEditorPage />} path="devices/:deviceId/flows/:flowId" />
+          <Route element={<ScenarioLibraryPage />} path="scenarios" />
           <Route element={<AdaptersPage />} path="adapters" />
           <Route element={<TransactionsPage />} path="transactions" />
           <Route element={<WaveformPage />} path="waveform" />

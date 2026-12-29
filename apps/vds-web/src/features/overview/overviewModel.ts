@@ -30,7 +30,7 @@ export function hostPrerequisites(adapters: Adapter[] | undefined): HostPrerequi
   return {
     missingModules,
     blockedAdapters: blocked.filter((adapter) => !missingKernelModule(adapter)),
-    loadableAdapters: used.filter((adapter) => adapter.readiness === 'ready' && adapter.state === 'unloaded'),
+    loadableAdapters: used.filter((adapter) => !adapter.restore_pending && adapter.readiness === 'ready' && adapter.state === 'unloaded'),
     failedAdapters: used.filter((adapter) => adapter.state === 'error'),
     nodesOpen: loaded.reduce((total, adapter) => total + adapter.bindings.length, 0),
     nodesTotal: used.reduce((total, adapter) => total + adapter.bindings.length, 0),
@@ -84,7 +84,7 @@ export function linkActivity(adapter: Adapter, deviceId: string, transactions: L
   const last = transactions.find((transaction) => transaction.deviceId === deviceId)
   const recent = last && now - transactionWallMs(last) <= LINK_ACTIVE_MS
   if (adapter.state !== 'loaded' && !recent) {
-    return { kind: 'down', label: adapter.state === 'error' ? 'Adapter error' : 'Not loaded' }
+    return { kind: 'down', label: adapter.state === 'error' ? 'Adapter error' : 'Offline' }
   }
   if (!last || !recent) return { kind: 'idle', label: 'Idle' }
   if (adapter.bus_type.toLowerCase() === 'gpio') {

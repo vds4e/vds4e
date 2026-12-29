@@ -7,15 +7,18 @@ import {
   useAdapters,
   useAttachAdapterDevice,
   useCreateAdapter,
+  useDeleteAdapter,
   useDetachAdapterDevice,
   useDevices,
   useLoadAdapter,
   useUnloadAdapter,
 } from '../../api/queries'
 import { AsyncState } from '../../components/AsyncState'
+import { CopyButton } from '../../components/CopyButton'
 import { Dialog } from '../../components/Dialog'
 import { PageHeader } from '../../components/PageHeader'
 import { Panel } from '../../components/Panel'
+import { useConfirm } from '../../hooks/useConfirm'
 import { useConfirmUnload } from '../../hooks/useConfirmUnload'
 import type { Adapter } from '../../types/api'
 import { adapterAccessHint } from '../../utils/adapterAccess'
@@ -49,13 +52,17 @@ export function AdaptersPage() {
   const createAdapter = useCreateAdapter()
   const loadAdapter = useLoadAdapter()
   const unloadAdapter = useUnloadAdapter()
+  const deleteAdapter = useDeleteAdapter()
   const attachDevice = useAttachAdapterDevice()
   const detachDevice = useDetachAdapterDevice()
   const { confirmUnload, confirmDialog } = useConfirmUnload()
+  const { confirm: confirmDelete, confirmDialog: deleteDialog } = useConfirm()
   const [searchParams, setSearchParams] = useSearchParams()
   const [drafts, setDrafts] = useState<Record<string, Partial<AttachDraft>>>({})
   const [authorizationAdapter, setAuthorizationAdapter] = useState<string | null>(null)
   const [focusedDeviceId, setFocusedDeviceId] = useState<string>()
+  /** Counts the requests to move to the connect form; 0 after a plain selection. */
+  const [attachRequest, setAttachRequest] = useState(0)
 
   const creating = searchParams.get('new') === '1'
   const requestedId = searchParams.get('adapter')
@@ -67,12 +74,18 @@ export function AdaptersPage() {
   )
   const bindingCount = attachedDeviceIds.size
   const exposedCount = adapterList.reduce((count, adapter) => count + (adapter.state === 'loaded' ? adapter.bindings.length : 0), 0)
-  const busy = loadAdapter.isPending || unloadAdapter.isPending || attachDevice.isPending || detachDevice.isPending
-  const operationError = (loadAdapter.error ?? unloadAdapter.error ?? attachDevice.error ?? detachDevice.error)?.message
+  const busy = loadAdapter.isPending || unloadAdapter.isPending || deleteAdapter.isPending || attachDevice.isPending || detachDevice.isPending
+  const operationError = (loadAdapter.error ?? unloadAdapter.error ?? deleteAdapter.error ?? attachDevice.error ?? detachDevice.error)?.message
 
   const select = (selection: AdapterTreeSelection) => {
     setSearchParams({ adapter: selection.adapterId }, { replace: true })
     setFocusedDeviceId(selection.deviceId)
+    setAttachRequest(0)
+  }
+  const addDevice = (adapterId: string) => {
+    setSearchParams({ adapter: adapterId }, { replace: true })
+    setFocusedDeviceId(undefined)
+    setAttachRequest((count) => count + 1)
   }
   const openCreate = () => {
     createAdapter.reset()
@@ -101,6 +114,18 @@ export function AdaptersPage() {
     if (!adapter || !(await confirmUnload(adapter))) return
     loadAdapter.reset()
     unloadAdapter.mutate(adapterId)
+  }
+  const remove = async (adapter: Adapter) => {
+    const running = adapter.state === 'loaded' || adapter.daemon_pids.length > 0
+    const accepted = await confirmDelete({
+      title: `Delete ${adapter.name}?`,
+      body: <p>{running && 'The adapter is stopped, and applications using it lose their connection. '}Its device connections are removed. The virtual devices stay.</p>,
+      confirmLabel: 'Delete adapter',
+    })
+    if (!accepted) return
+    loadAdapter.reset()
+    unloadAdapter.reset()
+    deleteAdapter.mutate(adapter.id, { onSuccess: () => setSearchParams({}, { replace: true }) })
   }
 
   const inspector = (() => {
@@ -147,6 +172,7 @@ export function AdaptersPage() {
       <AdapterInspector
         adapter={adapter}
         attachDraft={attachDraft}
+        attachRequest={attachRequest}
         availableDevices={availableDevices}
         busy={busy}
         errorMessage={operationError}
@@ -156,6 +182,7 @@ export function AdaptersPage() {
           { adapterId: adapter.id, device_id: attachDraft.deviceId, endpoint },
           { onSuccess: () => setDrafts((current) => ({ ...current, [adapter.id]: {} })) },
         )}
+        onDelete={() => void remove(adapter)}
         onDetach={(deviceId) => detachDevice.mutate({ adapterId: adapter.id, deviceId })}
         onDraft={(next) => setDrafts((current) => ({ ...current, [adapter.id]: next }))}
         onLoad={() => load(adapter.id)}
@@ -173,7 +200,7 @@ export function AdaptersPage() {
           </button>
         )}
         context={adapters.data
-          ? <span className="mono">{adapterList.length} adapters · {bindingCount} bindings · {exposedCount} nodes exposed</span>
+          ? <span className="mono">{adapterList.length} adapters · {bindingCount} connected devices · {exposedCount} available in Linux</span>
           : 'Host bus adapters and Linux device nodes'}
         title="Adapters"
       />
@@ -184,7 +211,7 @@ export function AdaptersPage() {
             as="aside"
             className="adp-tree-panel"
             flush
-            footer={<span className="adp-legend"><i className="status-dot ok" /> loaded <i className="status-dot" /> unloaded <i className="status-dot err" /> error · <span className="adp-node-down">struck</span> = not exposed</span>}
+            footer={<span className="adp-legend"><i className="status-dot ok" /> running <i className="status-dot" /> stopped <i className="status-dot err" /> error · <span className="adp-node-down">struck</span> = not exposed</span>}
             icon={Network}
             meta={adapters.data ? `${adapterList.length}` : undefined}
             title="Host adapters"
@@ -194,6 +221,7 @@ export function AdaptersPage() {
               busy={busy}
               errorMessage={adapters.error?.message}
               isLoading={adapters.isPending}
+              onAddDevice={addDevice}
               onLoad={load}
               onSelect={select}
               onUnload={(adapterId) => void unload(adapterId)}
@@ -205,6 +233,7 @@ export function AdaptersPage() {
       </div>
 
       {confirmDialog}
+      {deleteDialog}
       {authorizationAdapter && (
         <AuthorizationDialog
           adapter={adapterList.find((adapter) => adapter.id === authorizationAdapter)}
@@ -228,39 +257,26 @@ function AuthorizationDialog({ adapter, adapterId, onClose, onRetry }: {
   onRetry: () => void
 }) {
   const module = adapter ? kernelModuleFor(adapter) : undefined
-  const commands = [
-    { module: 'gpio-sim', label: 'GPIO (gpio-sim)' },
-    { module: 'cuse', label: 'SPI / I²C (CUSE)' },
-  ]
   return (
     <Dialog
       footer={(
         <>
           <button className="button" onClick={onClose} type="button">Close</button>
-          <button className="button button-primary" data-autofocus onClick={onRetry} type="button">Retry load</button>
+          <button className="button button-primary" data-autofocus onClick={onRetry} type="button">Try again</button>
         </>
       )}
       icon={<LockKeyhole aria-hidden="true" className="text-warn" size={14} />}
       onClose={onClose}
-      title="Kernel adapter access required"
+      title="Permission required"
     >
       <div className="adp-auth-body">
-        <p>
-          Loading <code>{adapterId}</code> needs access that only the operating system can authorize.
-          VDS4E never accepts or stores your sudo password{module ? ': run the command in a terminal, then retry.' : '.'}
-        </p>
-        {adapter && !module && <p>{adapterAccessHint(adapter)}.</p>}
-        {module && <table className="data-table adp-auth-commands">
-          <tbody>
-            {commands.map((command) => (
-              <tr className={command.module === module ? 'selected' : ''} key={command.module}>
-                <td className="dim">{command.label}</td>
-                <td><code>sudo modprobe {command.module}</code></td>
-                <td className="dim">{command.module === module ? 'required for this adapter' : ''}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>}
+        <p>Linux needs permission to start <code>{adapterId}</code>. VDS4E never asks for your password.</p>
+        {module ? (
+          <>
+            <p>Run this command in a terminal on the Linux host, then try again.</p>
+            <div className="adp-fix"><code>sudo modprobe {module}</code><CopyButton text={`sudo modprobe ${module}`} /></div>
+          </>
+        ) : adapter && <p>{adapterAccessHint(adapter)}.</p>}
       </div>
     </Dialog>
   )

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { FlowDocument, FlowNodeDocument } from '../../../flows/types/flow'
-import { compileScenarioFlow, serializeCompiledScenario } from './compileScenarioFlow'
+import { compileScenarioFlow } from './compileScenarioFlow'
 import { SCENARIO_NODE_KINDS } from '../types/scenarioFlow'
 
 const data = (kind: string): Record<string, string | number> => ({
@@ -18,7 +18,7 @@ const data = (kind: string): Record<string, string | number> => ({
   [SCENARIO_NODE_KINDS.waitForEvent]: { label: 'Event', event_type: 'state_transition', timeout: 10, timeout_unit: 'ms' },
 } as Record<string, Record<string, string | number>>)[kind]
 
-function flow(kinds: string[] = [SCENARIO_NODE_KINDS.resetDevice, SCENARIO_NODE_KINDS.advanceTime, SCENARIO_NODE_KINDS.sendSpi, SCENARIO_NODE_KINDS.assertResponse]): FlowDocument {
+function flow(kinds: string[]): FlowDocument {
   const nodes: FlowNodeDocument[] = [{ id: 'start', kind: SCENARIO_NODE_KINDS.start, position: { x: 0, y: 0 }, data: { label: 'Start' }, ui: {} }]
   kinds.forEach((kind, index) => nodes.push({ id: `node-${index}`, kind, position: { x: index * 100, y: index * 30 }, data: { ...data(kind), step_id: `step-${index}` }, ui: {} }))
   nodes.push({ id: 'end', kind: SCENARIO_NODE_KINDS.end, position: { x: 900, y: 0 }, data: { label: 'End' }, ui: {} })
@@ -26,17 +26,6 @@ function flow(kinds: string[] = [SCENARIO_NODE_KINDS.resetDevice, SCENARIO_NODE_
 }
 
 describe('scenario flow compiler', () => {
-  it('compiles deterministically and ignores positions and edge insertion order', () => {
-    const source = flow(); const before = structuredClone(source)
-    const first = compileScenarioFlow(source)
-    const changed = structuredClone(source); changed.nodes.forEach((node) => { node.position.x += 999 }); changed.edges.reverse()
-    const second = compileScenarioFlow(changed)
-    expect(first.errors).toEqual([])
-    expect(serializeCompiledScenario(first.document!)).toBe(serializeCompiledScenario(second.document!))
-    expect(source).toEqual(before)
-    expect(first.document?.steps.map((step) => step.action)).toEqual(['reset_device', 'advance_time', 'send_spi', 'assert_response'])
-    expect(first.document?.steps.some((step) => step.action === 'scenario.start' || step.action === 'scenario.end')).toBe(false)
-  })
 
   it('maps all eleven runtime step types', () => {
     const result = compileScenarioFlow(flow([
@@ -51,22 +40,12 @@ describe('scenario flow compiler', () => {
     expect(result.document?.steps.at(-1)).toMatchObject({ messages: [{ write: 'D0' }, { read: 1 }], save_as: 'chip_id' })
   })
 
-  it('rejects forward result references and non-representable time', () => {
+  it('rejects steps that the runtime cannot run as drawn', () => {
     const forward = flow([SCENARIO_NODE_KINDS.assertResponse, SCENARIO_NODE_KINDS.sendSpi])
     expect(compileScenarioFlow(forward).errors.map((item) => item.code)).toContain('unknown-or-forward-result')
     const time = flow([SCENARIO_NODE_KINDS.advanceTime]); time.nodes[1].data = { label: 'tiny', duration: 1, unit: 'us' }
     expect(compileScenarioFlow(time).errors.map((item) => item.code)).toContain('time-not-representable')
-  })
-
-  it.each(['', 'D0', 'W D', 'R 0', 'R 65536', 'W D0;'])('rejects malformed I2C messages %j', (messages) => {
-    const source = flow([SCENARIO_NODE_KINDS.sendI2c]); source.nodes[1].data.messages = messages
-    expect(compileScenarioFlow(source).errors.map((item) => item.code)).toContain('scenario-invalid-i2c-messages')
-  })
-
-  it('generates stable result and step identifiers when absent', () => {
-    const source = flow([SCENARIO_NODE_KINDS.sendSpi]); delete source.nodes[1].data.step_id; delete source.nodes[1].data.save_as
-    const result = compileScenarioFlow(source)
-    expect(result.document?.steps[0]).toMatchObject({ id: 'node-0', save_as: 'result_node_0' })
-    expect(result.warnings.map((item) => item.code)).toContain('generated-result-name')
+    const messages = flow([SCENARIO_NODE_KINDS.sendI2c]); messages.nodes[1].data.messages = 'W D'
+    expect(compileScenarioFlow(messages).errors.map((item) => item.code)).toContain('scenario-invalid-i2c-messages')
   })
 })

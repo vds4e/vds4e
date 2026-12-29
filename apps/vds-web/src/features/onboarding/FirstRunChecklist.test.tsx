@@ -112,12 +112,13 @@ describe('FirstRunChecklist', () => {
     stubApi({ adapters: [spiLoaded, uartLoaded] })
     renderRoute(<ChecklistHarness />)
 
-    const region = await screen.findByRole('region', { name: 'First run' })
+    const region = await screen.findByRole('region', { name: 'Getting started' })
     expect(await within(region).findByText('3 of 4 complete')).toBeInTheDocument()
-    expect(within(region).getByText(/Control API responding · event stream connected/)).toBeInTheDocument()
+    expect(within(region).getByText(/Server online · event stream connected/)).toBeInTheDocument()
     expect(within(region).getByText(/2 active: Micron MT25QL256, Generic UART Responder/)).toBeInTheDocument()
     expect(within(region).getByText(/mt25ql256_tool -d \/dev\/spidev0\.0 id/)).toBeInTheDocument()
 
+    await user.click(within(region).getByText('Linux setup checklist'))
     const select = within(region).getByLabelText('Example target device node')
     await user.selectOptions(select, 'uart0:generic-uart-responder')
     expect(within(region).getByText(/uart_ping \/dev\/pts\/11/)).toBeInTheDocument()
@@ -128,21 +129,21 @@ describe('FirstRunChecklist', () => {
     stubApi({ adapters: [spiLoaded] })
     const first = renderRoute(<ChecklistHarness />)
 
-    const region = await screen.findByRole('region', { name: 'First run' })
+    const region = await screen.findByRole('region', { name: 'Getting started' })
     await within(region).findByText('3 of 4 complete')
 
-    await user.click(within(region).getByRole('button', { name: 'Dismiss first run checklist' }))
-    expect(screen.queryByRole('region', { name: 'First run' })).not.toBeInTheDocument()
+    await user.click(within(region).getByRole('button', { name: 'Dismiss Getting started' }))
+    expect(screen.queryByRole('region', { name: 'Getting started' })).not.toBeInTheDocument()
     expect(window.localStorage.getItem(FIRST_RUN_DISMISSED_KEY)).toBe('1')
-    expect(screen.getByRole('button', { name: /Open first run checklist/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Open Getting started/ })).toBeInTheDocument()
 
     first.unmount()
 
     renderRoute(<ChecklistHarness />)
-    expect(screen.queryByRole('region', { name: 'First run' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Getting started' })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /Open first run checklist/ }))
-    expect(await screen.findByRole('region', { name: 'First run' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Open Getting started/ }))
+    expect(await screen.findByRole('region', { name: 'Getting started' })).toBeInTheDocument()
     expect(window.localStorage.getItem(FIRST_RUN_DISMISSED_KEY)).toBeNull()
   })
 
@@ -156,12 +157,12 @@ describe('FirstRunChecklist', () => {
     stubApi({ adapters: [spiLoaded] })
     renderRoute(<ChecklistHarness />)
 
-    const reopenButton = await screen.findByRole('button', { name: 'Open first run checklist (4 of 4 complete)' })
-    expect(screen.queryByRole('region', { name: 'First run' })).not.toBeInTheDocument()
+    const reopenButton = await screen.findByRole('button', { name: 'Open Getting started (4 of 4 complete)' })
+    expect(screen.queryByRole('region', { name: 'Getting started' })).not.toBeInTheDocument()
     expect(window.localStorage.getItem(FIRST_RUN_DISMISSED_KEY)).toBe('1')
 
     await user.click(reopenButton)
-    const region = await screen.findByRole('region', { name: 'First run' })
+    const region = await screen.findByRole('region', { name: 'Getting started' })
     expect(within(region).getByText('4 of 4 complete')).toBeInTheDocument()
     expect(within(region).getByText('1 transaction observed')).toBeInTheDocument()
   })
@@ -171,10 +172,11 @@ describe('FirstRunChecklist', () => {
     stubApi({ adapters: [{ ...spiLoaded, state: 'unloaded', readiness: 'ready' }] })
     renderRoute(<ChecklistHarness />)
 
-    const region = await screen.findByRole('region', { name: 'First run' })
+    const region = await screen.findByRole('region', { name: 'Getting started' })
     expect(await within(region).findByText('./examples/run_all.sh')).toBeInTheDocument()
 
-    await user.click(within(region).getByRole('button', { name: 'Load spi0' }))
+    await user.click(within(region).getByText('Linux setup checklist'))
+    await user.click(within(region).getByRole('button', { name: 'Start spi0' }))
     expect(await within(region).findByText(/mt25ql256_tool -d \/dev\/spidev0\.0 id/)).toBeInTheDocument()
   })
 
@@ -184,18 +186,18 @@ describe('FirstRunChecklist', () => {
     const unreachable = renderRoute(<ChecklistHarness />)
 
     // The checklist waits for useHealth(), which retries once (~1 s) before failing.
-    const region = await screen.findByRole('region', { name: 'First run' }, { timeout: 3_000 })
-    expect(await within(region).findByText('Control API is not responding')).toBeInTheDocument()
+    const region = await screen.findByRole('region', { name: 'Getting started' }, { timeout: 3_000 })
+    expect(await within(region).findByText('Server is not responding')).toBeInTheDocument()
     expect(within(region).getByText('./run.sh')).toBeInTheDocument()
     expect(within(region).getByText('Active devices unknown')).toBeInTheDocument()
-    expect(within(region).getByText('Adapters and host prerequisites unknown')).toBeInTheDocument()
+    expect(within(region).getByText('Adapter status unknown')).toBeInTheDocument()
     unreachable.unmount()
 
     useEventStore.getState().setConnection('connected')
     stubApi({ healthOk: true, adapters: [], devices: [] })
     renderRoute(<ChecklistHarness />)
 
-    const emptyRegion = await screen.findByRole('region', { name: 'First run' })
-    expect(await within(emptyRegion).findByText(/No adapters configured · prerequisites unknown/)).toBeInTheDocument()
+    const emptyRegion = await screen.findByRole('region', { name: 'Getting started' })
+    expect(await within(emptyRegion).findByText(/No adapters configured/)).toBeInTheDocument()
   })
 })

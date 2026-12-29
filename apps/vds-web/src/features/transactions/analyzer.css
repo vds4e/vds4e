@@ -196,6 +196,7 @@
 .bus-signal-scope .spi-byte-mosi polygon, .bus-signal-scope .protocol-byte-tx polygon { fill: color-mix(in srgb, var(--anl-tx) 16%, var(--bg-inset)); stroke: var(--anl-tx); }
 .bus-signal-scope .spi-byte-miso polygon, .bus-signal-scope .protocol-byte-rx polygon { fill: color-mix(in srgb, var(--anl-rx) 16%, var(--bg-inset)); stroke: var(--anl-rx); }
 .bus-signal-scope .protocol-byte .ack-label { fill: var(--ok); font-size: 9px; }
+.bus-signal-scope .protocol-byte .ack-label.nack { fill: var(--err); }
 .bus-signal-scope .uart-frame-label text { fill: var(--text-faint); font-size: 8px; text-anchor: middle; }
 .bus-signal-scope .uart-frame-label.frame-tx text { fill: color-mix(in srgb, var(--anl-tx) 70%, var(--text-faint)); }
 .bus-signal-scope .uart-frame-label.frame-rx text { fill: color-mix(in srgb, var(--anl-rx) 70%, var(--text-faint)); }

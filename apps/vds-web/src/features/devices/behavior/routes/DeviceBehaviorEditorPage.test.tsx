@@ -11,8 +11,8 @@ import { DeviceBehaviorEditorPage } from './DeviceBehaviorEditorPage'
 
 const flowUrl = '/api/v1/devices/sensor/flow'
 
-function installApi({ applied = false, reject = false, readOnlyAction = false } = {}) {
-  let running = applied
+function installApi({ reject = false, readOnlyAction = false } = {}) {
+  let running = false
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     if (url === flowUrl && init?.method === 'PUT') {
@@ -52,7 +52,7 @@ describe('device behavior editor page', () => {
     vi.unstubAllGlobals()
   })
 
-  it('applies the edited flow to the device', async () => {
+  it('applies the flow to the device and restores the packaged one', async () => {
     const { sent } = installApi()
     await openEditor()
     expect(screen.queryByRole('button', { name: 'Restore packaged flow' })).not.toBeInTheDocument()
@@ -63,7 +63,14 @@ describe('device behavior editor page', () => {
     const body = JSON.parse(String(sent('PUT')[0]?.[1]?.body)) as FlowDocument
     expect(body.flow.id).toBe('packaged')
     expect(localFlowRepository.load('packaged')).toEqual(body)
-    expect(await screen.findByRole('button', { name: 'Restore packaged flow' })).toBeInTheDocument()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Restore packaged flow' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(sent('DELETE')).toHaveLength(0)
+    await userEvent.click(screen.getByRole('button', { name: 'Restore packaged flow' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Restore' }))
+    expect(await screen.findByText(/restarted with its packaged behavior/)).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Restore packaged flow' })).not.toBeInTheDocument())
   })
 
   it('reports why the server refused a flow', async () => {
@@ -86,19 +93,5 @@ describe('device behavior editor page', () => {
     expect(panel.getByText(/temp_lsb is read-only/)).toBeInTheDocument()
     expect(screen.getByText(/temp_msb is read-only.*\+1 more under Problems/)).toBeInTheDocument()
     expect(sent('PUT')).toHaveLength(0)
-  })
-
-  it('restores the packaged flow after confirmation', async () => {
-    const { sent } = installApi({ applied: true })
-    await openEditor()
-
-    await userEvent.click(await screen.findByRole('button', { name: 'Restore packaged flow' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(sent('DELETE')).toHaveLength(0)
-    await userEvent.click(screen.getByRole('button', { name: 'Restore packaged flow' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Restore' }))
-
-    expect(await screen.findByText(/restarted with its packaged behavior/)).toBeInTheDocument()
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Restore packaged flow' })).not.toBeInTheDocument())
   })
 })

@@ -13,8 +13,8 @@
 .app-shell.sidebar-collapsed { grid-template-columns: var(--sidebar-w-collapsed) minmax(0, 1fr); }
 
 /* ── Top bar ───────────────────────────────────────────────────────── */
-.topbar { grid-column: 1 / -1; display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); min-width: 0; background: var(--bg-1); border-bottom: 1px solid var(--border); }
-.sidebar-collapsed .topbar { grid-template-columns: var(--sidebar-w-collapsed) minmax(0, 1fr); }
+.topbar { grid-column: 1 / -1; display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr) auto; min-width: 0; background: var(--bg-1); border-bottom: 1px solid var(--border); }
+.sidebar-collapsed .topbar { grid-template-columns: var(--sidebar-w-collapsed) minmax(0, 1fr) auto; }
 .brand { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-4); color: var(--text-strong); border-right: 1px solid var(--border); }
 .brand-mark { width: 22px; height: 22px; color: var(--text-strong); }
 .brand-name { font-size: var(--fs-lg); font-weight: 700; letter-spacing: .02em; }
@@ -45,9 +45,27 @@
 .kpi-rate .kpi-text { flex: 0 0 auto; }
 .kpi-spark-base { stroke: var(--border-strong); stroke-width: 1; }
 
+.performance-menu { position: relative; display: flex; align-items: center; padding: 0 var(--space-3); border-left: 1px solid var(--border); }
+.performance-menu button[aria-expanded="true"] { background: var(--accent-bg); color: var(--accent-text); }
+.performance-metrics {
+  position: absolute; z-index: 45; top: calc(100% + 4px); right: var(--space-2);
+  width: min(320px, 100vw - 16px); max-height: calc(100dvh - var(--topbar-h) - 16px); overflow: auto;
+  background: var(--bg-1); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-pop);
+}
+.performance-metrics .kpi { padding: var(--space-3) var(--space-4); border-right: 0; }
+.performance-metrics .kpi + .kpi { border-top: 1px solid var(--divider); }
+.performance-metrics .kpi-spark { margin-left: auto; }
+
 /* ── Sidebar ───────────────────────────────────────────────────────── */
 .sidebar { display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--bg-1); border-right: 1px solid var(--border); }
 .sidebar-nav { display: flex; flex: 1 1 auto; flex-direction: column; padding: var(--space-2) 0; overflow-y: auto; }
+.nav-group + .nav-group { margin-top: var(--space-3); }
+.nav-group-heading {
+  padding: var(--space-2) var(--space-4); font-size: var(--fs-2xs); font-weight: 600;
+  color: var(--text-muted); letter-spacing: .07em; text-transform: uppercase;
+}
+.sidebar-collapsed .nav-group-heading { display: none; }
+.sidebar-collapsed .nav-group + .nav-group { padding-top: var(--space-2); margin-top: var(--space-2); border-top: 1px solid var(--border); }
 .nav-link {
   position: relative; display: flex; align-items: center; gap: var(--space-3); height: 34px; padding: 0 var(--space-4);
   color: var(--text-muted); font-size: var(--fs-sm); font-weight: 500;
@@ -95,14 +113,20 @@
 .event-drawer-summary { color: var(--text-strong); font-family: var(--font-mono); font-size: var(--fs-sm); word-break: break-word; }
 .event-drawer-payload .panel-section-title { display: block; padding: 0 0 4px; }
 
-@media (max-width: 1280px) {
-  .kpi { padding: 0 var(--space-3); gap: var(--space-2); }
-  .kpi-spark { display: none; }
-}
 @media (max-width: 1000px) {
-  .app-shell, .app-shell .topbar { grid-template-columns: var(--sidebar-w-collapsed) minmax(0, 1fr); }
-  .app-shell .nav-label, .app-shell .brand-name { display: none; }
-  .app-shell .brand { justify-content: center; padding: 0; }
-  .app-shell .nav-link, .app-shell .sidebar-toggle { justify-content: center; padding: 0; }
-  .kpi-icon { display: none; }
+  .app-shell { grid-template-columns: var(--sidebar-w-collapsed) minmax(0, 1fr); }
+  .app-shell .topbar { grid-template-columns: var(--sidebar-w-collapsed) minmax(0, 1fr) auto; }
+  .app-shell .nav-label, .app-shell .nav-group-heading, .app-shell .brand-name, .app-shell .sidebar-toggle { display: none; }
+  .app-shell .nav-group + .nav-group { padding-top: var(--space-2); margin-top: var(--space-2); border-top: 1px solid var(--border); }
+  .app-shell .brand, .app-shell .nav-link { justify-content: center; padding: 0; }
+  .statusbar { overflow-x: auto; scrollbar-width: none; }
+}
+@media (max-width: 720px) {
+  .topbar-kpis .kpi-icon, .performance-menu button span { display: none; }
+  .topbar-kpis .kpi, .performance-menu { padding: 0 var(--space-2); }
+}
+@media (max-width: 520px) {
+  .topbar-kpis .kpi, .performance-menu { padding: 0 var(--space-1); }
+  .kpi-server { justify-content: center; }
+  .kpi-server .kpi-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }

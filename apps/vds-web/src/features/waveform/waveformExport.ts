@@ -1,4 +1,4 @@
-import type { ProtocolPacket, WaveformChannel } from './types'
+import type { DigitalLogicLevel, ProtocolPacket, WaveformChannel } from './types'
 
 function generateVcdSymbol(index: number): string {
   // Use printable ASCII characters starting from '!' (33) to '~' (126)
@@ -11,6 +11,10 @@ function generateVcdSymbol(index: number): string {
     num = Math.floor(num / base) - 1
   } while (num >= 0)
   return symbol
+}
+
+function vcdValue(level: DigitalLogicLevel): string {
+  return level === -1 ? 'x' : String(level)
 }
 
 export function exportToVcd(
@@ -44,18 +48,18 @@ export function exportToVcd(
   interface Transition {
     timeNs: number
     symbol: string
-    value: number
+    value: string
   }
 
   const allTransitions: Transition[] = []
-  const initialValues: { symbol: string; value: number }[] = []
+  const initialValues: { symbol: string; value: string }[] = []
 
   visibleChannels.forEach((c) => {
     const sym = channelSymbols.get(c.id)!
     if (c.samples.length > 0) {
       initialValues.push({
         symbol: sym,
-        value: c.samples[0].value === -1 ? 0 : c.samples[0].value,
+        value: vcdValue(c.samples[0].value),
       })
     }
     for (let i = 1; i < c.samples.length; i++) {
@@ -63,7 +67,7 @@ export function exportToVcd(
       allTransitions.push({
         timeNs: sample.timeNs,
         symbol: sym,
-        value: sample.value === -1 ? 0 : sample.value,
+        value: vcdValue(sample.value),
       })
     }
   })
@@ -115,7 +119,7 @@ export function exportToCsv(channels: WaveformChannel[]): string {
         bus: c.bus.toUpperCase(),
         device: c.deviceId,
         channel: c.name,
-        state: sample.value === -1 ? 'IDLE' : sample.value === 1 ? 'HIGH' : 'LOW',
+        state: sample.value === -1 ? 'UNKNOWN' : sample.value === 1 ? 'HIGH' : 'LOW',
         label: '',
         detail: '',
       })

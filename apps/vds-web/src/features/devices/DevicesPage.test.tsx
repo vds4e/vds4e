@@ -72,7 +72,7 @@ function installDeviceApi() {
     if (url.endsWith('/state')) return jsonResponse({ device_id: 'spi-flash-0', state: 'ready' })
     if (url === '/api/v1/faults') return jsonResponse([{ id: 'read_id_timeout', device_id: 'spi-flash-0', enabled: false, priority: 10, persistent: false, trigger: 'always', action: 'timeout' }])
     if (url === '/api/v1/devices/spi-flash-0/reset' && init?.method === 'POST') return jsonResponse({ device_id: 'spi-flash-0', state: 'ready' })
-    if (url === '/api/v1/faults/read_id_timeout/enable' && init?.method === 'POST') return new Response(null, { status: 204 })
+    if (url === '/api/v1/faults/read_id_timeout/enable?device_id=spi-flash-0' && init?.method === 'POST') return new Response(null, { status: 204 })
     throw new Error(`Unexpected request ${init?.method ?? 'GET'} ${url}`)
   })
   vi.stubGlobal('fetch', fetchMock)
@@ -108,7 +108,7 @@ describe('devices page', () => {
     expect(screen.queryByRole('button', { name: 'Refresh' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Live Read' })).not.toBeInTheDocument()
     expect(screen.queryByText('Auto Refresh')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Load adapter' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Start adapter' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reset device' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Recent Transactions' })).toBeInTheDocument()
@@ -118,25 +118,15 @@ describe('devices page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add Device' }))
     expect(await screen.findByRole('dialog', { name: 'Add Device' })).toBeInTheDocument()
     const busType = screen.getByRole('combobox', { name: 'Bus type' })
-    expect(busType).toHaveValue('spi')
-    expect(Array.from(busType.querySelectorAll('option')).map((option) => option.value)).toEqual([
-      'gpio',
-      'spi',
-      'i2c',
-      'qspi',
-      'uart',
-      'ethernet',
-    ])
-    expect(screen.getByRole('combobox', { name: 'Device model' })).toHaveValue('spi-flash-0')
-    expect(screen.getByRole('option', { name: 'Reference Flash · SPI' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: 'Temperature Sensor · I2C' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Device instance ID')).toHaveValue('spi-flash-1')
+    expect(busType).toHaveValue('')
+    expect(await screen.findByRole('radio', { name: /Reference Flash/ })).toBeChecked()
+    expect(screen.getByRole('radio', { name: /Temperature Sensor/ })).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Open Device Library' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     await userEvent.click(screen.getByRole('tab', { name: 'Faults' }))
     await userEvent.click(screen.getByRole('button', { name: 'Enable read_id_timeout' }))
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/v1/faults/read_id_timeout/enable',
+      '/api/v1/faults/read_id_timeout/enable?device_id=spi-flash-0',
       expect.objectContaining({ method: 'POST' }),
     )
   })
@@ -147,9 +137,11 @@ describe('devices page', () => {
 
     await screen.findAllByText('CONTROL')
     await userEvent.click(screen.getByRole('button', { name: 'Add Device' }))
-    await screen.findByRole('combobox', { name: 'Device model' })
-    await userEvent.click(screen.getByRole('button', { name: 'Create Instance' }))
-
+    await screen.findByRole('radio', { name: /Reference Flash/ })
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(screen.getByLabelText('Device ID')).toHaveValue('spi-flash-1')
+    await userEvent.click(screen.getByRole('button', { name: 'Create device' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Connect later' }))
     await screen.findByRole('link', { name: /spi-flash-1/i })
     await waitFor(() => {
       expect(screen.getByRole('link', { name: /spi-flash-1/i })).toHaveAttribute('aria-current', 'page')
@@ -169,13 +161,18 @@ describe('devices page', () => {
 
     await screen.findAllByText('CONTROL')
     await userEvent.click(screen.getByRole('button', { name: 'Add Device' }))
+    await screen.findByRole('radio', { name: /Temperature Sensor/ })
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Bus type' }), 'i2c')
-
-    expect(screen.getByRole('combobox', { name: 'Device model' })).toHaveValue('i2c-sensor-0')
-    expect(screen.getByRole('button', { name: 'Create Instance' })).toBeEnabled()
-
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Device model' }), 'spi-flash-0')
-    expect(screen.getByRole('combobox', { name: 'Bus type' })).toHaveValue('spi')
+    expect(screen.getByRole('radio', { name: /Temperature Sensor/ })).toBeChecked()
+    expect(screen.queryByRole('radio', { name: /Reference Flash/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }))
+    const id = screen.getByLabelText('Device ID')
+    expect(id).toHaveValue('i2c-sensor-1')
+    await userEvent.clear(id)
+    await userEvent.type(id, 'spi-flash-0')
+    expect(screen.getByRole('button', { name: 'Create device' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(screen.getByRole('radio', { name: /Temperature Sensor/ })).toBeChecked()
   })
 
   it('renders recent register events in the device footer without a separate transaction path', async () => {

@@ -45,7 +45,7 @@ export function RecentTransactionsPanel({ transactions }: { transactions: LiveTr
       title="Recent transactions"
     >
       {rows.length === 0
-        ? <AsyncState detail="Run your application against a /dev node, or start a scenario." kind="empty" title="No transactions in this session" />
+        ? <AsyncState detail="Use a device from your app or run a scenario to see traffic here." kind="empty" title="No transactions in this session" />
         : (
           <table className="data-table recent-table">
             <thead>

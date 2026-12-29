@@ -56,7 +56,7 @@ describe('live device path', () => {
     const now = 10_000
     expect(linkActivity(spiAdapter(), 'flash', [transaction(9_000)], now)).toEqual({ kind: 'active', label: 'TX 9F / RX 20 BA 19', failed: false })
     expect(linkActivity(spiAdapter(), 'flash', [transaction(1_000)], now + 5_000)).toEqual({ kind: 'idle', label: 'Idle' })
-    expect(linkActivity(spiAdapter({ state: 'unloaded' }), 'flash', [], now)).toEqual({ kind: 'down', label: 'Not loaded' })
+    expect(linkActivity(spiAdapter({ state: 'unloaded' }), 'flash', [], now)).toEqual({ kind: 'down', label: 'Offline' })
     const gpio = spiAdapter({ bus_type: 'gpio' })
     expect(linkActivity(gpio, 'flash', [transaction(9_500, { busType: 'gpio', gpioEdges: [{ line: 7, from: 0, to: 1 }] })], now))
       .toMatchObject({ kind: 'active', label: 'Edge ↑ (line 7)', edge: true })

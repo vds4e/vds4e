@@ -38,7 +38,7 @@ export function AppShell() {
   return (
     <div className={`app-shell${collapsed ? ' sidebar-collapsed' : ''}`}>
       <TopBar />
-      <Sidebar collapsed={collapsed} onToggle={toggleSidebar} />
+      <Sidebar collapsed={collapsed} onToggle={toggleSidebar} onToggleTheme={toggleTheme} theme={theme} />
       <main className="workspace">
         {resyncRequired && (
           <div className="inline-alert warn workspace-resync" role="alert">

@@ -1,12 +1,14 @@
 import { AudioWaveform, FileSearch } from 'lucide-react'
 import { Link } from 'react-router-dom'
 
+import { useAdapters } from '../../api/queries'
 import { AsyncState } from '../../components/AsyncState'
 import { BusTag } from '../../components/BusTag'
 import { Panel } from '../../components/Panel'
 import { StatusBadge } from '../../components/StatusBadge'
 import { formatWallTime } from '../../utils/events'
 import { formatVirtualTime } from '../../utils/format'
+import { i2cAddresses } from '../waveform/busSignals'
 import { BusSignalScope } from './BusSignalScope'
 import { supportsSignalScope } from './signalScopeSupport'
 import { TransactionHexViewer } from './TransactionHexViewer'
@@ -73,6 +75,7 @@ interface TransactionDetailProps {
 
 /** Selected transaction: electrical scope on the left, decoded fields + hex dump on the right. */
 export function TransactionDetail({ transaction, missingId, gpioControllerIndex, onFollowLive }: TransactionDetailProps) {
+  const adapters = useAdapters()
   return (
     <Panel
       actions={transaction && (
@@ -108,7 +111,7 @@ export function TransactionDetail({ transaction, missingId, gpioControllerIndex,
         <div className="txa-detail-grid">
           <div className="txa-scope-pane">
             {supportsSignalScope(transaction.busType)
-              ? <BusSignalScope gpioControllerIndex={gpioControllerIndex} transaction={transaction} />
+              ? <BusSignalScope gpioControllerIndex={gpioControllerIndex} i2cAddress={i2cAddresses(adapters.data).get(transaction.deviceId)} transaction={transaction} />
               : <AsyncState detail="The payload is available in the hex dump." kind="empty" title={`No electrical timing scope for ${transaction.busType.toUpperCase()}`} />}
           </div>
           <DecodedFields gpioControllerIndex={gpioControllerIndex} transaction={transaction} />

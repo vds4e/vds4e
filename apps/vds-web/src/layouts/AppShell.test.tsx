@@ -39,16 +39,27 @@ describe('AppShell', () => {
 
     expect(screen.getAllByRole('navigation')).toHaveLength(1)
     const nav = screen.getByRole('navigation', { name: 'Primary navigation' })
-    for (const label of ['Overview', 'Adapters', 'Devices', 'Transactions', 'Logic Analyzer', 'Event Log', 'Device Library']) {
+    for (const label of ['Overview', 'Adapters', 'Devices', 'Scenarios', 'Transactions', 'Logic Analyzer', 'Event Log', 'Device Library']) {
       expect(within(nav).getByRole('link', { name: new RegExp(label) })).toBeInTheDocument()
     }
     expect(screen.queryByText(/Pro\+|Account/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Notifications' })).not.toBeInTheDocument()
 
     const summary = screen.getByRole('banner', { name: 'Simulator summary' })
-    expect(await within(summary).findByText('1.500 ms')).toBeInTheDocument()
     expect(await within(summary).findByText('Server connected')).toBeInTheDocument()
-    expect(within(summary).getByText(/0 \/ 1/)).toBeInTheDocument()
+    expect(await within(summary).findByText('1')).toBeInTheDocument()
+    expect(within(summary).getByText('Connected').parentElement).toHaveTextContent('Connected0')
+    expect(within(summary).queryByText('Virtual time')).not.toBeInTheDocument()
+    const performance = within(summary).getByRole('button', { name: 'Performance' })
+    await userEvent.click(performance)
+    expect(await within(summary).findByText('1.500 ms')).toBeInTheDocument()
+    await userEvent.keyboard('{Escape}')
+    expect(performance).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    const settings = screen.getByRole('dialog', { name: 'Settings' })
+    await userEvent.click(within(settings).getByRole('button', { name: 'Light' }))
+    expect(document.documentElement.dataset.theme).toBe('light')
+    await userEvent.keyboard('{Escape}')
 
     const status = screen.getByRole('contentinfo', { name: 'Simulator status' })
     expect(await within(status).findByRole('link', { name: '0 errors, 2 warnings' })).toBeInTheDocument()

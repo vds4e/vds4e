@@ -53,12 +53,13 @@ describe('adapters page', () => {
     expect((await screen.findAllByText('/dev/spidev0.0')).length).toBeGreaterThan(0)
     await userEvent.click(screen.getByRole('treeitem', { name: /SPI 0/i }))
     expect(await screen.findByRole('heading', { name: 'SPI 0' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Load Adapter' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Start adapter' }))
+    await userEvent.click(screen.getByText('Advanced details'))
     expect(await screen.findByText('#3456')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Unload' }))
-    expect(screen.getByRole('alertdialog', { name: 'Unload adapter?' })).toHaveTextContent('/dev/spidev0.0 will disappear')
+    await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    expect(screen.getByRole('alertdialog', { name: 'Stop adapter?' })).toHaveTextContent('/dev/spidev0.0 will disappear')
     expect(screen.getByText('#3456')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Unload adapter' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Stop adapter' }))
     await waitFor(() => expect(screen.queryByText('#3456')).not.toBeInTheDocument())
   })
 
@@ -82,9 +83,10 @@ describe('adapters page', () => {
     renderRoute(<AdaptersPage />, '/adapters', '/adapters')
 
     await screen.findAllByText('/dev/spidev0.0')
-    await userEvent.click(screen.getByRole('button', { name: 'Load Adapter' }))
-    expect(await screen.findByRole('dialog', { name: 'Kernel adapter access required' })).toBeInTheDocument()
-    expect(screen.getByText(/sudo modprobe gpio-sim/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Start adapter' }))
+    expect(await screen.findByRole('dialog', { name: 'Permission required' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toHaveTextContent('sudo modprobe cuse')
+    expect(screen.queryByText(/sudo modprobe gpio-sim/)).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument()
   })
 
@@ -110,14 +112,14 @@ describe('adapters page', () => {
     renderRoute(<AdaptersPage />, '/adapters', '/adapters')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('The adapter helper stopped unexpectedly.')
-    expect(screen.getByRole('button', { name: 'Load SPI 0 again' })).toBeEnabled()
-    expect(screen.getByRole('button', { name: 'Detach spi-flash-0' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Start SPI 0 again' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Disconnect spi-flash-0' })).toBeDisabled()
     expect(screen.getByText('Connections are locked after an error.')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Load Again' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
 
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
     expect(operations).toEqual(['load'])
-    expect(screen.getByRole('button', { name: 'Unload' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument()
   })
 
   it('shows an adapter that finishes loading later without a manual refresh', async () => {
@@ -132,11 +134,11 @@ describe('adapters page', () => {
     renderRoute(<AdaptersPage />, '/adapters', '/adapters')
 
     expect(await screen.findByRole('heading', { name: /SPI 0/ })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Unload' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
 
     current = adapter({ state: 'loaded', bindings })
 
-    expect(await screen.findByRole('button', { name: 'Unload' }, { timeout: 4_000 })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: 'Stop' }, { timeout: 4_000 })).toBeEnabled()
   })
 
   it('shows an adapter that waits for its startup load and cancels it', async () => {
@@ -155,13 +157,13 @@ describe('adapters page', () => {
     }))
     renderRoute(<AdaptersPage />, '/adapters', '/adapters')
 
-    expect(await screen.findByText('Waiting to load')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Cancel loading SPI 0' })).toBeEnabled()
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel Loading' }))
+    expect(await screen.findByText('Waiting to start')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Cancel start for SPI 0' })).toBeEnabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel start' }))
 
-    await waitFor(() => expect(screen.queryByText('Waiting to load')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByText('Waiting to start')).not.toBeInTheDocument())
     expect(operations).toEqual(['unload'])
-    expect(screen.getByRole('button', { name: 'Load Adapter' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Start adapter' })).toBeEnabled()
   })
 
   it('creates and loads a kernel GPIO controller', async () => {
@@ -214,8 +216,8 @@ describe('adapters page', () => {
       line_count: 32,
     })
     expect(screen.getAllByText('/dev/gpiochipX').length).toBeGreaterThan(0)
-    await userEvent.click(screen.getByRole('button', { name: 'Attach' }))
-    const loadButton = screen.getByRole('button', { name: 'Load Adapter' })
+    await userEvent.click(screen.getByRole('button', { name: 'Connect device' }))
+    const loadButton = screen.getByRole('button', { name: 'Start adapter' })
     await waitFor(() => expect(loadButton).toBeEnabled())
     await userEvent.click(loadButton)
     expect((await screen.findAllByText('/dev/gpiochip4')).length).toBeGreaterThan(0)
@@ -242,7 +244,7 @@ describe('adapters page', () => {
     expect(await screen.findByText('This UART port is fully assigned.')).toBeInTheDocument()
     expect(screen.getByText(/another UART adapter/i)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Connect device' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Detach serial-sensor-0' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Disconnect serial-sensor-0' })).toBeDisabled()
   })
 
   it('explains that a loaded I2C topology must be unloaded before editing', async () => {
@@ -264,9 +266,9 @@ describe('adapters page', () => {
     }))
     renderRoute(<AdaptersPage />, '/adapters', '/adapters')
 
-    expect(await screen.findByText('Topology is locked while loaded.')).toBeInTheDocument()
-    expect(screen.getByText(/Unload the I²C adapter/i)).toBeInTheDocument()
+    expect(await screen.findByText('This adapter is running.')).toBeInTheDocument()
+    expect(screen.getByText(/Stop the I²C adapter/i)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Connect device' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Detach temperature-0' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Disconnect temperature-0' })).toBeDisabled()
   })
 })

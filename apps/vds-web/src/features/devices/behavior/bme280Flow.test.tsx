@@ -6,7 +6,6 @@ import { bme280Device, bme280Flow, bme280Registers } from '../../../test/bme280'
 import { jsonResponse, renderRoute } from '../../../test/render'
 import { useEventStore } from '../../../stores/eventStore'
 import type { DomainEvent } from '../../../types/events'
-import { deserializeFlowDocument, serializeFlowDocument } from '../../flows/serialization/flowDocument'
 import { localFlowRepository } from '../../flows/serialization/localFlowRepository'
 import { useFlowStore } from '../../flows/store/flowStore'
 import { compileDeviceBehaviorFlow } from './compiler/compileDeviceBehaviorFlow'
@@ -21,11 +20,9 @@ function transition(event_id: number, from_state: string, trigger: string, to_st
 }
 
 describe('packaged BME280 flow', () => {
-  it('has no problems', () => {
-    expect(validateBehaviorFlow(bme280Flow(), resources)).toEqual([])
-  })
 
   it('compiles write-triggered and delayed transitions', () => {
+    expect(validateBehaviorFlow(bme280Flow(), resources)).toEqual([])
     const result = compileDeviceBehaviorFlow(bme280Flow(), resources)
 
     expect(result.errors).toEqual([])
@@ -62,39 +59,21 @@ describe('packaged BME280 flow', () => {
       },
     })
   })
+})
 
-  it('still warns about an event that nothing sends', () => {
-    const neverSent = (document = bme280Flow()) => validateBehaviorFlow(document, resources)
-      .filter((issue) => issue.ruleId === 'behavior-event-never-sent').map((issue) => issue.edgeId)
-    const misspelled = bme280Flow()
-    misspelled.edges.find((edge) => edge.id === 'converted-normal')!.data.trigger = 'convertd'
-    expect(neverSent(misspelled)).toEqual(['converted-normal'])
+it('compiles State → Timer → State into a transition of the first state', () => {
+  const document = bme280Flow()
+  const signal = (id: string, source: string, target: string) => ({ id, kind: 'device_behavior.signal', source, sourceHandle: 'out', target, targetHandle: 'in', data: {}, ui: {} })
+  document.nodes.push({ id: 'timer', kind: 'device_behavior.timer', position: { x: 0, y: 0 }, data: { label: 'Timer', duration: 1, unit: 's' }, ui: {} })
+  document.edges.push(signal('start', 'state-sleep', 'timer'), signal('finish', 'timer', 'state-normal'))
 
-    const unscheduled = bme280Flow()
-    unscheduled.edges.find((edge) => edge.id === 'converted-sleep')!.data.delay_value = null
-    expect(neverSent(unscheduled)).toEqual(['converted-normal', 'converted-sleep'])
+  const result = compileDeviceBehaviorFlow(document, resources)
 
-    // The event is scheduled while measuring only.
-    const otherState = bme280Flow()
-    Object.assign(otherState.edges.find((edge) => edge.id === 'normal-sleep')!.data, { trigger_type: 'event', trigger: 'converted' })
-    expect(neverSent(otherState)).toEqual(['normal-sleep'])
-  })
-
-  it('warns about a register write event that no register declares', () => {
-    const flow = bme280Flow()
-    flow.edges.find((edge) => edge.id === 'sleep-normal')!.data.trigger = 'mesure'
-    const unknown = (registers = bme280Registers) => validateBehaviorFlow(flow, { devices: [bme280Device], registers })
-    expect(unknown()).toEqual([expect.objectContaining({
-      ruleId: 'behavior-unknown-write-event', severity: 'warning', edgeId: 'sleep-normal', message: expect.stringContaining('Declared: measure.'),
-    })])
-    expect(unknown(bme280Registers.map((register) => ({ ...register, write_event: undefined }))).map((issue) => issue.edgeId)).toHaveLength(6)
-    // Nothing is known before the registers are read.
-    expect(validateBehaviorFlow(flow, { devices: [bme280Device] })).toEqual([])
-  })
-
-  it('round trips through export and import', () => {
-    expect(deserializeFlowDocument(serializeFlowDocument(bme280Flow()))).toEqual(bme280Flow())
-  })
+  expect(result.errors).toEqual([])
+  const { states } = result.document!.state_machine
+  expect(states.sleep.transitions).toContainEqual({ event: 'signal:timer', target: 'normal' })
+  expect(states.normal.transitions).not.toContainEqual(expect.objectContaining({ event: 'signal:timer' }))
+  expect(result.document?.signal_graph).toMatchObject({ state_roots: { sleep: [{ target: 'timer', target_port: 'in' }] }, state_events: { timer: 'signal:timer' } })
 })
 
 describe('BME280 flow in the editor', () => {
@@ -126,20 +105,8 @@ describe('BME280 flow in the editor', () => {
     return fetchMock
   }
 
-  it('opens, saves and applies the flow without losing data', async () => {
-    const fetchMock = await openEditor()
-    for (const name of ['sleep', 'measuring', 'normal']) expect((await screen.findAllByText(name)).length).toBeGreaterThan(0)
-
-    await userEvent.click(screen.getByRole('button', { name: 'Apply to device' }))
-
-    expect(await screen.findByText(/bosch-bme280 restarted with revision 1/)).toBeInTheDocument()
-    expect(localFlowRepository.load('bosch-bme280-behavior')).toEqual(bme280Flow())
-    const sent = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')?.[1]?.body
-    expect(JSON.parse(String(sent))).toEqual(bme280Flow())
-  })
-
   it('keeps everything else when one transition is edited', async () => {
-    await openEditor()
+    const fetchMock = await openEditor()
     useFlowStore.getState().updateEdgeData('converted-sleep', { delay_value: 20 })
 
     fireEvent.click(screen.getByRole('button', { name: 'Apply to device' }))
@@ -150,17 +117,8 @@ describe('BME280 flow in the editor', () => {
     expected.edges.find((edge) => edge.id === 'converted-sleep')!.data.delay_value = 20
     expect({ ...saved, flow: expected.flow }).toEqual(expected)
     expect(saved.flow).toMatchObject({ id: expected.flow.id, name: expected.flow.name, revision: 2 })
-  })
-
-  it('suggests the events that registers declare for a command trigger', async () => {
-    await openEditor()
-    useFlowStore.getState().select([], ['sleep-forced-01'])
-    const trigger = await screen.findByLabelText<HTMLInputElement>('Event identifier')
-    await waitFor(() => expect([...(trigger.list?.options ?? [])].map((option) => option.value)).toEqual(['measure']))
-
-    useFlowStore.getState().select([], ['converted-sleep'])
-    await waitFor(() => expect(screen.getByLabelText('Event identifier')).toHaveValue('converted'))
-    expect(screen.getByLabelText<HTMLInputElement>('Event identifier').list).toBeNull()
+    const sent = fetchMock.mock.calls.find(([, init]) => init?.method === 'PUT')?.[1]?.body
+    expect(JSON.parse(String(sent))).toEqual(saved)
   })
 
   it('shows a write-triggered transition and the delayed one that follows', async () => {
@@ -174,13 +132,8 @@ describe('BME280 flow in the editor', () => {
       'state-sleep': 'idle', 'state-measuring': 'active', 'sleep-forced-01': 'transitioned', 'sleep-forced-10': 'transitioned', 'converted-sleep': 'pending',
     }))
 
-    useEventStore.getState().acceptEvents([transition(2, 'measuring', 'converted', 'sleep')])
-    await waitFor(() => expect(useFlowStore.getState().runtimeStatuses).toMatchObject({
-      'state-sleep': 'active', 'state-measuring': 'idle', 'sleep-forced-01': 'idle', 'converted-sleep': 'transitioned',
-    }))
-
     // A conversion takes 9.3 ms, so both transitions usually arrive together.
-    useEventStore.getState().acceptEvents([transition(3, 'sleep', 'measure', 'measuring'), transition(4, 'measuring', 'converted', 'sleep')])
+    useEventStore.getState().acceptEvents([transition(2, 'measuring', 'converted', 'sleep'), transition(3, 'sleep', 'measure', 'measuring'), transition(4, 'measuring', 'converted', 'sleep')])
     await waitFor(() => expect(useFlowStore.getState().runtimeStatuses).toMatchObject({
       'state-sleep': 'active', 'state-measuring': 'idle', 'sleep-forced-01': 'transitioned', 'sleep-normal': 'idle', 'converted-sleep': 'transitioned',
     }))

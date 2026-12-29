@@ -54,15 +54,15 @@ describe('OverviewPage', () => {
     stubApi([loadedAdapter])
     renderRoute(<OverviewPage />)
 
-    const path = await screen.findByRole('region', { name: 'Live device path' })
-    expect(await within(path).findByText('SPI 0 / CUSE')).toBeInTheDocument()
-    expect(within(path).getByText('Loaded · Ready')).toBeInTheDocument()
+    const path = await screen.findByRole('region', { name: 'Live connections' })
+    expect(await within(path).findByText('SPI 0')).toBeInTheDocument()
+    expect(within(path).getByText('Running')).toBeInTheDocument()
     expect(within(path).getByText('SPI NOR')).toBeInTheDocument()
     expect(within(path).getByText('TX 9F / RX 20 BA 19')).toBeInTheDocument()
-    expect(path).not.toHaveTextContent(/not bound to an adapter/)
+    expect(path).not.toHaveTextContent(/without an adapter/)
 
     const scenario = screen.getByRole('region', { name: 'Scenario run' })
-    expect(within(scenario).getByText('jedec')).toBeInTheDocument()
+    expect(await within(scenario).findByText('JEDEC identification')).toBeInTheDocument()
     expect(await within(scenario).findByText('Queued')).toBeInTheDocument()
     expect(within(scenario).getByText('Step 1 of 2')).toBeInTheDocument()
 
@@ -70,10 +70,10 @@ describe('OverviewPage', () => {
     expect(within(recent).getByText('02.318')).toBeInTheDocument()
     expect(await within(recent).findByText('Read jedec id')).toBeInTheDocument()
 
-    expect(screen.getByRole('region', { name: 'Attention' })).toHaveTextContent('All host prerequisites available')
-    expect(screen.getByRole('link', { name: /Device$/ })).toHaveAttribute('href', '/devices?add=1')
-    expect(screen.queryByRole('region', { name: 'First run' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Open first run checklist/ })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Attention' })).toHaveTextContent('Linux connections ready')
+    expect(screen.getByRole('link', { name: 'Add device' })).toHaveAttribute('href', '/devices?add=1')
+    expect(screen.queryByRole('region', { name: 'Getting started' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Open Getting started/ })).toBeInTheDocument()
   })
 
   it('shows the first-run checklist when setup is incomplete and lets the user reopen after dismissal', async () => {
@@ -83,15 +83,18 @@ describe('OverviewPage', () => {
     stubApi([])
     renderRoute(<OverviewPage />)
 
-    const checklist = await screen.findByRole('region', { name: 'First run' })
-    expect(await within(checklist).findByText(/No adapters configured · prerequisites unknown/)).toBeInTheDocument()
-    expect(within(screen.getByRole('region', { name: 'Attention' })).getByText('Host prerequisites unknown')).toBeInTheDocument()
+    const checklist = await screen.findByRole('region', { name: 'Getting started' })
+    expect(within(checklist).getByRole('link', { name: /Connect a device/ })).toHaveAttribute('href', '/devices?add=1')
+    expect(within(checklist).getByRole('link', { name: /Run a test/ })).toHaveAttribute('href', '/scenarios')
+    await user.click(within(checklist).getByText('Linux setup checklist'))
+    expect(await within(checklist).findByText(/No adapters configured/)).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Attention' })).getByText('No Linux connections yet')).toBeInTheDocument()
 
-    await user.click(within(checklist).getByRole('button', { name: 'Dismiss first run checklist' }))
-    expect(screen.queryByRole('region', { name: 'First run' })).not.toBeInTheDocument()
+    await user.click(within(checklist).getByRole('button', { name: 'Dismiss Getting started' }))
+    expect(screen.queryByRole('region', { name: 'Getting started' })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /Open first run checklist/ }))
-    expect(await screen.findByRole('region', { name: 'First run' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Open Getting started/ }))
+    expect(await screen.findByRole('region', { name: 'Getting started' })).toBeInTheDocument()
   })
 
   it('names missing kernel modules with a copyable fix', async () => {
@@ -99,9 +102,9 @@ describe('OverviewPage', () => {
     renderRoute(<OverviewPage />)
 
     const attention = await screen.findByRole('region', { name: 'Attention' })
-    expect(await within(attention).findByText(/Kernel module missing: cuse/)).toBeInTheDocument()
+    expect(await within(attention).findByText(/SPI needs permission/)).toBeInTheDocument()
     expect(within(attention).getByText('sudo modprobe cuse')).toBeInTheDocument()
-    expect(within(screen.getByRole('region', { name: 'Live device path' })).getByText('Not loaded · needs authorization')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Live connections' })).getByText('Permission required')).toBeInTheDocument()
   })
 
   it('does not call the host ready when an adapter program is missing', async () => {
@@ -110,7 +113,7 @@ describe('OverviewPage', () => {
 
     const attention = await screen.findByRole('region', { name: 'Attention' })
     expect(await within(attention).findByText(/adapter program is not installed/)).toBeInTheDocument()
-    expect(within(attention).queryByText(/All host prerequisites available/)).not.toBeInTheDocument()
+    expect(within(attention).queryByText(/Linux connections ready/)).not.toBeInTheDocument()
     expect(within(attention).queryByText(/modprobe/)).not.toBeInTheDocument()
   })
 

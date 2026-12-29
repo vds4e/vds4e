@@ -2,7 +2,7 @@ import { Activity, Download, FileCode, FileSpreadsheet, ListTree, PanelLeft, Rot
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 
-import { useDevices } from '../../api/queries'
+import { useAdapters, useDevices } from '../../api/queries'
 import { AsyncState } from '../../components/AsyncState'
 import { PageHeader } from '../../components/PageHeader'
 import { Panel } from '../../components/Panel'
@@ -13,6 +13,7 @@ import { downloadFile } from '../../utils/download'
 import { formatVirtualTime } from '../../utils/format'
 import { CaptureControls } from '../transactions/CaptureControls'
 import { buildLiveTransactions } from '../transactions/transactionModel'
+import { i2cAddresses } from './busSignals'
 import { ChannelList } from './ChannelList'
 import { formatFrequency } from './frequency'
 import { PacketTable } from './PacketTable'
@@ -70,6 +71,7 @@ export function WaveformPage() {
   const initialDevice = searchParams.get('device') ?? 'all'
 
   const devices = useDevices()
+  const adapters = useAdapters()
   const connectionStatus = useEventStore((state) => state.connectionStatus)
   const events = useEventStore((state) => state.events)
   const lastEventId = useEventStore((state) => state.lastEventId)
@@ -116,8 +118,8 @@ export function WaveformPage() {
   ), [transactions, busFilter, deviceFilter, selectedTxnId])
 
   const { channels: rawChannels, allPackets, minTimeNs, maxTimeNs } = useMemo(
-    () => synthesizeWaveforms(filteredTransactions),
-    [filteredTransactions],
+    () => synthesizeWaveforms(filteredTransactions, i2cAddresses(adapters.data)),
+    [filteredTransactions, adapters.data],
   )
 
   const channels = useMemo(

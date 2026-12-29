@@ -37,6 +37,9 @@ button.adp-tree-binding:hover {  background: var(--bg-2); }
 .adp-tree-binding code {  color: var(--text-strong); font-size: var(--fs-xs); }
 .adp-tree-endpoint { color: var(--text-muted); font-family: var(--font-mono); font-size: var(--fs-xs); }
 .adp-tree-device { color: var(--text); }
+button.adp-tree-add { display: flex; gap: 4px; color: var(--text-faint); }
+button.adp-tree-add:hover, button.adp-tree-add:focus-visible { color: var(--accent-text); }
+.adp-attach:focus { outline: none; }
 .adp-tree-binding .dim {  color: var(--text-faint); }
 
 /* Not exposed to Linux: adapter unloaded */
@@ -62,7 +65,6 @@ button.adp-tree-binding:hover {  background: var(--bg-2); }
 .adp-inspector .inline-alert.warn svg { color: var(--warn); }
 .adp-inspector .inline-alert code { font-size: var(--fs-xs); }
 .adp-alert-text { display: flex; flex-direction: column; gap: 3px; }
-.adp-cmd { padding: 1px 6px; color: var(--text-strong); background: var(--bg-inset); border: 1px solid var(--border); border-radius: var(--radius-sm); user-select: all; }
 
 .adp-section { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .adp-section > .panel-section-title { display: flex; align-items: center; gap: 6px; padding: 0 0 2px; border-bottom: 1px solid var(--divider); }
@@ -106,10 +108,11 @@ button.adp-tree-binding:hover {  background: var(--bg-2); }
 /* ---------- Authorization dialog ---------- */
 .adp-auth-body { display: flex; flex-direction: column; gap: var(--space-3); }
 .adp-auth-body p code { font-size: var(--fs-xs); }
-.adp-auth-commands { border: 1px solid var(--border); border-radius: var(--radius); }
-.adp-auth-commands tbody tr:last-child td { border-bottom: 0; }
-.adp-auth-commands code { color: var(--text-strong); user-select: all; }
 
 @media (max-width: 960px) {
   .adp-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(160px, 40%) minmax(0, 1fr); }
 }
+.adp-advanced > summary { color: var(--accent-text); cursor: pointer; font-size: var(--fs-sm); }
+.adp-advanced[open] > summary { margin-bottom: var(--space-3); }
+.adp-fix { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.adp-fix code { user-select: all; color: var(--text-strong); }

@@ -1,0 +1,14 @@
+.scenario-library { padding: var(--space-4); }
+.scenario-filters, .scenario-library-row, .scenario-library-actions {
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2);
+}
+.scenario-filters { margin-bottom: var(--space-4); font-size: var(--fs-sm); }
+.scenario-filters input { flex: 1 1 220px; max-width: 340px; }
+.scenario-filters select { max-width: min(300px, 100%); }
+.scenario-library-row { padding: var(--space-3) var(--space-4); }
+.scenario-library-row + .scenario-library-row { border-top: 1px solid var(--divider); }
+.scenario-library-row:hover { background: var(--bg-inset); }
+.scenario-library-info { flex: 1 1 320px; overflow-wrap: anywhere; font-size: var(--fs-xs); }
+.scenario-library-info h3 { margin-bottom: var(--space-1); font-size: var(--fs-md); }
+.scenario-library-actions .button:last-child svg { color: var(--accent-text); }
+.scenario-library-row .inline-alert { flex-basis: 100%; overflow-wrap: anywhere; }

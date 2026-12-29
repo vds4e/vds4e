@@ -44,7 +44,7 @@ export function TransactionsPage() {
   const [busFilter, setBusFilter] = useState(() => searchParams.get('bus')?.toLowerCase() ?? 'all')
   const [hex, setHex] = useState('')
   const bytes = useMemo(() => parseByteFilter(hex), [hex])
-  const [deviceFilter, setDeviceFilter] = useState('all')
+  const [deviceFilter, setDeviceFilter] = useState(() => searchParams.get('device') || 'all')
   const [directionFilter, setDirectionFilter] = useState<DirectionFilter>('all')
   const [failuresOnly, setFailuresOnly] = useState(() => searchParams.get('result') === 'failed')
   const [pausedAtEventId, setPausedAtEventId] = useState<number | null>(null)
