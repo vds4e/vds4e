@@ -1,8 +1,8 @@
 //! HTTP endpoints for device inspection and register operations.
 
 use super::{
-    ApiError, ApiResult, ApiState, Arc, Deserialize, Device, DeviceSnapshot, DeviceTemplate,
-    EventDraft, EventPayload, Json, Path, Serialize, State, StatusCode, template_catalog,
+    ApiError, ApiResult, ApiState, Arc, Deserialize, DeviceSnapshot, DeviceTemplate, EventDraft,
+    EventPayload, Json, Path, Serialize, State, StatusCode, template_catalog,
 };
 
 #[derive(Serialize)]
@@ -40,7 +40,7 @@ pub(super) async fn device_templates(
 }
 
 /// The template a runtime device was created from.
-fn instance_template(state: &ApiState, id: &str) -> ApiResult<Arc<DeviceTemplate>> {
+pub(super) fn instance_template(state: &ApiState, id: &str) -> ApiResult<Arc<DeviceTemplate>> {
     state
         .device_instances
         .read()
@@ -50,25 +50,6 @@ fn instance_template(state: &ApiState, id: &str) -> ApiResult<Arc<DeviceTemplate
         .ok_or_else(|| {
             ApiError::not_found("device_not_found", format!("device '{id}' was not found"))
         })
-}
-
-pub(super) async fn device_flow(
-    State(state): State<ApiState>,
-    Path(id): Path<String>,
-) -> ApiResult<Json<serde_json::Value>> {
-    let mut flow = instance_template(&state, &id)?
-        .flow
-        .clone()
-        .ok_or_else(|| {
-            ApiError::not_found(
-                "device_flow_not_found",
-                format!("device '{id}' does not provide a packaged behavior flow"),
-            )
-        })?;
-    if let Some(device_id) = flow.pointer_mut("/metadata/behavior/device_id") {
-        *device_id = serde_json::Value::String(id);
-    }
-    Ok(Json(flow))
 }
 
 #[derive(Deserialize)]
@@ -112,36 +93,14 @@ pub(super) async fn create_device(
                 format!("device template '{}' was not found", request.template_id),
             )
         })?;
-    let mut model = template.model.clone();
-    model.device.id.clone_from(&request.device_id);
-    let bus = model.device.bus.clone();
-    let driver = model.device.model.clone();
-    let runtime = match (bus.as_str(), driver.as_str()) {
-        ("ethernet", _) => model
-            .into_ethernet_device()
-            .map(|device| Arc::new(device) as Arc<dyn Device>),
-        ("gpio", _) => model
-            .into_gpio_device()
-            .map(|device| Arc::new(device) as Arc<dyn Device>),
-        ("i2c", "at24c-eeprom") => model
-            .into_at24c_device_with_clock(Arc::clone(&state.clock))
-            .map(|device| Arc::new(device) as Arc<dyn Device>),
-        ("i2c", _) => model
-            .into_i2c_device_with_clock(Arc::clone(&state.clock))
-            .map(|device| Arc::new(device) as Arc<dyn Device>),
-        ("uart", _) => model
-            .into_uart_device()
-            .map(|device| Arc::new(device) as Arc<dyn Device>),
-        _ => model
-            .into_spi_device_with_clock(Arc::clone(&state.clock))
-            .map(|device| Arc::new(device) as Arc<dyn Device>),
-    };
-    let device: Arc<dyn Device> = runtime.map_err(|error| {
-        ApiError::bad_request(
-            "device_instance_create_failed",
-            format!("device instance could not be created: {error}"),
-        )
-    })?;
+    let device = template
+        .build(&request.device_id, &state.clock)
+        .map_err(|error| {
+            ApiError::bad_request(
+                "device_instance_create_failed",
+                format!("device instance could not be created: {error}"),
+            )
+        })?;
     let snapshot = DeviceDto {
         id: device.id().to_owned(),
         bus: device.bus_type().to_string(),
@@ -163,7 +122,7 @@ pub(super) async fn create_device(
     Ok((StatusCode::CREATED, Json(snapshot)))
 }
 
-fn valid_device_id(value: &str) -> bool {
+pub(super) fn valid_device_id(value: &str) -> bool {
     let mut characters = value.chars();
     let Some(first) = characters.next() else {
         return false;

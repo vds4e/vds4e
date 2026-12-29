@@ -7,7 +7,7 @@ import { defaultLayoutEngine } from '../layout/dagreLayout'
 import { runFlowLayout } from '../layout/layoutEngine'
 import { useFlowValidation } from '../hooks/useFlowValidation'
 import { useFlowStore } from '../store/flowStore'
-import type { FlowCanvasEdge, FlowCanvasNode, FlowLayoutDirection } from '../types/flow'
+import type { FlowCanvasEdge, FlowCanvasNode, FlowLayoutDirection, ValidationIssue } from '../types/flow'
 import { FlowCanvas } from './FlowCanvas'
 import { FlowStatusBar } from './FlowStatusBar'
 import { flowDocumentName } from './flowLabels'
@@ -25,6 +25,8 @@ interface FlowWorkspaceProps {
   notice?: ReactNode
   /** Document-level properties shown in the inspector when nothing is selected. */
   documentInspector?: ReactNode
+  /** Problems to show when the editor checks more than the generic flow rules. */
+  issues?: ValidationIssue[]
   onSave: () => void
   onExport: () => void
   onImport: (file: File) => void
@@ -48,13 +50,14 @@ function clamp(value: number, size: WorkspaceSize) {
   return Math.min(limits[size].max, Math.max(limits[size].min, value))
 }
 
-function WorkspaceBody({ context, notice, documentInspector, onSave, onExport, onImport, toolbarActions, validationTabs }: FlowWorkspaceProps) {
+function WorkspaceBody({ context, notice, documentInspector, issues: editorIssues, onSave, onExport, onImport, toolbarActions, validationTabs }: FlowWorkspaceProps) {
   const document = useFlowStore((state) => state.document)
   const density = useFlowStore((state) => state.density)
   const replaceNodePositions = useFlowStore((state) => state.replaceNodePositions)
   const inspectorVisible = useFlowStore((state) => state.inspectorVisible)
   const validationVisible = useFlowStore((state) => state.validationVisible)
-  const issues = useFlowValidation(document)
+  const flowIssues = useFlowValidation(document)
+  const issues = editorIssues ?? flowIssues
   const instance = useReactFlow<FlowCanvasNode, FlowCanvasEdge>()
   const workspaceRef = useRef<HTMLElement>(null)
   const [canvasFocused, setCanvasFocused] = useState(false)
@@ -118,7 +121,7 @@ function WorkspaceBody({ context, notice, documentInspector, onSave, onExport, o
         <FlowDocumentState />
       </PageHeader>
       {notice}
-      <div className="page-body fill flush flow-body">
+      <div className="page-body fill flow-body">
         <section
           aria-label={`${flowDocumentName(document.flow.kind)} editor`}
           className={`flow-workspace density-${density}${inspectorVisible ? '' : ' inspector-collapsed'}${validationVisible ? '' : ' validation-collapsed'}`}

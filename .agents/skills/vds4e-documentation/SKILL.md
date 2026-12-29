@@ -39,4 +39,4 @@ The obligations are in [CONTRIBUTING](../../../CONTRIBUTING.md#documentation-exp
 
 ## Isolated workbench for screenshots and visual checks
 
-A plain `vds-server` restores the user's adapters, may ask for authorization and writes to `~/.vds4e`. Set `HOME`, `VDS4E_ADAPTER_STATE` and `VDS4E_DEVICE_STORE` to scratch paths, and use a scratch `unix_socket` and a free `control_address`. `VDS4E_WEB_ROOT` is `build/web`; `apps/vds-web/dist` may hold an old build. Start a packaged scenario to get traffic.
+A plain `vds-server` restores the user's adapters, may ask for authorization and writes to `~/.vds4e`. Set `HOME`, `VDS4E_ADAPTER_STATE`, `VDS4E_FLOW_STATE` and `VDS4E_DEVICE_STORE` to scratch paths, and use a scratch `unix_socket` and a free `control_address`. `VDS4E_WEB_ROOT` is `build/web`; `apps/vds-web/dist` may hold an old build. Start a packaged scenario to get traffic.

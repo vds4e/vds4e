@@ -60,17 +60,7 @@ pub fn load_registry_with_clock(
     for package in config.resolved_device_packages()? {
         let model = load_package_runtime_model(&package)?;
         validate_device_package_model(&package, &model).map_err(ServerError::PackageContract)?;
-        let device: Arc<dyn vds_core::device::Device> = match model.device.bus.as_str() {
-            "ethernet" => Arc::new(model.into_ethernet_device()?),
-            "gpio" => Arc::new(model.into_gpio_device()?),
-            "i2c" if model.device.model == "at24c-eeprom" => {
-                Arc::new(model.into_at24c_device_with_clock(Arc::clone(&clock))?)
-            }
-            "i2c" => Arc::new(model.into_i2c_device_with_clock(Arc::clone(&clock))?),
-            "uart" => Arc::new(model.into_uart_device()?),
-            _ => Arc::new(model.into_spi_device_with_clock(Arc::clone(&clock))?),
-        };
-        registry.register(device)?;
+        registry.register(build_device(model, &clock)?)?;
     }
     if let Some(path) = &config.topology {
         let topology = vds_core::topology::Topology::load(path)?;
@@ -78,6 +68,23 @@ pub fn load_registry_with_clock(
     }
     drop(clock);
     Ok(registry)
+}
+
+/// Creates the runtime device for a model's bus and driver.
+pub(crate) fn build_device(
+    model: DeviceModel,
+    clock: &Arc<dyn SimulatorClock>,
+) -> Result<Arc<dyn vds_core::device::Device>, ModelError> {
+    Ok(match model.device.bus.as_str() {
+        "ethernet" => Arc::new(model.into_ethernet_device()?),
+        "gpio" => Arc::new(model.into_gpio_device()?),
+        "i2c" if model.device.model == "at24c-eeprom" => {
+            Arc::new(model.into_at24c_device_with_clock(Arc::clone(clock))?)
+        }
+        "i2c" => Arc::new(model.into_i2c_device_with_clock(Arc::clone(clock))?),
+        "uart" => Arc::new(model.into_uart_device()?),
+        _ => Arc::new(model.into_spi_device_with_clock(Arc::clone(clock))?),
+    })
 }
 
 /// Coverage targets for the devices [`load_registry_with_clock`] creates from

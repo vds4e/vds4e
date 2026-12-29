@@ -378,6 +378,20 @@ produces:
 }
 ```
 
+## Run an edited flow
+
+**Save** in the editor keeps a flow in the browser; the device does not change.
+**Apply to device** saves it, sends it to the server and restarts the device with
+it. Registers, state and faults return to their reset values; loaded adapters keep
+their device nodes. An invalid flow is refused and the device keeps running.
+
+The server stores the flow in `~/.vds4e/flows/<device-id>.json` and runs it again
+after a restart. Flows of devices created at runtime are not stored. The package
+stays unchanged, and scenario runs and `vds-cli` always use the packaged flow.
+
+**Restore packaged** drops the applied flow. To make an edit part of the package,
+export it and replace the file that `spec.authoring.behavior_flow` names.
+
 ## Community authoring workflow
 
 1. Start from
@@ -389,7 +403,7 @@ produces:
 5. Connect states with `device_behavior.transition` edges.
 6. Open the flow in the Device Behavior Editor and run **Validate**.
 7. Use **Compile** to inspect the generated runtime fragment.
-8. Test reset, state transitions, and register side effects against the device
+8. Use **Apply to device** and test reset, state transitions, and register side effects against the device
    package fixtures before contributing the model.
 
 For the surrounding device-package layout and schemas, see the

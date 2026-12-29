@@ -40,7 +40,9 @@ for the environment.
 | GET | `/devices/{id}` | inspect one runtime device |
 | GET | `/device-models` | list loaded device templates |
 | GET | `/devices/{id}/commands` | list declared commands for the device model |
-| GET | `/devices/{id}/flow` | return the packaged behavior flow, when present |
+| GET | `/devices/{id}/flow` | return the behavior flow the device runs, when present; `metadata.applied` marks an applied one |
+| PUT | `/devices/{id}/flow` | validate a behavior flow, store it and restart the device with it |
+| DELETE | `/devices/{id}/flow` | drop the applied flow and restart the device with its packaged one |
 | GET | `/devices/{id}/registers` | list register metadata and current values |
 | POST | `/devices/{id}/registers/{address}` | write a register through the control plane |
 | GET | `/devices/{id}/state` | inspect current state-machine state |

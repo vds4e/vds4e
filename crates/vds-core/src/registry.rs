@@ -64,6 +64,24 @@ impl DeviceRegistry {
         Ok(())
     }
 
+    /// Swaps a registered device for another one with the same identifier.
+    ///
+    /// # Errors
+    /// Returns an error when no such device exists or signal propagation fails.
+    pub fn replace(&self, device: Arc<dyn Device>) -> Result<(), DeviceError> {
+        let id = device.id().to_owned();
+        match self
+            .devices
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get_mut(&id)
+        {
+            Some(current) => *current = device,
+            None => return Err(DeviceError::NotFound(id)),
+        }
+        self.after_transaction(Ok(()))
+    }
+
     /// Validates a topology against the registered devices and activates
     /// signal routing. Current signal levels are propagated immediately.
     ///
@@ -433,6 +451,42 @@ mod tests {
         ) -> Result<DeviceTransfer, DeviceError> {
             self.transfer(request)
         }
+    }
+
+    #[test]
+    fn replaces_only_a_registered_device() {
+        struct SilentDevice;
+        impl Device for SilentDevice {
+            fn id(&self) -> &'static str {
+                "echo"
+            }
+            fn bus_type(&self) -> BusType {
+                BusType::Spi
+            }
+            fn transfer(&self, _request: &[u8]) -> Result<DeviceTransfer, DeviceError> {
+                Ok(DeviceTransfer::response(Vec::new()))
+            }
+            fn transfer_spi(
+                &self,
+                request: &[u8],
+                _rx_length: usize,
+                _wire: crate::device::SpiWireConfig,
+            ) -> Result<DeviceTransfer, DeviceError> {
+                self.transfer(request)
+            }
+        }
+
+        let registry = DeviceRegistry::new();
+        assert!(matches!(
+            registry.replace(Arc::new(EchoDevice)),
+            Err(DeviceError::NotFound(id)) if id == "echo"
+        ));
+        registry.register(Arc::new(EchoDevice)).unwrap();
+        registry.replace(Arc::new(SilentDevice)).unwrap();
+
+        assert_eq!(registry.len(), 1);
+        let response = registry.device("echo").unwrap().transfer(&[0x9f]).unwrap();
+        assert!(response.response.is_empty());
     }
 
     #[test]

@@ -124,6 +124,14 @@ export const api = {
   deviceCommands: (id: string) =>
     request<DeviceCommand[]>(`/devices/${encodeURIComponent(id)}/commands`),
   deviceFlow: (id: string) => request<FlowDocument>(`/devices/${encodeURIComponent(id)}/flow`),
+  applyDeviceFlow: ({ deviceId, flow }: { deviceId: string; flow: FlowDocument }) =>
+    request<void>(`/devices/${encodeURIComponent(deviceId)}/flow`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(flow),
+    }),
+  removeAppliedFlow: (id: string) =>
+    request<void>(`/devices/${encodeURIComponent(id)}/flow`, { method: 'DELETE' }),
   registers: (id: string) =>
     request<DeviceRegister[]>(`/devices/${encodeURIComponent(id)}/registers`),
   writeRegister: ({ deviceId, address, value }: WriteDeviceRegisterInput) =>

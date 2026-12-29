@@ -19,9 +19,11 @@ use adapter_routes::{
 };
 mod devices;
 use devices::{
-    create_device, device, device_commands, device_flow, device_state, device_templates, devices,
-    registers, reset_device, write_register,
+    create_device, device, device_commands, device_state, device_templates, devices, registers,
+    reset_device, write_register,
 };
+mod flows;
+use flows::{apply_device_flow, device_flow, remove_applied_flow};
 mod scenarios;
 use scenarios::{cancel_run, run, run_result, run_result_junit, run_scenario, scenario, scenarios};
 mod faults;
@@ -59,7 +61,7 @@ use vds_core::{
     device_package::DevicePackage,
     registry::{DeviceRegistry, DeviceSnapshot},
 };
-use vds_device_model::DeviceModel;
+use vds_device_model::{DeviceModel, ModelError};
 use vds_events::{EventBus, EventDraft, EventPayload};
 use vds_scenario::{JUnitReportMetadata, ScenarioDocument, ScenarioResult, to_junit_xml};
 
@@ -84,6 +86,8 @@ pub struct ApiState {
     /// Keeps a package from being removed while a device is created from it.
     package_lock: Arc<std::sync::Mutex<()>>,
     packages: Arc<PackageEnvironment>,
+    /// Where applied behavior flows are kept; `None` keeps them in memory only.
+    applied_flows: Option<flows::AppliedFlows>,
     clock: Arc<dyn SimulatorClock>,
     host_telemetry: Arc<std::sync::Mutex<host_telemetry::HostTelemetrySampler>>,
     web_root: Option<PathBuf>,
@@ -101,6 +105,8 @@ impl ApiState {
             AdapterManager::system(&state.config)
                 .map_err(|error| format!("adapter state: {error}"))?,
         );
+        state.applied_flows = flows::AppliedFlows::from_environment();
+        flows::restore_applied_flows(&state);
         Ok(state)
     }
 
@@ -150,6 +156,7 @@ impl ApiState {
             configured_templates: Arc::new(templates),
             package_lock: Arc::default(),
             packages: Arc::new(PackageEnvironment::default()),
+            applied_flows: None,
             clock,
             host_telemetry: Arc::new(std::sync::Mutex::new(
                 host_telemetry::HostTelemetrySampler::new(),
@@ -200,7 +207,12 @@ pub fn router(state: ApiState) -> Router {
         )
         .route("/api/v1/devices/{id}", get(device))
         .route("/api/v1/devices/{id}/commands", get(device_commands))
-        .route("/api/v1/devices/{id}/flow", get(device_flow))
+        .route(
+            "/api/v1/devices/{id}/flow",
+            get(device_flow)
+                .put(apply_device_flow)
+                .delete(remove_applied_flow),
+        )
         .route("/api/v1/devices/{id}/registers", get(registers))
         .route(
             "/api/v1/devices/{id}/registers/{address}",

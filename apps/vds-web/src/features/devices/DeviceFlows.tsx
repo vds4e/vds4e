@@ -6,7 +6,7 @@ import { useDeviceFlow } from '../../api/queries'
 import { AsyncState } from '../../components/AsyncState'
 import { Panel } from '../../components/Panel'
 import { localFlowRepository } from '../flows/serialization/localFlowRepository'
-import { behaviorSettings } from './behavior/types/deviceBehaviorFlow'
+import { behaviorSettings, isAppliedFlow } from './behavior/types/deviceBehaviorFlow'
 import './behavior/registry/deviceBehaviorRegistry'
 
 export function DeviceFlows({ deviceId }: { deviceId: string }) {
@@ -30,6 +30,9 @@ export function DeviceFlows({ deviceId }: { deviceId: string }) {
     : null)
   const flowDocument = localFlow ? localFlowRepository.load(localFlow.id) : packagedFlow.data
 
+  const runningFlow = packagedFlow.data
+    ? `${isAppliedFlow(packagedFlow.data) ? 'applied flow' : 'device package'} · r${packagedFlow.data.flow.revision}`
+    : 'no flow'
   const loadError = !item && packagedFlow.error && !(packagedFlow.error instanceof ApiError && packagedFlow.error.status === 404)
     ? packagedFlow.error
     : undefined
@@ -59,7 +62,8 @@ export function DeviceFlows({ deviceId }: { deviceId: string }) {
       {item && (
         <dl className="kv-grid dv-flows-grid">
           <div><dt>Model</dt><dd><strong>{item.name}</strong></dd></div>
-          <div><dt>Source</dt><dd><span className={`chip${item.source === 'local' ? ' dv-chip-draft' : ''}`}>{item.source === 'local' ? 'local draft' : 'device package'}</span></dd></div>
+          <div><dt>Source</dt><dd><span className={`chip${item.source === 'local' ? ' dv-chip-draft' : ''}`}>{item.source === 'local' ? 'local draft' : isAppliedFlow(packagedFlow.data) ? 'applied flow' : 'device package'}</span></dd></div>
+          <div><dt>Running</dt><dd className="mono">{runningFlow}</dd></div>
           <div><dt>Flow ID</dt><dd className="mono">{item.id}</dd></div>
           <div><dt>Revision</dt><dd className="mono">r{item.revision}</dd></div>
           <div><dt>Graph</dt><dd className="mono">{flowDocument ? `${flowDocument.nodes.length} nodes · ${flowDocument.edges.length} edges` : '—'}</dd></div>

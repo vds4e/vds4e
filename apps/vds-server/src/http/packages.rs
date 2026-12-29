@@ -85,7 +85,12 @@ fn image_url(id: &str) -> String {
 /// What runtime devices are created from.
 pub(super) struct DeviceTemplate {
     pub(super) model: DeviceModel,
+    /// The behavior flow the model runs.
     pub(super) flow: Option<serde_json::Value>,
+    /// Whether `flow` was applied by the user instead of packaged.
+    pub(super) flow_applied: bool,
+    /// Package directory; file nodes of a flow are resolved below it.
+    root: PathBuf,
     image: Option<(PathBuf, &'static str)>,
 }
 
@@ -117,7 +122,34 @@ impl DeviceTemplate {
             image: package_image(package),
             model,
             flow,
+            flow_applied: false,
+            root: package.root().to_path_buf(),
         })
+    }
+
+    /// The same device running another behavior flow.
+    pub(super) fn with_flow(&self, flow: serde_json::Value) -> Result<Self, ModelError> {
+        let mut model = self.model.clone();
+        // JSON is YAML; the compiler reads one format.
+        model.apply_behavior_flow(&flow.to_string(), &self.root)?;
+        Ok(Self {
+            image: self.image.clone(),
+            model,
+            flow: Some(flow),
+            flow_applied: true,
+            root: self.root.clone(),
+        })
+    }
+
+    /// Creates a runtime device with this template's model and flow.
+    pub(super) fn build(
+        &self,
+        device_id: &str,
+        clock: &Arc<dyn SimulatorClock>,
+    ) -> Result<Arc<dyn Device>, ModelError> {
+        let mut model = self.model.clone();
+        device_id.clone_into(&mut model.device.id);
+        crate::build_device(model, clock)
     }
 
     /// Also the package ID: validation requires the two to match.

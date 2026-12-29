@@ -135,6 +135,11 @@ export interface BehaviorCompileResult {
   transitionEdgeMap: Record<string, string>
 }
 
+/** Whether the server runs this flow in place of the packaged one. */
+export function isAppliedFlow(document: FlowDocument | undefined): boolean {
+  return document?.metadata.applied === true
+}
+
 export function behaviorSettings(document: FlowDocument): BehaviorSettings {
   const raw = document.metadata.behavior
   const value = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}

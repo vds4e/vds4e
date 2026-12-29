@@ -6,6 +6,7 @@ import { useFlowStore } from '../../../flows/store/flowStore'
 import { compileDeviceBehaviorFlow } from '../compiler/compileDeviceBehaviorFlow'
 import { useBehaviorRuntimeSync } from '../runtime/useBehaviorRuntimeSync'
 import { behaviorSettings, type BehaviorCompileResult } from '../types/deviceBehaviorFlow'
+import { validateBehaviorFlow } from '../validation/behaviorFlowValidator'
 import { BehaviorDocumentInspector } from './BehaviorDocumentInspector'
 import { BehaviorTestPanel } from './BehaviorTestPanel'
 import { BehaviorToolbar } from './BehaviorToolbar'
@@ -18,9 +19,13 @@ interface DeviceBehaviorEditorProps {
   onExport: () => void
   onImport: (file: File) => void
   onNotice: (message: string, error?: boolean) => void
+  onApply: () => void
+  onRestore?: () => void
+  canApply: boolean
+  applying: boolean
 }
 
-export function DeviceBehaviorEditor({ context, notice, onSave, onExport, onImport, onNotice }: DeviceBehaviorEditorProps) {
+export function DeviceBehaviorEditor({ context, notice, onSave, onExport, onImport, onNotice, onApply, onRestore, canApply, applying }: DeviceBehaviorEditorProps) {
   const document = useFlowStore((state) => state.document)
   const devices = useDevices()
   const settings = behaviorSettings(document)
@@ -28,6 +33,10 @@ export function DeviceBehaviorEditor({ context, notice, onSave, onExport, onImpo
   const [compileResult, setCompileResult] = useState<BehaviorCompileResult | null>(null)
   const [outputTab, setOutputTab] = useState('validate')
   const [testOpen, setTestOpen] = useState(false)
+  const issues = useMemo(
+    () => validateBehaviorFlow(document, { devices: devices.data, registers: registers.data }),
+    [devices.data, document, registers.data],
+  )
   const compile = () => compileDeviceBehaviorFlow(useFlowStore.getState().document, { devices: devices.data, registers: registers.data })
   const testResult = useMemo(
     () => testOpen ? compileDeviceBehaviorFlow(document, { devices: devices.data, registers: registers.data }) : null,
@@ -41,8 +50,11 @@ export function DeviceBehaviorEditor({ context, notice, onSave, onExport, onImpo
   const validate = () => {
     const result = compile()
     showPanel('validate')
-    onNotice(result.errors.length ? `${result.errors.length} blocking behavior error(s).` : `Valid behavior${result.warnings.length ? ` with ${result.warnings.length} warning(s)` : ''}.`, result.errors.length > 0)
+    onNotice(result.errors.length ? `${result.errors[0].message}${result.errors.length > 1 ? ` (+${result.errors.length - 1} more under Problems)` : ''}` : `Valid behavior${result.warnings.length ? ` with ${result.warnings.length} warning(s)` : ''}.`, result.errors.length > 0)
     return result
+  }
+  const apply = () => {
+    if (validate().errors.length === 0) onApply()
   }
   const showCompile = () => {
     setCompileResult(compile())
@@ -63,11 +75,12 @@ export function DeviceBehaviorEditor({ context, notice, onSave, onExport, onImpo
     <FlowWorkspace
       context={context}
       documentInspector={<BehaviorDocumentInspector />}
+      issues={issues}
       notice={notice}
       onExport={onExport}
       onImport={onImport}
       onSave={onSave}
-      toolbarActions={<BehaviorToolbar onPreview={showCompile} onTest={() => (testOpen ? stopTest() : startTest())} onValidate={validate} testing={testOpen} />}
+      toolbarActions={<BehaviorToolbar applying={applying} canApply={canApply} onApply={apply} onPreview={showCompile} onRestore={onRestore} onTest={() => (testOpen ? stopTest() : startTest())} onValidate={validate} testing={testOpen} />}
       validationTabs={{
         activeTab: outputTab,
         onTabChange: setOutputTab,

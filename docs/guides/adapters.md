@@ -35,6 +35,7 @@ bindings. A device can be bound to only one adapter.
 | --- | --- |
 | `VDS4E_ADAPTER_AUTH` | `sudo` uses a cached `sudo` credential; otherwise `pkexec` prompts |
 | `VDS4E_ADAPTER_STATE` | adapter state file (default `~/.vds4e/adapters.json`) |
+| `VDS4E_FLOW_STATE` | directory of [applied behavior flows](../device-models/device-behavior-flow-reference.md#run-an-edited-flow) (default `~/.vds4e/flows`) |
 | `VDS4E_SPI_CUSE_EXECUTABLE` | SPI helper path |
 | `VDS4E_I2C_CUSE_EXECUTABLE` | I2C helper path |
 | `VDS4E_GPIO_SIM_EXECUTABLE` | GPIO helper path |

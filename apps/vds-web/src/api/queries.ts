@@ -121,6 +121,27 @@ export function useDeviceFlow(id: string | undefined) {
   })
 }
 
+/** Both restart the device, so everything known about it is stale afterwards. */
+function useDeviceRestart<T>(mutationFn: (input: T) => Promise<void>) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn,
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.devices }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.faults }),
+      ]),
+  })
+}
+
+export function useApplyDeviceFlow() {
+  return useDeviceRestart(api.applyDeviceFlow)
+}
+
+export function useRemoveAppliedFlow() {
+  return useDeviceRestart(api.removeAppliedFlow)
+}
+
 export function useDeviceCommands(id: string | undefined) {
   return useQuery({
     queryKey: queryKeys.deviceCommands(id ?? ''),
