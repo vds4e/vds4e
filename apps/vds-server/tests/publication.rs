@@ -24,27 +24,24 @@ fn workflow(name: &str) -> serde_yaml::Value {
     serde_yaml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
-/// A release created with `GITHUB_TOKEN` does not start `on: release`
-/// workflows, so the release workflow has to call publication itself.
+/// Package publication is experimental: it is started on its own, and its
+/// failure must not fail a Debian release.
 #[test]
-fn release_workflow_publishes_device_packages() {
+fn device_packages_are_published_separately_from_the_release() {
     let publish = workflow("publish-device-packages.yml");
-    let triggers = &publish["on"];
-    assert!(triggers.get("workflow_call").is_some(), "not reusable");
-    assert!(triggers.get("workflow_dispatch").is_some());
+    assert!(publish["on"].get("workflow_dispatch").is_some());
+    assert_eq!(
+        publish["jobs"]["publish-packages"]["permissions"]["packages"],
+        "write"
+    );
 
     let release = workflow("release.yml");
-    let jobs = release["jobs"].as_mapping().unwrap();
-    let caller = jobs
-        .values()
-        .find(|job| job["uses"] == "./.github/workflows/publish-device-packages.yml")
-        .expect("release.yml does not call the publish workflow");
-    assert_eq!(caller["needs"], "debian-amd64");
-    assert_eq!(caller["permissions"]["packages"], "write");
-    assert_eq!(caller["permissions"]["contents"], "read");
-    // Only the calling job may write packages.
     assert!(release["permissions"].get("packages").is_none());
     assert!(release["permissions"]["contents"] != "write");
+    for job in release["jobs"].as_mapping().unwrap().values() {
+        assert!(job["permissions"].get("packages").is_none());
+        assert!(job.get("uses").is_none(), "a job calls another workflow");
+    }
 
     let steps = publish["jobs"]["publish-packages"]["steps"]
         .as_sequence()

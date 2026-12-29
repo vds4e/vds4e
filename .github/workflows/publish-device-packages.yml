@@ -1,10 +1,9 @@
 name: Publish Device Packages to GHCR
 
 on:
+  # Automated releases raise no `release` event (they use GITHUB_TOKEN), so after
+  # one of those this workflow is started by hand.
   workflow_dispatch:
-  # Called by release.yml: a release created with GITHUB_TOKEN raises no
-  # `release` event. The trigger below covers releases published by a person.
-  workflow_call:
   release:
     types: [published]
 

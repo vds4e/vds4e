@@ -69,13 +69,18 @@ vds4e_X.Y.Z_amd64.deb.sha256
 
 ## Device packages
 
-After the Debian release succeeds, the workflow publishes every package in
-`device-models/examples` to GHCR with `scripts/publish-all-packages.sh`. It can
-also be started by hand from the *Publish Device Packages to GHCR* workflow.
-Rerunning is safe: an identical version is skipped, and a version whose files
-changed fails. In that case raise the version in the package manifest and in
-the server catalog. New GHCR packages start private and must be made public
-once.
+Publishing the packages in `device-models/examples` to GHCR is experimental and
+separate from the Debian release. Start the *Publish Device Packages to GHCR*
+workflow by hand; it runs `scripts/publish-all-packages.sh`. Rerunning is safe:
+an identical version is skipped, and a version whose files changed fails. In
+that case raise the version in the package manifest and in the server catalog.
+
+New GHCR packages start private and must be made public once. The workflow
+token can only write to a package that is linked to this repository or grants
+it access. If the push reports "denied write access" for a package that already
+exists, an organization owner opens the package settings and adds this
+repository with the *Write* role under *Manage Actions access*, or sets the
+`VDS_REGISTRY_TOKEN` repository secret to a token with `write:packages`.
 
 ## Local package build
 

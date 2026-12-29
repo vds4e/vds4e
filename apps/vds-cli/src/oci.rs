@@ -473,6 +473,29 @@ fn same_files(left: &Path, right: &Path) -> std::io::Result<bool> {
     Ok(true)
 }
 
+fn package_annotations(config: &DevicePackageConfig) -> HashMap<String, String> {
+    let mut annotations = HashMap::new();
+    annotations.insert(
+        "org.opencontainers.image.title".to_owned(),
+        format!("{}-{}.tar.gz", config.id, config.version),
+    );
+    annotations.insert(
+        "org.opencontainers.image.version".to_owned(),
+        config.version.clone(),
+    );
+    annotations.insert("dev.vds4e.package.id".to_owned(), config.id.clone());
+    annotations.insert("dev.vds4e.package.bus".to_owned(), config.bus.clone());
+    let source_repo = std::env::var("GITHUB_REPOSITORY")
+        .ok()
+        .filter(|repo| !repo.trim().is_empty())
+        .map_or_else(
+            || "https://github.com/vds4e/vds4e".to_owned(),
+            |repo| format!("https://github.com/{}", repo.trim()),
+        );
+    annotations.insert("org.opencontainers.image.source".to_owned(), source_repo);
+    annotations
+}
+
 /// Pushes a device package (either as directory or .tar.gz archive) to an OCI registry.
 /// A tag that already holds the same files is left as it is.
 ///
@@ -554,26 +577,7 @@ pub fn push_device_package(
         bearer_token.as_deref(),
     )?;
     // Create OCI Manifest
-    let mut annotations = HashMap::new();
-    annotations.insert(
-        "org.opencontainers.image.title".to_owned(),
-        format!("{}-{}.tar.gz", config.id, config.version),
-    );
-    annotations.insert(
-        "org.opencontainers.image.version".to_owned(),
-        config.version.clone(),
-    );
-    annotations.insert("dev.vds4e.package.id".to_owned(), config.id.clone());
-    annotations.insert("dev.vds4e.package.bus".to_owned(), config.bus.clone());
-    let source_repo = std::env::var("GITHUB_REPOSITORY")
-        .ok()
-        .filter(|repo| !repo.trim().is_empty())
-        .map_or_else(
-            || "https://github.com/vds4e/vds4e".to_owned(),
-            |repo| format!("https://github.com/{}", repo.trim()),
-        );
-    annotations.insert("org.opencontainers.image.source".to_owned(), source_repo);
-
+    let annotations = package_annotations(&config);
     let oci_manifest = OciManifest {
         schema_version: 2,
         media_type: OCI_MANIFEST_MEDIA_TYPE.to_owned(),
@@ -647,6 +651,19 @@ fn upload_blob(
         .args(["-X", "POST", "-H", "Content-Length: 0"]);
     let response = request(&mut cmd, &format!("{blobs}/uploads/"), credential.as_ref())
         .map_err(|err| format!("failed to initiate blob upload: {err}"))?;
+    if matches!(response.status, 401 | 403) {
+        return Err(format!(
+            "{} denied write access to {} (HTTP {}); the token needs write access to this \
+             package, also when the package already exists as a private one",
+            target.registry, target.repository, response.status
+        ));
+    }
+    if !(200..300).contains(&response.status) {
+        return Err(format!(
+            "failed to initiate blob upload: {}",
+            response.excerpt()
+        ));
+    }
     let header_text = String::from_utf8_lossy(&response.body);
     let location = header_text
         .lines()
@@ -799,38 +816,43 @@ pub fn install_device_package(
         Path::to_path_buf,
     );
     if target_config.exists() {
-        let config_str = fs::read_to_string(&target_config)
-            .map_err(|err| format!("failed to read config '{}': {err}", target_config.display()))?;
-
-        let relative_path = base_dir.display().to_string();
-        if !config_str.contains(&relative_path) {
-            let mut lines: Vec<String> = config_str.lines().map(str::to_owned).collect();
-            let mut insert_index = None;
-            for (idx, line) in lines.iter().enumerate() {
-                if line.trim().starts_with("device_packages:") {
-                    insert_index = Some(idx + 1);
-                    break;
-                }
-            }
-
-            if let Some(idx) = insert_index {
-                lines.insert(idx, format!("  - \"{relative_path}\""));
-                fs::write(&target_config, lines.join("\n") + "\n").map_err(|err| {
-                    format!(
-                        "failed to update config '{}': {err}",
-                        target_config.display()
-                    )
-                })?;
-                println!(
-                    "registered '{}' in {}",
-                    relative_path,
-                    target_config.display()
-                );
-            }
-        }
+        register_package(&target_config, &base_dir.display().to_string())?;
     }
 
     Ok(installed)
+}
+
+/// Adds the package to the `device_packages` block list of a server configuration,
+/// or says what to add when the file has no such list.
+fn register_package(config: &Path, package: &str) -> Result<(), String> {
+    let text = fs::read_to_string(config)
+        .map_err(|err| format!("failed to read config '{}': {err}", config.display()))?;
+    let entry = |line: &str| {
+        line.trim()
+            .strip_prefix("- ")
+            .map(|value| value.trim().trim_matches(['"', '\'']).to_owned())
+    };
+    if text.lines().filter_map(entry).any(|value| value == package) {
+        println!("'{package}' is already registered in {}", config.display());
+        return Ok(());
+    }
+    let mut lines: Vec<&str> = text.lines().collect();
+    let item = format!("  - \"{package}\"");
+    let Some(list) = lines
+        .iter()
+        .position(|line| line.trim_end() == "device_packages:")
+    else {
+        println!(
+            "not registered: add \"{package}\" to device_packages in {}",
+            config.display()
+        );
+        return Ok(());
+    };
+    lines.insert(list + 1, &item);
+    fs::write(config, lines.join("\n") + "\n")
+        .map_err(|err| format!("failed to update config '{}': {err}", config.display()))?;
+    println!("registered '{package}' in {}", config.display());
+    Ok(())
 }
 
 /// Summary information for a published package on GitHub Container Registry.
@@ -863,14 +885,10 @@ pub fn list_packages(owner: &str, token: Option<&str>) -> Result<Vec<RegistryPac
     let mut response = query(format!(
         "https://api.github.com/users/{owner}/packages?package_type=container"
     ))?;
-    // The authenticated user's own packages, then an organization's.
-    for url in [
-        "https://api.github.com/user/packages?package_type=container".to_owned(),
-        format!("https://api.github.com/orgs/{owner}/packages?package_type=container"),
-    ] {
-        if response.status != 200 {
-            response = query(url)?;
-        }
+    if response.status != 200 {
+        response = query(format!(
+            "https://api.github.com/orgs/{owner}/packages?package_type=container"
+        ))?;
     }
     if response.status != 200 {
         return Err(format!(
@@ -894,7 +912,7 @@ pub fn list_packages(owner: &str, token: Option<&str>) -> Result<Vec<RegistryPac
         println!("{:<32} {:<50}", "PACKAGE", "IMAGE");
         println!("{:-<32} {:-<50}", "", "");
         for pkg in &vds_packages {
-            let image_ref = format!("ghcr.io/{owner}/{}:latest", pkg.name);
+            let image_ref = format!("ghcr.io/{owner}/{}", pkg.name);
             println!("{:<32} {:<50}", pkg.name, image_ref);
         }
     }
@@ -1117,6 +1135,8 @@ mod tests {
             } else {
                 (404, "", Vec::new())
             }
+        } else if method == "POST" && path.starts_with("/v2/read-only/") {
+            (403, "", Vec::new())
         } else if method == "POST" {
             (202, "Location: /v2/upload/1\r\n", Vec::new())
         } else if method == "PUT" && path.contains("/manifests/") {
@@ -1196,6 +1216,43 @@ mod tests {
             log.iter()
                 .all(|(.., authorization)| authorization.is_none())
         );
+    }
+
+    #[test]
+    fn registering_a_package_keeps_the_configuration_valid() {
+        let scratch = Scratch::new().expect("scratch");
+        let config = scratch.0.join("vds-server.yaml");
+        let register = |text: &str| {
+            fs::write(&config, text).expect("write");
+            register_package(&config, "models/foo").expect("register");
+            fs::read_to_string(&config).expect("read")
+        };
+        // A longer name is another package.
+        assert_eq!(
+            register("device_packages:\n  - \"models/foo-bar\"\n"),
+            "device_packages:\n  - \"models/foo\"\n  - \"models/foo-bar\"\n"
+        );
+        // Unchanged: already listed, or a list this edit cannot extend safely.
+        for text in [
+            "device_packages:\n  - models/foo\n",
+            "device_packages: [models/bar]\n",
+        ] {
+            assert_eq!(register(text), text);
+        }
+    }
+
+    #[test]
+    fn a_denied_upload_names_the_missing_write_access() {
+        let registry = Registry::start(true);
+        let mut target = registry.reference("1.0.0");
+        target.repository = "read-only/vds4e-spidev".to_owned();
+        let error = push_device_package(&target, &example(), Some("explicit-token"))
+            .expect_err("the registry refuses uploads");
+        assert!(
+            error.contains("denied write access to read-only/vds4e-spidev (HTTP 403)"),
+            "{error}"
+        );
+        assert_eq!(registry.uploads(), 0);
     }
 
     #[test]
