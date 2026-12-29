@@ -36,12 +36,12 @@ Only the latest release keeps its package files. To name the version explicitly,
 run:
 
 ```sh
-bash scripts/install.sh --version v0.2.0
+bash scripts/install.sh --version v0.3.0
 ```
 
 | Option | Effect |
 | --- | --- |
-| `--version VERSION` | Select a release such as `0.2.0` or `v0.2.0`. |
+| `--version VERSION` | Select a release such as `0.3.0` or `v0.3.0`. |
 | `--yes` | Skip confirmation. Use this for unattended installs. |
 | `--dry-run` | Download and verify the package, simulate the APT transaction, and print the privileged commands without running them. The temporary package path is removed when the script exits. |
 | `--verbose` | Show download URLs, APT simulation output, and commands. |
@@ -64,7 +64,7 @@ uses Bash and accepts a bare filename or a path in the checksum file.
 (
   set -euo pipefail
   export LC_ALL=C
-  version=0.2.0
+  version=0.3.0
   asset="vds4e_${version}_amd64.deb"
   url="https://github.com/vds4e/vds4e/releases/download/v$version"
   for file in "$asset" "$asset.sha256"; do

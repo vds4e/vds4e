@@ -53,7 +53,7 @@ VDS4E is not a CPU or board emulator. See [Limitations](#limitations).
 
 ## Install
 
-Releases ship an `amd64` Debian package (**v0.2.0**) for Ubuntu 22.04, Ubuntu 24.04,
+Releases ship an `amd64` Debian package (**v0.3.0**) for Ubuntu 22.04, Ubuntu 24.04,
 Debian 12, and derivatives. Install or upgrade with one command (verifies SHA-256
 and package metadata before invoking APT):
 
@@ -76,8 +76,9 @@ the WebSocket event stream and the Unix-socket data plane. The package installs
 a systemd unit but does not enable it (`sudo systemctl enable --now vds4e`),
 and it does not load kernel modules.
 
-v0.2.0 includes the SPI, I²C, GPIO, UART, and Ethernet TAP adapters, `vds-cli doctor`,
-`vds-cli import dts`, Bosch BME280, `send_i2c` scenarios, and scenario coverage.
+v0.3.0 adds a guided device setup and a Scenarios page to the workbench,
+`vds-cli adapter`, `vds-cli import svd`, and device access without `sudo` for the
+user who installs the package. See the [changelog](CHANGELOG.md).
 
 ### From source
 
@@ -130,10 +131,8 @@ vds-cli adapter bind uart0 generic-uart-responder
 vds-cli adapter load uart0
 ```
 
-The last command prints the device path, `/dev/pts/N`. `vds-cli adapter` is newer
-than v0.2.0; with that release use the page or the
-[control API](docs/guides/api.md#host-adapters). Point the example client at the
-printed path. From source, build it with
+The last command prints the device path, `/dev/pts/N`. Point the example client
+at the printed path. From source, build it with
 `./examples/run_all.sh --build-only` and run
 `examples/generic-uart-embedded/uart_ping`:
 

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
 ### Security
 - The control API refuses requests that other websites send through the user's
   browser, including the event WebSocket and DNS rebinding. Programs such as
@@ -33,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `vds-cli adapter` lists, creates, deletes, binds, unbinds, loads and unloads host
   adapters of a running server.
 - Adapters can be deleted on the Adapters page and with `DELETE /adapters/{id}`.
+- `tests/e2e/privileged.py` checks the device access of a root server with one
+  command; CI runs it with the built package.
 - Each adapter in the list has an **Add device** row that leads to its connect form.
 - **Add Device** is a four-step wizard (Model, Configure, Connect, Ready) that also
   creates and starts the adapter and shows the Linux path of the device.
@@ -115,6 +119,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - The device path on the Overview page fills the free height and no longer scrolls
   inside its panel.
+- The installed service loads the `cuse` and `gpio-sim` modules itself. Before, it
+  needed `pkexec`, which the package does not depend on.
 - `vds-cli import dts` skips SPI devices that need a mode other than 0, with a
   message. Before, one such device made the whole import fail.
 - A fault can be switched on one of several devices of the same model
