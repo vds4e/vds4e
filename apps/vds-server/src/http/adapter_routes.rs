@@ -1,14 +1,31 @@
 //! HTTP endpoints for adapter creation, binding, loading, and removal.
 
 use super::{
-    AdapterError, AdapterSnapshot, ApiError, ApiResult, ApiState, Arc, Deserialize, Json, Path,
-    State, StatusCode,
+    AdapterError, AdapterManager, AdapterSnapshot, ApiError, ApiResult, ApiState, Arc, Deserialize,
+    Json, Path, State, StatusCode,
 };
+
+/// Runs an adapter operation outside the async runtime, because it can wait for
+/// a helper process or for authorization.
+async fn run_blocking<T: Send + 'static>(
+    state: &ApiState,
+    operation: impl FnOnce(&AdapterManager) -> Result<T, AdapterError> + Send + 'static,
+) -> ApiResult<T> {
+    let adapters = Arc::clone(&state.adapters);
+    tokio::task::spawn_blocking(move || operation(&adapters))
+        .await
+        .map_err(|error| {
+            ApiError::adapter(AdapterError::Process(format!(
+                "adapter task failed: {error}"
+            )))
+        })?
+        .map_err(ApiError::adapter)
+}
 
 pub(super) async fn adapters(
     State(state): State<ApiState>,
 ) -> ApiResult<Json<Vec<AdapterSnapshot>>> {
-    Ok(Json(state.adapters.list().map_err(ApiError::adapter)?))
+    Ok(Json(run_blocking(&state, AdapterManager::list).await?))
 }
 
 #[derive(Deserialize)]
@@ -117,10 +134,8 @@ pub(super) async fn attach_adapter_device(
                 format!("device '{}' was not found", request.device_id),
             )
         })?;
-    let adapter = state
-        .adapters
-        .list()
-        .map_err(ApiError::adapter)?
+    let adapter = run_blocking(&state, AdapterManager::list)
+        .await?
         .into_iter()
         .find(|adapter| adapter.id == adapter_id)
         .ok_or_else(|| {
@@ -146,15 +161,16 @@ pub(super) async fn attach_adapter_device(
             .into_iter()
             .map(|line| line.name)
             .collect();
-        state
-            .adapters
-            .attach_gpio(&adapter_id, request.device_id, line_names)
+        run_blocking(&state, move |adapters| {
+            adapters.attach_gpio(&adapter_id, request.device_id, line_names)
+        })
+        .await?
     } else {
-        state
-            .adapters
-            .attach(&adapter_id, request.device_id, request.endpoint)
-    }
-    .map_err(ApiError::adapter)?;
+        run_blocking(&state, move |adapters| {
+            adapters.attach(&adapter_id, request.device_id, request.endpoint)
+        })
+        .await?
+    };
     Ok(Json(attached))
 }
 
@@ -162,27 +178,18 @@ pub(super) async fn detach_adapter_device(
     State(state): State<ApiState>,
     Path((adapter_id, device_id)): Path<(String, String)>,
 ) -> ApiResult<Json<AdapterSnapshot>> {
-    Ok(Json(
-        state
-            .adapters
-            .detach(&adapter_id, &device_id)
-            .map_err(ApiError::adapter)?,
-    ))
+    let detached = run_blocking(&state, move |adapters| {
+        adapters.detach(&adapter_id, &device_id)
+    })
+    .await?;
+    Ok(Json(detached))
 }
 
 pub(super) async fn load_adapter(
     State(state): State<ApiState>,
     Path(adapter_id): Path<String>,
 ) -> ApiResult<Json<AdapterSnapshot>> {
-    let adapters = Arc::clone(&state.adapters);
-    let loaded = tokio::task::spawn_blocking(move || adapters.load(&adapter_id))
-        .await
-        .map_err(|error| {
-            ApiError::adapter(AdapterError::Process(format!(
-                "adapter load task failed: {error}"
-            )))
-        })?
-        .map_err(ApiError::adapter)?;
+    let loaded = run_blocking(&state, move |adapters| adapters.load(&adapter_id)).await?;
     Ok(Json(loaded))
 }
 
@@ -190,14 +197,6 @@ pub(super) async fn unload_adapter(
     State(state): State<ApiState>,
     Path(adapter_id): Path<String>,
 ) -> ApiResult<Json<AdapterSnapshot>> {
-    let adapters = Arc::clone(&state.adapters);
-    let unloaded = tokio::task::spawn_blocking(move || adapters.unload(&adapter_id))
-        .await
-        .map_err(|error| {
-            ApiError::adapter(AdapterError::Process(format!(
-                "adapter unload task failed: {error}"
-            )))
-        })?
-        .map_err(ApiError::adapter)?;
+    let unloaded = run_blocking(&state, move |adapters| adapters.unload(&adapter_id)).await?;
     Ok(Json(unloaded))
 }

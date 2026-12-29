@@ -108,7 +108,9 @@ machine, such as a Windows PC on the same network. Start it on the Linux host wi
 
 Open `http://<Linux-host-IP>:4174` on the other machine. Use `hostname -I` on
 Linux to find its address; `0.0.0.0` is a listening address, not a browser
-destination. API and WebSocket requests use the Web server's existing proxy,
+destination. To use a host name instead of an address, start VDS4E with
+`VDS4E_ALLOWED_ORIGINS=<name>`; other names are refused with HTTP 403
+(see [Trust boundary](api.md#trust-boundary)). API and WebSocket requests use the Web server's existing proxy,
 so the control API can keep listening on loopback. The development UI gives
 access to the control API without authentication; use this on a trusted network.
 To restrict access to the Linux host, use `VDS_WEB_HOST=127.0.0.1 ./run.sh`.

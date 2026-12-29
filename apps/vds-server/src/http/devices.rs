@@ -8,9 +8,27 @@ use super::{
 #[derive(Serialize)]
 pub(super) struct DeviceDto {
     id: String,
+    name: String,
+    model: String,
+    /// The device package the instance was created from.
+    package_id: String,
     bus: String,
     state: Option<String>,
     image_url: Option<String>,
+}
+
+impl DeviceDto {
+    fn new(id: String, bus: String, state: Option<String>, template: &DeviceTemplate) -> Self {
+        Self {
+            id,
+            name: template.model.device.name.clone(),
+            model: template.model.device.model.clone(),
+            package_id: template.id().to_owned(),
+            bus,
+            state,
+            image_url: template.image_url(),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -101,12 +119,17 @@ pub(super) async fn create_device(
                 format!("device instance could not be created: {error}"),
             )
         })?;
-    let snapshot = DeviceDto {
-        id: device.id().to_owned(),
-        bus: device.bus_type().to_string(),
-        state: device.current_state().map_err(ApiError::device)?,
-        image_url: template.image_url(),
-    };
+    let snapshot = DeviceDto::new(
+        device.id().to_owned(),
+        device.bus_type().to_string(),
+        device.current_state().map_err(ApiError::device)?,
+        &template,
+    );
+    // Held across both inserts so no request sees a device without its template.
+    let mut instances = state
+        .device_instances
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     state.registry.register(device).map_err(|error| {
         if error.to_string().contains("duplicate device id") {
             ApiError::conflict("device_id_conflict", error.to_string())
@@ -114,11 +137,8 @@ pub(super) async fn create_device(
             ApiError::device(error)
         }
     })?;
-    state
-        .device_instances
-        .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .insert(request.device_id, template);
+    instances.insert(request.device_id, template);
+    drop(instances);
     Ok((StatusCode::CREATED, Json(snapshot)))
 }
 
@@ -134,28 +154,20 @@ pub(super) fn valid_device_id(value: &str) -> bool {
         })
 }
 
-fn device_dto(state: &ApiState, value: DeviceSnapshot) -> DeviceDto {
-    let image_url = instance_template(state, &value.id)
-        .ok()
-        .and_then(|template| template.image_url());
-    DeviceDto {
-        id: value.id,
-        bus: value.bus,
-        state: value.state,
-        image_url,
-    }
+fn device_dto(state: &ApiState, value: DeviceSnapshot) -> ApiResult<DeviceDto> {
+    let template = instance_template(state, &value.id)?;
+    Ok(DeviceDto::new(value.id, value.bus, value.state, &template))
 }
 
 pub(super) async fn devices(State(state): State<ApiState>) -> ApiResult<Json<Vec<DeviceDto>>> {
-    Ok(Json(
-        state
-            .registry
-            .snapshots()
-            .map_err(ApiError::device)?
-            .into_iter()
-            .map(|snapshot| device_dto(&state, snapshot))
-            .collect(),
-    ))
+    state
+        .registry
+        .snapshots()
+        .map_err(ApiError::device)?
+        .into_iter()
+        .map(|snapshot| device_dto(&state, snapshot))
+        .collect::<ApiResult<Vec<_>>>()
+        .map(Json)
 }
 
 pub(super) async fn device(
@@ -171,7 +183,7 @@ pub(super) async fn device(
         .ok_or_else(|| {
             ApiError::not_found("device_not_found", format!("device '{id}' was not found"))
         })?;
-    Ok(Json(device_dto(&state, found)))
+    device_dto(&state, found).map(Json)
 }
 
 pub(super) async fn device_commands(

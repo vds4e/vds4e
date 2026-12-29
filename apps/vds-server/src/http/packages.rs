@@ -2,12 +2,15 @@
 
 use super::*;
 use vds_core::device_package::{
-    DeviceStore, device_store_root, install_device_package_into, scan_device_store,
-    uninstall_device_package_from,
+    DevicePackageError, DeviceStore, device_store_root, install_device_package_into,
+    scan_device_store, uninstall_device_package_from,
 };
 
 const MAX_PACKAGE_FILES: usize = 1_024;
 const MAX_PACKAGE_BYTES: usize = 32 * 1024 * 1024;
+/// Package images can be SVG files from third parties. Opened directly, such a file
+/// is a document on the control origin: it must not run scripts or load anything.
+const IMAGE_CONTENT_SECURITY_POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'none'; sandbox";
 /// HTTP body ceiling: base64 inflates by 4/3, plus JSON framing for up to 1024 paths.
 pub(super) const IMPORT_BODY_LIMIT_BYTES: usize = MAX_PACKAGE_BYTES / 3 * 4 + 1024 * 1024;
 
@@ -277,6 +280,11 @@ pub(super) async fn device_package_image(
     Response::builder()
         .header(header::CONTENT_TYPE, content_type)
         .header(header::CACHE_CONTROL, "public, max-age=3600")
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(
+            header::CONTENT_SECURITY_POLICY,
+            IMAGE_CONTENT_SECURITY_POLICY,
+        )
         .body(axum::body::Body::from(bytes))
         .map_err(|error| ApiError::internal("device_package_image_failed", error.to_string()))
 }
@@ -393,7 +401,10 @@ fn install(state: &ApiState, source: &FsPath) -> ApiResult<ImportedPackage> {
 
 fn io_kind(error: &vds_core::Error) -> Option<std::io::ErrorKind> {
     match error {
-        vds_core::Error::DevicePackageInstall { source, .. } => Some(source.kind()),
+        vds_core::Error::DevicePackageInstall { source, .. }
+        | vds_core::Error::DevicePackage(DevicePackageError::Uninstall { source, .. }) => {
+            Some(source.kind())
+        }
         _ => None,
     }
 }
@@ -473,10 +484,10 @@ pub(super) fn official_registry_packages() -> Vec<RegistryPackage> {
         RegistryPackage {
             id: "bosch-bme280".to_owned(),
             name: "Bosch BME280".to_owned(),
-            version: "0.1.0".to_owned(),
+            version: "0.2.0".to_owned(),
             bus: "i2c".to_owned(),
             description: "BME280 I2C register model with a fixed measurement sample".to_owned(),
-            image: "ghcr.io/vds4e/vds4e-bosch-bme280:0.1.0".to_owned(),
+            image: "ghcr.io/vds4e/vds4e-bosch-bme280:0.2.0".to_owned(),
         },
         RegistryPackage {
             id: "ethernet-icmp-host".to_owned(),

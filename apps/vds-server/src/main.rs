@@ -1,4 +1,4 @@
-use std::{env, path::PathBuf, process::ExitCode};
+use std::{env, path::PathBuf, process::ExitCode, time::Duration};
 
 use tracing::{error, info};
 use tracing_subscriber::EnvFilter;
@@ -42,7 +42,7 @@ impl Arguments {
                 "--allow-remote" => allow_remote = true,
                 "--help" | "-h" => {
                     println!(
-                        "vds-server\n\nUSAGE:\n    vds-server [--config PATH] [--control-address HOST:PORT] [--check-config] [--allow-remote]"
+                        "vds-server\n\nUSAGE:\n    vds-server [--config PATH] [--control-address HOST:PORT] [--check-config] [--allow-remote]\n\nENVIRONMENT:\n    VDS4E_ALLOWED_ORIGINS    Names and origins the control API accepts besides localhost and IP\n                             addresses, for example vds.example.com or https://vds.example.com"
                     );
                     return Err(String::new());
                 }
@@ -59,8 +59,24 @@ impl Arguments {
     }
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
+/// Time that unfinished work gets after the server has stopped. An adapter load
+/// that waits for an authorization prompt must not keep the process alive.
+const RUNTIME_SHUTDOWN_LIMIT: Duration = Duration::from_secs(2);
+
+fn main() -> ExitCode {
+    let runtime = match tokio::runtime::Runtime::new() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("error: failed to start the async runtime: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let exit_code = runtime.block_on(run());
+    runtime.shutdown_timeout(RUNTIME_SHUTDOWN_LIMIT);
+    exit_code
+}
+
+async fn run() -> ExitCode {
     let arguments = match Arguments::parse() {
         Ok(arguments) => arguments,
         Err(message) if message.is_empty() => return ExitCode::SUCCESS,
@@ -96,8 +112,8 @@ async fn main() -> ExitCode {
     );
 
     if arguments.check_config {
-        if let Err(error) = vds_server::load_registry(&config) {
-            error!(component = "vds-server", %error, "device-model validation failed");
+        if let Err(error) = vds_server::check_config(&config) {
+            error!(component = "vds-server", %error, "configuration check failed");
             return ExitCode::FAILURE;
         }
         info!(

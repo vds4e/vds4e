@@ -302,6 +302,9 @@ async fn health_device_register_state_reset_and_fault_endpoints_work() {
     )
     .await;
     assert_eq!(detail["bus"], "spi");
+    assert_eq!(detail["name"], "Micron MT25QL256ABA8ESF-0SIT");
+    assert_eq!(detail["model"], "generic-spi-command");
+    assert_eq!(detail["package_id"], "micron-mt25ql256aba8esf-0sit");
     let (_, registers) = json_request(
         app.clone(),
         "GET",
@@ -404,9 +407,15 @@ async fn configured_model_creates_independent_runtime_device_instances() {
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(created["id"], "spi-flash-1");
     assert_eq!(created["bus"], "spi");
+    assert_eq!(created["name"], micron_template["name"]);
+    assert_eq!(created["model"], micron_template["model"]);
+    assert_eq!(created["package_id"], "micron-mt25ql256aba8esf-0sit");
+    let (_, single) = json_request(app.clone(), "GET", "/api/v1/devices/spi-flash-1").await;
+    assert_eq!(single, created);
 
     let (_, devices) = json_request(app.clone(), "GET", "/api/v1/devices").await;
     assert_eq!(devices.as_array().unwrap().len(), 3);
+    assert!(devices.as_array().unwrap().contains(&created));
     assert!(
         devices
             .as_array()

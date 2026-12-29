@@ -3,7 +3,10 @@
 use std::{
     collections::HashMap,
     io::ErrorKind,
-    os::unix::fs::FileTypeExt,
+    os::{
+        fd::{AsFd, OwnedFd},
+        unix::fs::{FileTypeExt, MetadataExt},
+    },
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
@@ -11,7 +14,10 @@ use std::{
     },
 };
 
-use tokio::net::{UnixListener, UnixStream};
+use tokio::{
+    net::{UnixListener, UnixStream},
+    signal::unix::{Signal, SignalKind, signal},
+};
 use tracing::{debug, info, warn};
 use vds_core::{
     clock::{RealTimeClock, SimulatorClock},
@@ -68,6 +74,19 @@ pub fn load_registry_with_clock(
     }
     drop(clock);
     Ok(registry)
+}
+
+/// Checks everything the server reads at startup, without starting it: device
+/// models, topology, scenarios and `VDS4E_ALLOWED_ORIGINS`.
+///
+/// # Errors
+/// Returns the error that would stop the server from starting.
+pub fn check_config(config: &ServerConfig) -> Result<(), ServerError> {
+    let clock: Arc<dyn SimulatorClock> = Arc::new(RealTimeClock::new());
+    let registry = Arc::new(load_registry_with_clock(config, Arc::clone(&clock))?);
+    let events = Arc::new(EventBus::default());
+    http::ApiState::new(config.clone(), registry, events, clock).map_err(ServerError::Api)?;
+    Ok(())
 }
 
 /// Creates the runtime device for a model's bus and driver.
@@ -142,7 +161,7 @@ pub(crate) fn validate_device_package_model(
     Ok(())
 }
 
-/// Runs the Unix domain socket data plane until Ctrl-C is received.
+/// Runs the Unix domain socket data plane until SIGINT or SIGTERM is received.
 ///
 /// # Errors
 ///
@@ -174,7 +193,7 @@ pub async fn run_with_options(config: ServerConfig, allow_remote: bool) -> Resul
         return Err(ServerError::Io(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             format!(
-                "control_address '{}' is not loopback; the control API is unauthenticated, pass --allow-remote to override",
+                "control_address '{}' is not loopback; the control API is unauthenticated, pass --allow-remote to override; clients that use a DNS name also need it in VDS4E_ALLOWED_ORIGINS",
                 config.server.control_address
             ),
         )));
@@ -191,11 +210,130 @@ async fn bind_control_address(address: &str) -> Result<tokio::net::TcpListener, 
         })
 }
 
+/// Bounds the shutdown even when a helper or a lock does not respond. The
+/// drivers normally finish earlier; systemd kills the service after 90 s.
+const ADAPTER_SHUTDOWN_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// SIGINT and SIGTERM. Once installed, neither ends the process by itself, so a
+/// signal during startup is kept and further signals cannot cut the shutdown short.
+struct ShutdownSignals {
+    interrupt: Signal,
+    terminate: Signal,
+}
+
+impl ShutdownSignals {
+    fn install() -> std::io::Result<Self> {
+        Ok(Self {
+            interrupt: signal(SignalKind::interrupt())?,
+            terminate: signal(SignalKind::terminate())?,
+        })
+    }
+
+    async fn received(&mut self) -> &'static str {
+        tokio::select! {
+            _ = self.interrupt.recv() => "SIGINT",
+            _ = self.terminate.recv() => "SIGTERM",
+        }
+    }
+}
+
+/// Loads the adapters that were loaded when the previous server stopped.
+/// Blocks, possibly for minutes while an authorization prompt is open.
+fn restore_adapters(adapters: &http::AdapterManager) {
+    for (adapter_id, result) in adapters.restore_loaded() {
+        match result {
+            Ok(adapter) => info!(
+                component = "adapter",
+                adapter_id,
+                bus_type = %adapter.bus_type,
+                "persisted adapter topology restored and loaded"
+            ),
+            Err(error) => warn!(
+                component = "adapter",
+                adapter_id,
+                %error,
+                "persisted adapter topology restored but automatic load failed"
+            ),
+        }
+    }
+}
+
+async fn stop_adapters(adapters: Arc<http::AdapterManager>) {
+    let stopped = tokio::task::spawn_blocking(move || adapters.shutdown());
+    match tokio::time::timeout(ADAPTER_SHUTDOWN_LIMIT, stopped).await {
+        Ok(Ok(())) => info!(component = "adapter", "adapter helpers stopped"),
+        Ok(Err(error)) => warn!(component = "adapter", %error, "adapter shutdown failed"),
+        Err(_) => warn!(
+            component = "adapter",
+            "adapter helpers did not stop in time"
+        ),
+    }
+}
+
+/// Accepts data-plane clients until the listener fails.
+async fn accept_clients(
+    listener: UnixListener,
+    registry: Arc<DeviceRegistry>,
+    events: Arc<EventBus>,
+) -> std::io::Error {
+    let transaction_ids = Arc::new(AtomicU64::new(1));
+    let gpio_events = Arc::new(GpioEventTracker::default());
+    loop {
+        let stream = match listener.accept().await {
+            Ok((stream, _)) => stream,
+            Err(error) => return error,
+        };
+        let registry = Arc::clone(&registry);
+        let transaction_ids = Arc::clone(&transaction_ids);
+        let events = Arc::clone(&events);
+        let gpio_events = Arc::clone(&gpio_events);
+        tokio::spawn(async move {
+            if let Err(error) =
+                serve_connection(stream, registry, transaction_ids, events, gpio_events).await
+            {
+                warn!(component = "data_plane", %error, "client connection closed with error");
+            }
+        });
+    }
+}
+
+/// Waits for a shutdown signal or the failure of a server part, then stops the
+/// adapter helpers in either case.
+async fn run_until_stopped(
+    mut signals: ShutdownSignals,
+    mut data_plane: tokio::task::JoinHandle<std::io::Error>,
+    mut http_server: tokio::task::JoinHandle<std::io::Result<()>>,
+    adapters: Arc<http::AdapterManager>,
+) -> Result<(), ServerError> {
+    let outcome = tokio::select! {
+        failure = &mut data_plane => Err(ServerError::Io(
+            failure.unwrap_or_else(std::io::Error::other),
+        )),
+        result = &mut http_server => result
+            .unwrap_or_else(|error| Err(std::io::Error::other(error)))
+            .map_err(ServerError::Io),
+        signal = signals.received() => {
+            info!(component = "vds-server", signal, "shutdown signal received");
+            Ok(())
+        }
+    };
+    // Both parts still run: helpers use the data plane until they have stopped,
+    // and API clients get answers instead of hanging.
+    stop_adapters(adapters).await;
+    http_server.abort();
+    data_plane.abort();
+    outcome
+}
+
 #[allow(clippy::too_many_lines)]
 async fn serve(config: ServerConfig) -> Result<(), ServerError> {
+    let signals = ShutdownSignals::install()?;
     // Bound first: a second server must not touch the event store or adapters.
     let control_listener = bind_control_address(&config.server.control_address).await?;
     let control_address = control_listener.local_addr()?;
+    // Keeps the port taken until this server has cleaned up, even when the HTTP
+    // server fails, so a second server cannot start in between.
+    let _control_port = control_listener.as_fd().try_clone_to_owned()?;
     let clock: Arc<dyn SimulatorClock> = Arc::new(RealTimeClock::new());
     let registry = Arc::new(load_registry_with_clock(&config, Arc::clone(&clock))?);
     let event_store_path = std::env::var_os("HOME")
@@ -266,15 +404,12 @@ async fn serve(config: ServerConfig) -> Result<(), ServerError> {
     .map_err(ServerError::Api)?;
     let adapters = Arc::clone(&api_state.adapters);
     let api = http::router(api_state);
-    let http_server = async move { axum::serve(control_listener, api).await };
-    tokio::pin!(http_server);
+    let http_server = tokio::spawn(async move { axum::serve(control_listener, api).await });
 
     let socket_path = config.data_plane.unix_socket.clone();
     prepare_socket(&socket_path).await?;
     let listener = UnixListener::bind(&socket_path)?;
-    let _socket_guard = SocketGuard(socket_path.clone());
-    let transaction_ids = Arc::new(AtomicU64::new(1));
-    let gpio_events = Arc::new(GpioEventTracker::default());
+    let _socket_guard = SocketGuard::new(socket_path.clone(), &listener)?;
 
     info!(
         component = "data_plane",
@@ -282,49 +417,13 @@ async fn serve(config: ServerConfig) -> Result<(), ServerError> {
         device_count = registry.len(),
         "Unix socket data plane listening"
     );
-    for (adapter_id, result) in adapters.restore_loaded() {
-        match result {
-            Ok(adapter) => info!(
-                component = "adapter",
-                adapter_id,
-                bus_type = %adapter.bus_type,
-                "persisted adapter topology restored and loaded"
-            ),
-            Err(error) => warn!(
-                component = "adapter",
-                adapter_id,
-                %error,
-                "persisted adapter topology restored but automatic load failed"
-            ),
-        }
-    }
+    let data_plane = tokio::spawn(accept_clients(listener, registry, events));
     info!(component = "control_plane", %control_address, "REST and WebSocket control plane listening");
-
-    loop {
-        tokio::select! {
-            accepted = listener.accept() => {
-                let (stream, _) = accepted?;
-                let registry = Arc::clone(&registry);
-                let transaction_ids = Arc::clone(&transaction_ids);
-                let events = Arc::clone(&events);
-                let gpio_events = Arc::clone(&gpio_events);
-                tokio::spawn(async move {
-                    if let Err(error) =
-                        serve_connection(stream, registry, transaction_ids, events, gpio_events)
-                            .await
-                    {
-                        warn!(component = "data_plane", %error, "client connection closed with error");
-                    }
-                });
-            }
-            result = &mut http_server => return result.map_err(ServerError::Io),
-            signal = tokio::signal::ctrl_c() => {
-                signal?;
-                info!(component = "vds-server", "shutdown signal received");
-                return Ok(());
-            }
-        }
-    }
+    // Runs beside the API, so an open authorization prompt blocks neither
+    // requests nor signals.
+    let restored = Arc::clone(&adapters);
+    tokio::task::spawn_blocking(move || restore_adapters(&restored));
+    run_until_stopped(signals, data_plane, http_server, adapters).await
 }
 
 /// Publishes every signal propagation step of the registry's topology as a
@@ -384,15 +483,15 @@ pub fn spawn_event_pump(
                 () = wake.notified() => {}
                 () = tokio::time::sleep(delay) => {}
             }
-            match registry.run_due_events() {
-                Ok(events) => {
-                    failing = false;
-                    for (device_id, event) in events {
-                        let event = std::slice::from_ref(&event);
-                        log_device_events(&device_id, event);
-                        publish_device_events(&bus, &device_id, event, 0);
-                    }
-                }
+            // Publishing during the run keeps deadline order with the signal
+            // steps, and one failing device does not hide the others' events.
+            let result = registry.run_due_events_with(&mut |device_id, event| {
+                let event = std::slice::from_ref(&event);
+                log_device_events(device_id, event);
+                publish_device_events(&bus, device_id, event);
+            });
+            match result {
+                Ok(()) => failing = false,
                 Err(error) => {
                     // Report a persistent failure once instead of every wake-up.
                     if !failing {
@@ -879,7 +978,7 @@ fn handle_i2c_request(
         Ok(transfer) => {
             let response = transfer.reads.concat();
             log_device_events(&i2c.device_id, &transfer.events);
-            publish_device_events(events, &i2c.device_id, &transfer.events, virtual_time_ns);
+            publish_device_events(events, &i2c.device_id, &transfer.events);
             transaction.response.clone_from(&response);
             let _ = events.publish(EventDraft {
                 virtual_time_ns,
@@ -979,7 +1078,7 @@ fn handle_spi_request(
                     payload: EventPayload::from_register(register),
                 });
             }
-            publish_device_events(events, &spi.device_id, &transfer.events, virtual_time_ns);
+            publish_device_events(events, &spi.device_id, &transfer.events);
             log_transaction(&transaction);
             ServerResponse {
                 request_id,
@@ -1072,12 +1171,9 @@ fn report_fault_failure(events: &EventBus, device_id: &str, error: &DeviceError)
     });
 }
 
-fn publish_device_events(
-    bus: &EventBus,
-    device_id: &str,
-    events: &[DeviceEvent],
-    fallback_time_ns: u64,
-) {
+/// Publishes device events with their own virtual time, which can be earlier
+/// than the transaction that found them due.
+fn publish_device_events(bus: &EventBus, device_id: &str, events: &[DeviceEvent]) {
     for event in events {
         let virtual_time_ns = match event {
             DeviceEvent::OperationStarted { started_at_ns, .. } => *started_at_ns,
@@ -1095,7 +1191,7 @@ fn publish_device_events(
             } => *virtual_time_ns,
         };
         let _ = bus.publish(EventDraft {
-            virtual_time_ns: virtual_time_ns.max(fallback_time_ns),
+            virtual_time_ns,
             device_id: Some(device_id.to_owned()),
             scenario_run_id: None,
             payload: EventPayload::from_device_event(event),
@@ -1414,11 +1510,35 @@ fn format_bytes(bytes: &[u8]) -> String {
         .join(" ")
 }
 
-struct SocketGuard(PathBuf);
+/// Removes the data socket when the server stops, unless another server has
+/// replaced it.
+struct SocketGuard {
+    path: PathBuf,
+    identity: (u64, u64),
+    /// Keeps the inode in use, so a new socket cannot get the same number.
+    _listener: OwnedFd,
+}
+
+impl SocketGuard {
+    fn new(path: PathBuf, listener: &UnixListener) -> std::io::Result<Self> {
+        Ok(Self {
+            identity: Self::identity(&path)?,
+            _listener: listener.as_fd().try_clone_to_owned()?,
+            path,
+        })
+    }
+
+    fn identity(path: &Path) -> std::io::Result<(u64, u64)> {
+        let metadata = std::fs::symlink_metadata(path)?;
+        Ok((metadata.dev(), metadata.ino()))
+    }
+}
 
 impl Drop for SocketGuard {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        if Self::identity(&self.path).is_ok_and(|identity| identity == self.identity) {
+            let _ = std::fs::remove_file(&self.path);
+        }
     }
 }
 
@@ -1459,6 +1579,55 @@ mod tests {
     use super::*;
     use vds_events::EventType;
 
+    #[test]
+    fn a_transfer_publishes_overdue_events_with_their_own_time() {
+        let model = r"
+schema_version: 1
+device:
+  id: sensor
+  name: Sensor
+  bus: i2c
+  model: generic-i2c-register
+  i2c: { register_address_bytes: 1, auto_increment: true }
+  commands: []
+  registers: [{ name: ID, address: 0, width_bits: 8, reset_value: 0, access: ro }]
+  state_machine:
+    initial_state: cold
+    states:
+      cold:
+        transitions: [{ event: heat, target: warm }]
+        delayed_events: [{ event: heat, delay_us: 1000 }]
+      warm: {}
+";
+        let clock = Arc::new(vds_core::clock::ManualClock::default());
+        let device = vds_device_model::DeviceModel::from_yaml(model)
+            .unwrap()
+            .into_i2c_device_with_clock(clock.clone())
+            .unwrap();
+        let registry = DeviceRegistry::new();
+        registry.register(Arc::new(device)).unwrap();
+        clock.advance(std::time::Duration::from_millis(5)).unwrap();
+        let bus = EventBus::default();
+        let request = vds_protocol::v1::I2cTransferRequest {
+            device_id: "sensor".to_owned(),
+            address: 0x76,
+            messages: vec![vds_protocol::v1::I2cMessage {
+                read: true,
+                data: Vec::new(),
+                read_length: 1,
+                flags: 0,
+            }],
+        };
+        handle_i2c_request(1, request, &registry, &AtomicU64::new(1), &bus);
+        let changes = bus
+            .events_after(0)
+            .iter()
+            .filter(|event| event.event_type == EventType::StateTransition)
+            .map(|event| event.timestamp_virtual_ns)
+            .collect::<Vec<_>>();
+        assert_eq!(changes, [1_000_000]);
+    }
+
     #[tokio::test]
     async fn an_occupied_control_address_names_the_address_and_the_option() {
         let occupied = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1469,6 +1638,78 @@ mod tests {
             .to_string();
         assert!(message.starts_with(&address), "{message}");
         assert!(message.contains("--control-address"), "{message}");
+    }
+
+    #[tokio::test]
+    async fn the_socket_of_another_server_is_kept() {
+        let path = std::env::temp_dir().join(format!("vds4e-guard-{}.sock", std::process::id()));
+        let own = UnixListener::bind(&path).unwrap();
+        let guard = SocketGuard::new(path.clone(), &own).unwrap();
+        prepare_socket(&path).await.unwrap();
+        let _other = UnixListener::bind(&path).unwrap();
+        drop(guard);
+        assert!(path.exists());
+
+        prepare_socket(&path).await.unwrap();
+        let own = UnixListener::bind(&path).unwrap();
+        drop(SocketGuard::new(path.clone(), &own).unwrap());
+        assert!(!path.exists());
+    }
+
+    #[derive(Default)]
+    struct ShutdownRecorder(std::sync::atomic::AtomicBool);
+
+    impl http::AdapterDriver for ShutdownRecorder {
+        fn readiness(&self) -> http::DriverReadiness {
+            http::DriverReadiness::Ready
+        }
+
+        fn load(&self, _: &http::AdapterSnapshot) -> Result<Vec<u32>, http::AdapterError> {
+            Ok(Vec::new())
+        }
+
+        fn detach_endpoint(
+            &self,
+            _: &http::AdapterSnapshot,
+            _: &http::AdapterBinding,
+        ) -> Result<u32, http::AdapterError> {
+            Ok(0)
+        }
+
+        fn unload(&self, _: &http::AdapterSnapshot) -> Result<(), http::AdapterError> {
+            Ok(())
+        }
+
+        fn shutdown(&self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_server_part_also_stops_the_adapter_helpers() {
+        let failure = || std::io::Error::other("listener failed");
+        for http_fails in [true, false] {
+            let driver = Arc::new(ShutdownRecorder::default());
+            let adapters = Arc::new(http::AdapterManager::new(driver.clone()));
+            let data_plane = tokio::spawn(async move {
+                if http_fails {
+                    std::future::pending::<()>().await;
+                }
+                failure()
+            });
+            let http_server = tokio::spawn(async move {
+                if !http_fails {
+                    std::future::pending::<()>().await;
+                }
+                Err(failure())
+            });
+            let signals = ShutdownSignals::install().unwrap();
+            let error = run_until_stopped(signals, data_plane, http_server, adapters)
+                .await
+                .expect_err("the failure is reported");
+            assert_eq!(error.to_string(), "listener failed");
+            assert!(driver.0.load(Ordering::SeqCst));
+        }
     }
 
     use vds_protocol::v1::{EthernetFrameRequest, GpioExchangeRequest};

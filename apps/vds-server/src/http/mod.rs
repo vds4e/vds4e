@@ -32,6 +32,8 @@ mod events;
 use events::events;
 mod topology;
 use topology::topology;
+mod origin_guard;
+pub use origin_guard::AllowedOrigins;
 
 use std::{
     collections::HashMap,
@@ -49,6 +51,7 @@ use axum::{
         ws::{Message, WebSocket, WebSocketUpgrade},
     },
     http::{StatusCode, Uri, header},
+    middleware,
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
@@ -91,6 +94,7 @@ pub struct ApiState {
     clock: Arc<dyn SimulatorClock>,
     host_telemetry: Arc<std::sync::Mutex<host_telemetry::HostTelemetrySampler>>,
     web_root: Option<PathBuf>,
+    allowed_origins: AllowedOrigins,
 }
 
 impl ApiState {
@@ -113,7 +117,8 @@ impl ApiState {
     /// Creates API state and loads configured scenario documents.
     ///
     /// # Errors
-    /// Returns an error when a scenario file cannot be read or parsed.
+    /// Returns an error when a scenario file cannot be read or parsed, or when
+    /// `VDS4E_ALLOWED_ORIGINS` is invalid.
     pub fn new(
         config: ServerConfig,
         registry: Arc<DeviceRegistry>,
@@ -162,6 +167,7 @@ impl ApiState {
                 host_telemetry::HostTelemetrySampler::new(),
             )),
             web_root: discover_web_root(),
+            allowed_origins: AllowedOrigins::from_environment()?,
         })
     }
 
@@ -171,9 +177,17 @@ impl ApiState {
         self.packages = Arc::new(environment);
         self
     }
+
+    /// Replaces the names and origins accepted besides localhost and IP addresses.
+    #[must_use]
+    pub fn with_allowed_origins(mut self, allowed: AllowedOrigins) -> Self {
+        self.allowed_origins = allowed;
+        self
+    }
 }
 
 pub fn router(state: ApiState) -> Router {
+    let guard = middleware::from_fn_with_state(state.allowed_origins.clone(), origin_guard::guard);
     Router::new()
         .route("/api/v1/health", get(health))
         .route("/api/v1/clock", get(clock))
@@ -234,6 +248,8 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/v1/telemetry/buses", get(telemetry::bus_telemetry))
         .route("/api/v1/events", get(events))
         .fallback(serve_web)
+        // Last, so that it covers every route above and the fallback.
+        .layer(guard)
         .with_state(state)
 }
 
@@ -250,8 +266,12 @@ fn discover_web_root() -> Option<PathBuf> {
     .find(|path| path.join("index.html").is_file())
 }
 
+fn is_api_path(path: &str) -> bool {
+    path == "/api" || path.starts_with("/api/")
+}
+
 async fn serve_web(State(state): State<ApiState>, uri: Uri) -> Response {
-    if uri.path() == "/api" || uri.path().starts_with("/api/") {
+    if is_api_path(uri.path()) {
         return StatusCode::NOT_FOUND.into_response();
     }
     let Some(root) = state.web_root.as_ref() else {

@@ -22,6 +22,19 @@ provide an authentication layer. Do not expose it directly to an untrusted
 network. If remote access is required, place it behind access control appropriate
 for the environment.
 
+The server refuses requests that other websites send through a browser. Programs
+such as `curl`, which send no `Origin` header, are not affected. A refused request
+answers `403` with one of these codes:
+
+| Code | Reason |
+| --- | --- |
+| `host_not_allowed` | the `Host` header is not `localhost`, an IP address or an allowed name |
+| `origin_not_allowed` | the `Origin` header does not match `Host` and is not allowed |
+| `cross_site_request` | the browser marks the request as sent by another website |
+
+To use a DNS name or an HTTPS proxy, list it in `VDS4E_ALLOWED_ORIGINS`; see the
+[security policy](../../SECURITY.md#security-notes).
+
 ## Endpoint map
 
 ### Runtime and health
@@ -58,6 +71,24 @@ curl -sS -X POST http://127.0.0.1:8080/api/v1/devices \
     "device_id": "i2c-register-2"
   }' | jq
 ```
+
+A device is returned as:
+
+```json
+{
+  "id": "i2c-register-2",
+  "name": "Generic I2C Register Device",
+  "model": "generic-i2c-register",
+  "package_id": "generic-i2c-register",
+  "bus": "i2c",
+  "state": null,
+  "image_url": null
+}
+```
+
+`name` and `model` come from the device model, and `package_id` is the device
+package the instance was created from. `state` is `null` for a device without a
+state machine, and `image_url` is `null` for a package without an image.
 
 Runtime device IDs must be 1-64 ASCII letters, digits, `.`, `_` or `-`,
 and must start with a letter or digit.
@@ -185,6 +216,13 @@ curl -sS -X POST \
 
 Loading CUSE or gpio-sim backed adapters may require operating-system
 authorization. UART PTY adapters are unprivileged.
+
+Adapters that were loaded when the server stopped are loaded again at the next
+start. The API already answers during that time, so a script must wait until
+`GET /adapters` reports `"state": "loaded"` instead of relying on `/health`.
+
+When the helper process of an adapter ends unexpectedly, the adapter reports
+`"state": "error"` with the reason in `error`. Load it again or unload it.
 
 ### Scenarios and runs
 
