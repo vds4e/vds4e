@@ -59,6 +59,9 @@ server still loads as part of its startup. With `--json` it is `"unloaded"` with
 system's authorization prompt; UART adapters need no privileges. Undo the steps
 with `adapter unload i2c90` and `adapter unbind i2c90 generic-i2c-register`.
 
+`adapter delete i2c90` deletes the adapter with its bindings and unloads it first
+if needed. The devices stay.
+
 | Bus | Required for `create` | `bind --endpoint` |
 | --- | --- | --- |
 | `spi` | `--bus-number` | chip select |
@@ -96,7 +99,8 @@ vds-cli import svd chip.svd --output drafts-svd/ --peripheral SENSOR1
 The output directory must be absent or empty. Every draft is load-checked.
 
 `import dts` drafts the SPI, I²C and GPIO peripherals of a Device Tree and the
-interrupt wiring between them; see [topology](topology.md).
+interrupt wiring between them; see [topology](topology.md). SPI devices that need
+a mode other than 0 are reported as skipped.
 
 `import svd` drafts one I²C register package per peripheral. Repeat
 `--peripheral` to select several; without it, every peripheral that can be

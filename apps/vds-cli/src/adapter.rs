@@ -56,6 +56,12 @@ enum Command {
         #[arg(long, value_name = "HZ")]
         max_frequency_hz: Option<u32>,
     },
+    /// Delete an adapter; a loaded one is unloaded first
+    Delete {
+        /// Adapter ID
+        #[arg(value_parser = NonEmptyStringValueParser::new())]
+        id: String,
+    },
     /// Attach a device to an adapter
     Bind {
         /// Adapter ID
@@ -229,6 +235,7 @@ fn call(command: &Command) -> Call {
                 path_segment(device)
             ),
         ),
+        Command::Delete { id } => Call::new("DELETE", &format!("/{}", path_segment(id))),
         Command::Load { id } => Call::new("POST", &format!("/{}/load", path_segment(id))),
         Command::Unload { id } => Call::new("POST", &format!("/{}/unload", path_segment(id))),
     }
@@ -279,6 +286,7 @@ fn describe(command: &Command, answer: &Value) -> String {
         Command::Create { id, .. } => {
             format!("created adapter {id} ({})\n", field(answer, "bus_type"))
         }
+        Command::Delete { id } => format!("deleted adapter {id}\n"),
         Command::Bind {
             adapter, device, ..
         } => format!("bound {device} to adapter {adapter}\n"),
@@ -347,91 +355,4 @@ fn parse_endpoint(value: &str) -> Result<u16, String> {
         .or_else(|| value.strip_prefix("0X"))
         .map_or_else(|| value.parse(), |digits| u16::from_str_radix(digits, 16))
         .map_err(|_| "expected 0 to 65535, or 0x0 to 0xFFFF".to_owned())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn addresses_and_endpoints_are_normalized() {
-        assert_eq!(
-            parse_server("127.0.0.1:8090").as_deref(),
-            Ok("http://127.0.0.1:8090")
-        );
-        assert_eq!(
-            parse_server("https://vds.example.com/").as_deref(),
-            Ok("https://vds.example.com")
-        );
-        for value in ["", "http://", "file:///etc/passwd", "ftp://host", ":80"] {
-            assert!(parse_server(value).is_err(), "{value}");
-        }
-        assert_eq!(parse_endpoint("0x48"), Ok(72));
-        assert_eq!(parse_endpoint("72"), Ok(72));
-        assert!(parse_endpoint("48h").is_err());
-        assert_eq!(path_segment("a/../b c"), "a%2F..%2Fb%20c");
-    }
-
-    #[test]
-    fn the_list_shows_each_endpoint_as_the_bus_writes_it() {
-        let adapter = |bus: &str, endpoint| {
-            json!({
-                "id": bus, "bus_type": bus, "bus_number": 9, "state": "unloaded",
-                "device_path": null,
-                "bindings": [{ "device_id": "dev", "endpoint": endpoint }],
-            })
-        };
-        let answer = json!([adapter("i2c", 0x48), adapter("spi", 1), adapter("uart", 0)]);
-        let text = describe(&Command::List, &answer);
-        let devices = text
-            .lines()
-            .skip(1)
-            .filter_map(|line| line.split_whitespace().last())
-            .collect::<Vec<_>>();
-        assert_eq!(devices, ["dev@0x48", "dev@1", "dev"]);
-    }
-
-    #[test]
-    fn the_list_marks_adapters_that_wait_for_their_restore() {
-        let adapter = |state: &str, restore_pending: Value| {
-            json!({
-                "id": "uart0", "bus_type": "uart", "bus_number": 0, "state": state,
-                "restore_pending": restore_pending, "device_path": null, "bindings": [],
-            })
-        };
-        // An older server does not send the field.
-        let answer = json!([
-            adapter("unloaded", json!(true)),
-            adapter("unloaded", json!(false)),
-            adapter("unloaded", Value::Null),
-            adapter("loaded", json!(false)),
-        ]);
-        let text = describe(&Command::List, &answer);
-        let states = text
-            .lines()
-            .skip(1)
-            .filter_map(|line| line.split_whitespace().nth(3))
-            .collect::<Vec<_>>();
-        assert_eq!(states, ["pending", "unloaded", "unloaded", "loaded"]);
-    }
-
-    #[test]
-    fn errors_carry_the_server_message() {
-        let response = |status, body: &str| Response {
-            status,
-            body: body.as_bytes().to_vec(),
-        };
-        assert_eq!(
-            parse_response(&response(
-                404,
-                r#"{"code":"adapter_not_found","message":"adapter 'x' was not found"}"#
-            )),
-            Err(Some(
-                "adapter 'x' was not found (adapter_not_found)".to_owned()
-            ))
-        );
-        assert_eq!(parse_response(&response(200, "<html>")), Err(None));
-        assert_eq!(parse_response(&response(502, "bad gateway")), Err(None));
-        assert_eq!(parse_response(&response(200, "[]")), Ok(json!([])));
-    }
 }

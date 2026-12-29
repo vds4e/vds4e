@@ -121,7 +121,7 @@ impl ScenarioRuntime for RegistryRuntime {
     fn set_fault_enabled(&self, fault: &str, enabled: bool) -> Result<(), String> {
         match self
             .registry
-            .set_fault_enabled(fault, enabled)
+            .set_fault_enabled(None, fault, enabled)
             .map_err(|error| error.to_string())?
         {
             1 => Ok(()),

@@ -185,6 +185,14 @@ pub(super) async fn detach_adapter_device(
     Ok(Json(detached))
 }
 
+pub(super) async fn delete_adapter(
+    State(state): State<ApiState>,
+    Path(adapter_id): Path<String>,
+) -> ApiResult<Json<AdapterSnapshot>> {
+    let removed = run_blocking(&state, move |adapters| adapters.remove(&adapter_id)).await?;
+    Ok(Json(removed))
+}
+
 pub(super) async fn load_adapter(
     State(state): State<ApiState>,
     Path(adapter_id): Path<String>,

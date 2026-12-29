@@ -205,6 +205,7 @@ when the ID is already in the store.
 | --- | --- | --- |
 | GET | `/adapters` | list configured host adapters |
 | POST | `/adapters` | create an SPI, I²C, GPIO, UART or Ethernet adapter |
+| DELETE | `/adapters/{id}` | delete an adapter with its bindings; a loaded one is unloaded first |
 | POST | `/adapters/{id}/bindings` | attach a runtime device to an adapter endpoint |
 | DELETE | `/adapters/{id}/bindings/{device_id}` | remove a device binding |
 | POST | `/adapters/{id}/load` | create/load the Linux-facing endpoint |
@@ -299,8 +300,8 @@ instances and virtual clock; it does not change the live devices.
 | POST | `/faults/{id}/disable` | disable one fault |
 
 Enable/disable succeeds with HTTP `204 No Content`. A fault ID that matches no
-device is `404`; an ID that is ambiguous across devices is reported as a
-conflict.
+device is `404`. When several devices have the fault, select one with
+`?device_id=`; without it the answer is `409` and nothing changes.
 
 `GET /faults` returns `id`, `device_id`, `enabled`, `priority`, `persistent`,
 `trigger` and `action` for every fault of every runtime device.

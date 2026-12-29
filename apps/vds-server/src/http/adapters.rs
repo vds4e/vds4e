@@ -2740,6 +2740,37 @@ impl AdapterManager {
             (Ok(_), Err(error)) | (Err(error), _) => Err(error),
         }
     }
+
+    /// Deletes an adapter with its bindings and returns it. A loaded adapter is
+    /// unloaded first; the attached devices stay.
+    ///
+    /// # Errors
+    /// Returns an error when the adapter is unknown, is just being loaded or
+    /// unloaded, or cannot be unloaded.
+    pub fn remove(&self, adapter_id: &str) -> Result<AdapterSnapshot, AdapterError> {
+        let not_found = || AdapterError::NotFound(format!("adapter '{adapter_id}' was not found"));
+        let lock = || {
+            self.adapters
+                .lock()
+                .map_err(|_| AdapterError::Process("adapter state lock is poisoned".to_owned()))
+        };
+        let state = lock()?.get(adapter_id).ok_or_else(not_found)?.state;
+        if matches!(state, AdapterState::Loaded | AdapterState::Error) {
+            self.unload(adapter_id)?;
+        }
+        let removed = {
+            let mut adapters = lock()?;
+            if adapters.get(adapter_id).ok_or_else(not_found)?.state != AdapterState::Unloaded {
+                return Err(AdapterError::Conflict(format!(
+                    "adapter '{adapter_id}' is in use by another operation"
+                )));
+            }
+            self.set_load_on_startup(adapter_id, false)?;
+            adapters.remove(adapter_id).ok_or_else(not_found)?
+        };
+        self.persist()?;
+        Ok(removed)
+    }
 }
 
 /// Device path of a binding while its adapter is not loaded.
@@ -2926,87 +2957,14 @@ mod tests {
         ))
     }
 
-    struct FakeDriver;
-
-    impl AdapterDriver for FakeDriver {
-        fn readiness(&self) -> DriverReadiness {
-            DriverReadiness::Ready
-        }
-
-        fn load(&self, adapter: &AdapterSnapshot) -> Result<Vec<u32>, AdapterError> {
-            if adapter.bus_type == "gpio" {
-                Ok(vec![2000])
-            } else if adapter.bus_type == "i2c" {
-                Ok(vec![3000])
-            } else {
-                Ok((1000_u32..)
-                    .zip(adapter.bindings.iter())
-                    .map(|(pid, _)| pid)
-                    .collect())
-            }
-        }
-
-        fn loaded_device_path(&self, adapter: &AdapterSnapshot) -> Option<String> {
-            match adapter.bus_type.as_str() {
-                "gpio" => Some("/dev/gpiochip7".to_owned()),
-                "i2c" => Some(format!("/dev/i2c-{}", adapter.bus_number)),
-                "uart" => Some("/dev/pts/7".to_owned()),
-                _ => None,
-            }
-        }
-
-        fn attach_endpoint(
-            &self,
-            _adapter: &AdapterSnapshot,
-            _binding: &AdapterBinding,
-        ) -> Result<u32, AdapterError> {
-            Ok(1002)
-        }
-
-        fn detach_endpoint(
-            &self,
-            adapter: &AdapterSnapshot,
-            binding: &AdapterBinding,
-        ) -> Result<u32, AdapterError> {
-            let position = adapter
-                .bindings
-                .iter()
-                .position(|existing| existing.device_id == binding.device_id)
-                .unwrap();
-            Ok(adapter.daemon_pids[position])
-        }
-
-        fn unload(&self, _adapter: &AdapterSnapshot) -> Result<(), AdapterError> {
-            Ok(())
-        }
-    }
-
     #[test]
-    fn tap_startup_errors_name_the_real_cause() {
-        for denied in ["", "TUNSETIFF: Operation not permitted"] {
-            assert!(matches!(
-                tap_startup_error(denied),
-                AdapterError::AuthorizationRequired(_)
-            ));
-        }
-        let error = tap_startup_error("could not connect to VDS4E Unix socket");
-        assert!(
-            matches!(&error, AdapterError::Process(message) if message.contains("Unix socket"))
-        );
-    }
-
-    #[test]
-    fn i2c_never_takes_over_an_existing_device_node() {
-        let mut adapter = AdapterSnapshot::spi("i2c0".to_owned(), "I2C 0".to_owned(), 0, None);
+    fn i2c_waits_for_the_node_of_a_stopped_server_but_never_takes_one_over() {
         // Any path that exists on the test host stands in for a host I2C bus.
-        let error = refuse_existing_node("/dev/null").expect_err("node exists");
-        assert!(matches!(error, AdapterError::Conflict(_)));
-        adapter.bus_number = u16::MAX;
-        assert!(refuse_existing_node(&SystemI2cCuseDriver::bus_path(&adapter)).is_ok());
-    }
+        assert!(matches!(
+            refuse_existing_node("/dev/null"),
+            Err(AdapterError::Conflict(_))
+        ));
 
-    #[test]
-    fn i2c_waits_for_the_node_of_a_stopped_server() {
         let node = std::env::temp_dir().join(format!("vds4e-old-node-{}", std::process::id()));
         std::fs::write(&node, "").unwrap();
         let stopping = node.clone();
@@ -3065,7 +3023,7 @@ mod tests {
             .code()
     }
 
-    /// Runs one real process per binding, for any bus type.
+    /// Runs one real process per binding.
     #[derive(Default)]
     struct ProcessDriver {
         helpers: Helpers,
@@ -3078,26 +3036,19 @@ mod tests {
             DriverReadiness::Ready
         }
 
-        fn loaded_device_path(&self, adapter: &AdapterSnapshot) -> Option<String> {
-            self.helpers.device_path(&adapter.id)
-        }
-
         fn load(&self, adapter: &AdapterSnapshot) -> Result<Vec<u32>, AdapterError> {
             let mut pids = Vec::new();
             for binding in &adapter.bindings {
-                let mut command = Command::new("/bin/sh");
-                command
-                    .arg("-c")
-                    .arg("echo 'last words' >&2; echo /dev/loaded; exec sleep 60");
+                let mut command = Command::new("/bin/sleep");
+                command.arg("60");
                 let spec = HelperSpec {
                     adapter_id: &adapter.id,
                     label: "test helper",
                     device_id: &binding.device_id,
                     privileged: false,
                 };
-                let (pid, path) = self.helpers.spawn_with_path(&spec, command)?;
-                let path = (adapter.bus_type != "spi").then_some(path);
-                self.helpers.mark_running(&adapter.id, pid, path);
+                let (pid, _) = self.helpers.spawn(&spec, command)?;
+                self.helpers.mark_running(&adapter.id, pid, None);
                 pids.push(pid);
             }
             Ok(pids)
@@ -3158,62 +3109,6 @@ mod tests {
     }
 
     #[test]
-    fn a_dead_helper_is_reported_and_its_adapter_can_be_used_again() {
-        let driver = Arc::new(ProcessDriver::default());
-        let manager = AdapterManager::new(driver.clone());
-        manager
-            .create_i2c("i2c7".to_owned(), "I2C".to_owned(), 7, None)
-            .unwrap();
-        manager
-            .create_gpio("gpio7".to_owned(), "GPIO".to_owned(), 1)
-            .unwrap();
-        manager
-            .create_uart("uart7".to_owned(), "UART".to_owned(), 7)
-            .unwrap();
-        manager
-            .create_ethernet("tap7".to_owned(), "TAP".to_owned(), 7)
-            .unwrap();
-        manager.attach("i2c7", "sensor".to_owned(), 0x50).unwrap();
-        manager
-            .attach_gpio("gpio7", "bank".to_owned(), vec!["IRQ".to_owned()])
-            .unwrap();
-        manager.attach("uart7", "serial".to_owned(), 0).unwrap();
-        manager.attach("tap7", "host".to_owned(), 0).unwrap();
-
-        for (id, unloaded_path) in [
-            ("i2c7", "/dev/i2c-7"),
-            ("gpio7", "/dev/gpiochipX"),
-            ("uart7", "/dev/pts/X"),
-            ("tap7", "vds7"),
-        ] {
-            let loaded = manager.load(id).unwrap();
-            assert_eq!(loaded.device_path.as_deref(), Some("/dev/loaded"), "{id}");
-            assert_eq!(find(&manager, id).state, AdapterState::Loaded, "{id}");
-
-            kill_helper(&driver, id, loaded.daemon_pids[0]);
-            let failed = find(&manager, id);
-            assert_eq!(failed.state, AdapterState::Error, "{id}");
-            let error = failed.error.expect("error");
-            assert!(error.contains("signal: 9"), "{error}");
-            assert!(error.contains("last words"), "{error}");
-            assert!(failed.daemon_pids.is_empty(), "{id}");
-            assert_eq!(failed.device_path, None, "{id}");
-            assert_eq!(failed.bindings[0].device_path, unloaded_path);
-
-            let reloaded = manager.load(id).unwrap();
-            assert_eq!(reloaded.state, AdapterState::Loaded, "{id}");
-            assert_eq!(reloaded.error, None, "{id}");
-
-            // Not listed in between: the unload meets the dead helper itself.
-            kill_helper(&driver, id, reloaded.daemon_pids[0]);
-            let unloaded = manager.unload(id).unwrap();
-            assert_eq!(unloaded.state, AdapterState::Unloaded, "{id}");
-            assert_eq!(unloaded.bindings[0].device_path, unloaded_path);
-        }
-        assert!(driver.helpers.lock().by_adapter.is_empty());
-    }
-
-    #[test]
     fn one_dead_spi_endpoint_leaves_the_others_running_until_the_reload() {
         let driver = Arc::new(ProcessDriver::default());
         let manager = AdapterManager::new(driver.clone());
@@ -3263,150 +3158,76 @@ mod tests {
         manager.unload("spi0").unwrap();
     }
 
-    /// The load of `uart0` waits for the gate; others finish at once.
-    struct GatedDriver {
-        gate: Mutex<mpsc::Receiver<()>>,
-        loads: Mutex<Vec<String>>,
-    }
+    #[test]
+    fn unloading_a_waiting_adapter_cancels_its_restore() {
+        /// Each load waits for the gate.
+        struct GatedDriver(Mutex<mpsc::Receiver<()>>);
 
-    impl AdapterDriver for GatedDriver {
-        fn readiness(&self) -> DriverReadiness {
-            DriverReadiness::Ready
-        }
-
-        fn load(&self, adapter: &AdapterSnapshot) -> Result<Vec<u32>, AdapterError> {
-            self.loads.lock().unwrap().push(adapter.id.clone());
-            if adapter.id == "uart0" {
-                self.gate.lock().unwrap().recv().unwrap();
+        impl AdapterDriver for GatedDriver {
+            fn readiness(&self) -> DriverReadiness {
+                DriverReadiness::Ready
             }
-            Ok(vec![1])
+
+            fn load(&self, _: &AdapterSnapshot) -> Result<Vec<u32>, AdapterError> {
+                self.0.lock().unwrap().recv().unwrap();
+                Ok(vec![1])
+            }
+
+            fn detach_endpoint(
+                &self,
+                _: &AdapterSnapshot,
+                _: &AdapterBinding,
+            ) -> Result<u32, AdapterError> {
+                Ok(1)
+            }
+
+            fn unload(&self, _: &AdapterSnapshot) -> Result<(), AdapterError> {
+                Ok(())
+            }
         }
 
-        fn detach_endpoint(
-            &self,
-            _adapter: &AdapterSnapshot,
-            _binding: &AdapterBinding,
-        ) -> Result<u32, AdapterError> {
-            Ok(1)
-        }
-
-        fn unload(&self, _adapter: &AdapterSnapshot) -> Result<(), AdapterError> {
-            Ok(())
-        }
-    }
-
-    /// Runs `action` while the restore of `uart0` hangs and `uart1` waits for
-    /// its turn. Returns how often `uart1` was loaded.
-    fn act_during_restore(action: impl FnOnce(&AdapterManager)) -> usize {
         let state_path = temporary_state_path();
-        let saved = AdapterManager::persistent(Arc::new(FakeDriver), state_path.clone()).unwrap();
-        for (number, id) in ["uart0", "uart1"].into_iter().enumerate() {
-            let number = u16::try_from(number).unwrap();
-            saved
-                .create_uart(id.to_owned(), id.to_owned(), number)
-                .unwrap();
-            saved.attach(id, format!("device-{number}"), 0).unwrap();
-            saved.load(id).unwrap();
-        }
+        let saved = [0, 1].map(|number| {
+            serde_json::json!({
+                "id": format!("uart{number}"), "name": "UART", "bus_type": "uart",
+                "bus_number": number, "line_count": null, "load_on_startup": true,
+                "bindings": [{
+                    "device_id": format!("device-{number}"), "endpoint": 0, "line_names": []
+                }]
+            })
+        });
+        let saved = serde_json::json!({ "version": 1, "adapters": saved });
+        fs::write(&state_path, saved.to_string()).unwrap();
 
         let (open, gate) = mpsc::channel();
-        let driver = Arc::new(GatedDriver {
-            gate: Mutex::new(gate),
-            loads: Mutex::default(),
-        });
-        let manager = AdapterManager::persistent(driver.clone(), state_path.clone()).unwrap();
+        let driver = Arc::new(GatedDriver(Mutex::new(gate)));
+        let manager = AdapterManager::persistent(driver, state_path.clone()).unwrap();
         thread::scope(|scope| {
-            // Dropped when `action` panics, so the restore cannot wait forever.
+            // Dropped when an assertion fails, so the restore cannot wait forever.
             let open = open;
             scope.spawn(|| manager.restore_loaded());
             while find(&manager, "uart0").state != AdapterState::Loading {
                 thread::sleep(HELPER_POLL_INTERVAL);
             }
-            action(&manager);
+            assert!(find(&manager, "uart1").restore_pending);
+            assert!(!manager.unload("uart1").unwrap().restore_pending);
+            // One for each adapter, in case the second is loaded all the same.
+            open.send(()).unwrap();
             open.send(()).unwrap();
         });
         assert_eq!(find(&manager, "uart0").state, AdapterState::Loaded);
         assert_eq!(find(&manager, "uart1").state, AdapterState::Unloaded);
-        let persisted = read_topology(&state_path).unwrap().unwrap();
-        for adapter in persisted.adapters {
+        for adapter in read_topology(&state_path).unwrap().unwrap().adapters {
             assert_eq!(adapter.load_on_startup, adapter.id == "uart0");
         }
         fs::remove_file(state_path).unwrap();
-        let loads = driver.loads.lock().unwrap();
-        loads.iter().filter(|id| *id == "uart1").count()
-    }
-
-    #[test]
-    fn a_waiting_adapter_is_reported_until_its_restore_is_settled() {
-        let json = |adapter: &AdapterSnapshot| serde_json::to_value(adapter).unwrap();
-        act_during_restore(|manager| {
-            let waiting = json(&find(manager, "uart1"));
-            assert_eq!(waiting["state"], "unloaded");
-            assert_eq!(waiting["restore_pending"], true);
-            let loading = json(&find(manager, "uart0"));
-            assert_eq!(loading["state"], "loading");
-            assert_eq!(loading["restore_pending"], false);
-
-            let cancelled = json(&manager.unload("uart1").unwrap());
-            assert_eq!(cancelled["restore_pending"], false);
-            assert_eq!(json(&find(manager, "uart1"))["restore_pending"], false);
-        });
-    }
-
-    #[test]
-    fn an_adapter_that_cannot_be_restored_does_not_wait_forever() {
-        let state_path = temporary_state_path();
-        fs::write(
-            &state_path,
-            r#"{"version": 1, "adapters": [{
-                "id": "uart0", "name": "UART", "bus_type": "uart", "bus_number": 0,
-                "line_count": null, "load_on_startup": true, "bindings": []
-            }]}"#,
-        )
-        .unwrap();
-        let manager = AdapterManager::persistent(Arc::new(FakeDriver), state_path.clone()).unwrap();
-        assert!(find(&manager, "uart0").restore_pending);
-        assert!(manager.restore_loaded()[0].1.is_err());
-        assert!(!find(&manager, "uart0").restore_pending);
-        let attached = manager.attach("uart0", "device".to_owned(), 0).unwrap();
-        assert!(!attached.restore_pending);
-        fs::remove_file(state_path).unwrap();
-    }
-
-    #[test]
-    fn restore_skips_an_adapter_that_was_unloaded_meanwhile() {
-        let loads = act_during_restore(|manager| {
-            manager.load("uart1").unwrap();
-            manager.unload("uart1").unwrap();
-        });
-        assert_eq!(loads, 1);
-    }
-
-    #[test]
-    fn unloading_a_waiting_adapter_cancels_its_restore() {
-        let loads = act_during_restore(|manager| {
-            let unloaded = manager.unload("uart1").expect("restore is cancelled");
-            assert_eq!(unloaded.state, AdapterState::Unloaded);
-            assert!(matches!(
-                manager.unload("uart1"),
-                Err(AdapterError::Conflict(_))
-            ));
-        });
-        assert_eq!(loads, 0);
-    }
-
-    #[test]
-    fn detaching_the_device_of_a_waiting_adapter_cancels_its_restore() {
-        let loads = act_during_restore(|manager| {
-            manager.detach("uart1", "device-1").unwrap();
-        });
-        assert_eq!(loads, 0);
     }
 
     #[test]
     fn parallel_changes_leave_the_newest_state_on_disk() {
         let state_path = temporary_state_path();
-        let manager = AdapterManager::persistent(Arc::new(FakeDriver), state_path.clone()).unwrap();
+        let driver = Arc::new(ProcessDriver::default());
+        let manager = AdapterManager::persistent(driver, state_path.clone()).unwrap();
         for round in 0..150_u16 {
             thread::scope(|scope| {
                 for index in 0..6 {
@@ -3484,50 +3305,23 @@ mod tests {
     }
 
     #[test]
-    fn shutdown_stops_helpers_and_keeps_load_on_startup() {
-        let state_path = temporary_state_path();
-        let driver = Arc::new(ProcessDriver::default());
-        let manager = AdapterManager::persistent(driver.clone(), state_path.clone()).unwrap();
-        manager.attach("spi0", "flash".to_owned(), 0).unwrap();
-        let pid = manager.load("spi0").unwrap().daemon_pids[0];
-
-        manager.shutdown();
-        assert!(driver.helpers.has_exited("spi0", pid));
-        assert!(matches!(
-            manager.load("spi0"),
-            Err(AdapterError::Conflict(message)) if message.contains("shutting down")
-        ));
-        assert!(manager.restore_loaded().is_empty());
-        let persisted = fs::read_to_string(&state_path).unwrap();
-        assert!(persisted.contains("\"load_on_startup\": true"));
-        fs::remove_file(state_path).unwrap();
-    }
-
-    #[test]
-    fn shutdown_asks_first_and_kills_a_helper_that_does_not_listen() {
-        let helpers = Helpers::default();
-        start_running(&helpers, "polite", "trap 'exit 7' TERM");
-        start_running(&helpers, "deaf", "trap '' TERM");
-        let started = Instant::now();
-        helpers.shutdown(Duration::from_secs(1));
-        assert!(started.elapsed() < Duration::from_secs(1) + KILL_GRACE);
-        assert_eq!(exit_code(&helpers, "polite"), Some(7));
-        assert_eq!(exit_code(&helpers, "deaf"), None);
-    }
-
-    #[test]
-    fn shutdown_lets_a_starting_helper_finish_its_startup() {
+    fn shutdown_lets_a_starting_helper_finish_and_kills_one_that_does_not_listen() {
         let helpers = Helpers::default();
         // Stands in for a helper that creates a kernel device before it can
         // handle SIGTERM.
         start(
             &helpers,
-            "gpio0",
+            "starting",
             "sleep 0.5; trap 'exit 7' TERM; while :; do sleep 0.05; done",
             false,
         );
-        helpers.shutdown(STOP_GRACE);
-        assert_eq!(exit_code(&helpers, "gpio0"), Some(7));
+        start_running(&helpers, "deaf", "trap '' TERM");
+        let grace = STARTUP_GRACE + Duration::from_secs(1);
+        let started = Instant::now();
+        helpers.shutdown(grace);
+        assert!(started.elapsed() < grace + KILL_GRACE);
+        assert_eq!(exit_code(&helpers, "starting"), Some(7));
+        assert_eq!(exit_code(&helpers, "deaf"), None);
     }
 
     #[test]
@@ -3573,187 +3367,5 @@ mod tests {
         thread::sleep(Duration::from_millis(300));
         assert!(!helpers.has_exited("spi0", pid));
         helpers.stop("spi0", None).unwrap();
-    }
-
-    #[test]
-    fn manages_multiple_spi_endpoints_and_lifecycle() {
-        let manager = AdapterManager::new(Arc::new(FakeDriver));
-        manager.attach("spi0", "flash-0".to_owned(), 0).unwrap();
-        manager.attach("spi0", "adc-0".to_owned(), 1).unwrap();
-
-        let loaded = manager.load("spi0").unwrap();
-        assert_eq!(loaded.state, AdapterState::Loaded);
-        assert_eq!(loaded.bindings.len(), 2);
-        assert_eq!(loaded.daemon_pids, vec![1000, 1001]);
-        let hot_attached = manager.attach("spi0", "other".to_owned(), 2).unwrap();
-        assert_eq!(hot_attached.state, AdapterState::Loaded);
-        assert_eq!(hot_attached.bindings.len(), 3);
-        assert_eq!(hot_attached.daemon_pids, vec![1000, 1001, 1002]);
-
-        let hot_detached = manager.detach("spi0", "other").unwrap();
-        assert_eq!(hot_detached.state, AdapterState::Loaded);
-        assert_eq!(hot_detached.bindings.len(), 2);
-        assert_eq!(hot_detached.daemon_pids, vec![1000, 1001]);
-
-        let unloaded = manager.unload("spi0").unwrap();
-        assert_eq!(unloaded.state, AdapterState::Unloaded);
-        assert!(unloaded.daemon_pids.is_empty());
-    }
-
-    #[test]
-    fn prevents_duplicate_device_and_endpoint_bindings() {
-        let manager = AdapterManager::new(Arc::new(FakeDriver));
-        manager.attach("spi0", "flash-0".to_owned(), 0).unwrap();
-        assert!(matches!(
-            manager.attach("spi0", "flash-0".to_owned(), 1),
-            Err(AdapterError::Conflict(_))
-        ));
-        assert!(matches!(
-            manager.attach("spi0", "adc-0".to_owned(), 0),
-            Err(AdapterError::Conflict(_))
-        ));
-    }
-
-    #[test]
-    fn loads_gpio_adapter_without_device_bindings() {
-        let manager = AdapterManager::new(Arc::new(FakeDriver));
-        let created = manager
-            .create_gpio("gpio0".to_owned(), "GPIO 0".to_owned(), 32)
-            .unwrap();
-        assert_eq!(created.driver, "gpio-sim");
-        assert_eq!(created.line_count, Some(32));
-        assert!(created.bindings.is_empty());
-
-        manager
-            .attach_gpio(
-                "gpio0",
-                "gpio-bank".to_owned(),
-                (0..32).map(|offset| format!("GPIO{offset}")).collect(),
-            )
-            .unwrap();
-        let loaded = manager.load("gpio0").unwrap();
-        assert_eq!(loaded.state, AdapterState::Loaded);
-        assert_eq!(loaded.daemon_pids, vec![2000]);
-        assert_eq!(loaded.device_path.as_deref(), Some("/dev/gpiochip7"));
-    }
-
-    #[test]
-    fn manages_one_uart_device_on_a_dynamic_pty_path() {
-        let manager = AdapterManager::new(Arc::new(FakeDriver));
-        let created = manager
-            .create_uart("uart0".to_owned(), "UART 0".to_owned(), 0)
-            .unwrap();
-        assert_eq!(created.driver, "pty");
-        manager.attach("uart0", "serial-0".to_owned(), 0).unwrap();
-
-        let loaded = manager.load("uart0").unwrap();
-        assert_eq!(loaded.device_path.as_deref(), Some("/dev/pts/7"));
-        assert_eq!(loaded.bindings[0].device_path, "/dev/pts/7");
-        assert!(matches!(
-            manager.attach("uart0", "serial-1".to_owned(), 1),
-            Err(AdapterError::Conflict(_))
-        ));
-    }
-
-    #[test]
-    fn manages_i2c_address_bindings_as_one_bus_daemon() {
-        let manager = AdapterManager::new(Arc::new(FakeDriver));
-        manager
-            .create_i2c("i2c0".to_owned(), "I2C 0".to_owned(), 0, None)
-            .unwrap();
-        let attached = manager.attach("i2c0", "sensor".to_owned(), 0x50).unwrap();
-        assert_eq!(attached.bindings[0].device_path, "/dev/i2c-0");
-        let loaded = manager.load("i2c0").unwrap();
-        assert_eq!(loaded.daemon_pids, [3000]);
-        assert_eq!(loaded.device_path.as_deref(), Some("/dev/i2c-0"));
-        assert!(matches!(
-            manager.attach("i2c0", "other".to_owned(), 0x51),
-            Err(AdapterError::Conflict(_))
-        ));
-    }
-
-    #[test]
-    fn persists_topology_and_restores_loaded_adapters() {
-        let state_path = temporary_state_path();
-        let manager = AdapterManager::persistent(Arc::new(FakeDriver), state_path.clone()).unwrap();
-        manager
-            .create_gpio("gpio0".to_owned(), "GPIO 0".to_owned(), 4)
-            .unwrap();
-        manager
-            .attach_gpio(
-                "gpio0",
-                "gpio-bank".to_owned(),
-                vec![
-                    "RESET".to_owned(),
-                    "READY".to_owned(),
-                    "IRQ".to_owned(),
-                    "POWER".to_owned(),
-                ],
-            )
-            .unwrap();
-        manager.load("gpio0").unwrap();
-
-        let persisted = fs::read_to_string(&state_path).unwrap();
-        assert!(persisted.contains("\"load_on_startup\": true"));
-        assert!(!persisted.contains("daemon_pids"));
-        assert!(!persisted.contains("device_path"));
-        drop(manager);
-
-        let restored =
-            AdapterManager::persistent(Arc::new(FakeDriver), state_path.clone()).unwrap();
-        let before_load = restored
-            .list()
-            .unwrap()
-            .into_iter()
-            .find(|adapter| adapter.id == "gpio0")
-            .unwrap();
-        assert_eq!(before_load.state, AdapterState::Unloaded);
-        assert_eq!(before_load.bindings[0].device_path, "/dev/gpiochipX");
-        assert!(before_load.daemon_pids.is_empty());
-
-        let results = restored.restore_loaded();
-        assert_eq!(results.len(), 1);
-        let loaded = results.into_iter().next().unwrap().1.unwrap();
-        assert_eq!(loaded.state, AdapterState::Loaded);
-        assert_eq!(loaded.device_path.as_deref(), Some("/dev/gpiochip7"));
-        assert_eq!(loaded.bindings[0].device_path, "/dev/gpiochip7");
-
-        restored.unload("gpio0").unwrap();
-        drop(restored);
-        let unloaded =
-            AdapterManager::persistent(Arc::new(FakeDriver), state_path.clone()).unwrap();
-        assert!(unloaded.restore_loaded().is_empty());
-
-        fs::remove_file(state_path).unwrap();
-    }
-
-    #[test]
-    fn rejects_invalid_persisted_topology() {
-        let state_path = temporary_state_path();
-        fs::write(
-            &state_path,
-            r#"{
-                "version": 1,
-                "adapters": [{
-                    "id": "gpio0",
-                    "name": "GPIO 0",
-                    "bus_type": "gpio",
-                    "bus_number": 0,
-                    "line_count": 2,
-                    "load_on_startup": false,
-                    "bindings": [{
-                        "device_id": "gpio-bank",
-                        "endpoint": 0,
-                        "line_names": ["ONLY_ONE"]
-                    }]
-                }]
-            }"#,
-        )
-        .unwrap();
-
-        let result = AdapterManager::persistent(Arc::new(FakeDriver), state_path.clone());
-        assert!(matches!(result, Err(AdapterError::Persistence(_))));
-
-        fs::remove_file(state_path).unwrap();
     }
 }

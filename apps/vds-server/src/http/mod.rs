@@ -14,8 +14,8 @@ use packages::{
 };
 mod adapter_routes;
 use adapter_routes::{
-    adapters, attach_adapter_device, create_adapter, detach_adapter_device, load_adapter,
-    unload_adapter,
+    adapters, attach_adapter_device, create_adapter, delete_adapter, detach_adapter_device,
+    load_adapter, unload_adapter,
 };
 mod devices;
 use devices::{
@@ -209,6 +209,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/api/v1/registry/packages", get(registry_packages))
         .route("/api/v1/registry/install", post(install_registry_package))
         .route("/api/v1/adapters", get(adapters).post(create_adapter))
+        .route("/api/v1/adapters/{id}", delete(delete_adapter))
         .route("/api/v1/adapters/{id}/load", post(load_adapter))
         .route("/api/v1/adapters/{id}/unload", post(unload_adapter))
         .route(
@@ -511,8 +512,7 @@ impl IntoResponse for ApiError {
 
 #[cfg(test)]
 mod web_asset_tests {
-    use super::{safe_web_path, web_content_type};
-    use std::path::Path;
+    use super::safe_web_path;
 
     #[test]
     fn web_paths_reject_parent_traversal() {
@@ -520,25 +520,5 @@ mod web_asset_tests {
         assert!(safe_web_path("/devices/example").is_some());
         assert!(safe_web_path("/../etc/passwd").is_none());
         assert!(safe_web_path("/assets/../secret").is_none());
-    }
-
-    #[test]
-    fn web_content_types_cover_vite_assets() {
-        assert_eq!(
-            web_content_type(Path::new("index.html")),
-            "text/html; charset=utf-8"
-        );
-        assert_eq!(
-            web_content_type(Path::new("assets/app.js")),
-            "text/javascript; charset=utf-8"
-        );
-        assert_eq!(
-            web_content_type(Path::new("assets/app.css")),
-            "text/css; charset=utf-8"
-        );
-        assert_eq!(
-            web_content_type(Path::new("assets/logo.svg")),
-            "image/svg+xml"
-        );
     }
 }

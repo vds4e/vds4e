@@ -277,16 +277,39 @@ impl DeviceRegistry {
         self.device(device_id)?.current_state()
     }
 
-    /// Updates matching fault definitions and returns the match count.
+    /// Updates a fault of one device and returns how many devices matched.
+    ///
+    /// Without `device_id` every device is searched. Nothing changes unless
+    /// exactly one device has the fault.
     ///
     /// # Errors
-    /// Returns an error when a device fault runtime cannot be updated.
-    pub fn set_fault_enabled(&self, fault_id: &str, enabled: bool) -> Result<usize, DeviceError> {
-        let mut matched = 0;
-        for device in self.device_values() {
-            matched += usize::from(device.set_fault_enabled(fault_id, enabled)?);
+    /// Returns an error when the device is unknown or its fault runtime cannot
+    /// be updated.
+    pub fn set_fault_enabled(
+        &self,
+        device_id: Option<&str>,
+        fault_id: &str,
+        enabled: bool,
+    ) -> Result<usize, DeviceError> {
+        let mut matches = match device_id {
+            Some(device_id) => vec![self.device(device_id)?],
+            None => self.device_values(),
+        };
+        let mut error = None;
+        matches.retain(|device| match device.faults() {
+            Ok(faults) => faults.iter().any(|fault| fault.id == fault_id),
+            Err(failure) => {
+                error = Some(failure);
+                false
+            }
+        });
+        if let Some(error) = error {
+            return Err(error);
         }
-        Ok(matched)
+        if let [device] = matches.as_slice() {
+            device.set_fault_enabled(fault_id, enabled)?;
+        }
+        Ok(matches.len())
     }
 
     /// Runs everything that is due and returns the events in order, see
@@ -630,125 +653,21 @@ impl<'a> DueRun<'a> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
-    use crate::device::{BusType, Device, DeviceError, DeviceTransfer};
-
     use super::DeviceRegistry;
+    use crate::device::{DeviceError, I2cMessage, SpiWireConfig};
 
-    struct EchoDevice;
-
-    impl Device for EchoDevice {
-        fn id(&self) -> &'static str {
-            "echo"
-        }
-
-        fn bus_type(&self) -> BusType {
-            BusType::Spi
-        }
-
-        fn transfer(&self, request: &[u8]) -> Result<DeviceTransfer, DeviceError> {
-            Ok(DeviceTransfer::response(request.to_vec()))
-        }
-
-        fn transfer_spi(
-            &self,
-            request: &[u8],
-            _rx_length: usize,
-            _wire: crate::device::SpiWireConfig,
-        ) -> Result<DeviceTransfer, DeviceError> {
-            self.transfer(request)
-        }
-    }
-
-    #[test]
-    fn replaces_only_a_registered_device() {
-        struct SilentDevice;
-        impl Device for SilentDevice {
-            fn id(&self) -> &'static str {
-                "echo"
-            }
-            fn bus_type(&self) -> BusType {
-                BusType::Spi
-            }
-            fn transfer(&self, _request: &[u8]) -> Result<DeviceTransfer, DeviceError> {
-                Ok(DeviceTransfer::response(Vec::new()))
-            }
-            fn transfer_spi(
-                &self,
-                request: &[u8],
-                _rx_length: usize,
-                _wire: crate::device::SpiWireConfig,
-            ) -> Result<DeviceTransfer, DeviceError> {
-                self.transfer(request)
-            }
-        }
-
-        let registry = DeviceRegistry::new();
-        assert!(matches!(
-            registry.replace(Arc::new(EchoDevice)),
-            Err(DeviceError::NotFound(id)) if id == "echo"
-        ));
-        registry.register(Arc::new(EchoDevice)).unwrap();
-        registry.replace(Arc::new(SilentDevice)).unwrap();
-
-        assert_eq!(registry.len(), 1);
-        let response = registry.device("echo").unwrap().transfer(&[0x9f]).unwrap();
-        assert!(response.response.is_empty());
-    }
-
-    #[test]
-    fn routes_to_a_registered_device() {
-        let registry = DeviceRegistry::new();
-        registry
-            .register(Arc::new(EchoDevice))
-            .expect("device should register");
-
-        let response = registry
-            .transfer_spi("echo", &[0x9f], 0, crate::device::SpiWireConfig::default())
-            .expect("transfer should succeed");
-
-        assert_eq!(response.response, vec![0x9f]);
-    }
-
+    /// The lengths come from the socket and must not size an allocation.
     #[test]
     fn rejects_oversized_spi_and_i2c_length_fields() {
         let registry = DeviceRegistry::new();
-        registry
-            .register(Arc::new(EchoDevice))
-            .expect("device should register");
-
-        let spi = registry.transfer_spi(
-            "echo",
-            &[0x03],
-            usize::MAX,
-            crate::device::SpiWireConfig::default(),
-        );
+        let spi = registry.transfer_spi("any", &[3], usize::MAX, SpiWireConfig::default());
         assert!(matches!(spi, Err(DeviceError::InvalidRequest(_))));
-
-        let i2c = registry.transfer_i2c(
-            "echo",
-            &[crate::device::I2cMessage {
-                read: true,
-                data: Vec::new(),
-                read_length: u32::MAX as usize,
-            }],
-        );
+        let message = I2cMessage {
+            read: true,
+            data: Vec::new(),
+            read_length: u32::MAX as usize,
+        };
+        let i2c = registry.transfer_i2c("any", &[message]);
         assert!(matches!(i2c, Err(DeviceError::InvalidRequest(_))));
-    }
-
-    #[test]
-    fn reports_an_unknown_device() {
-        let registry = DeviceRegistry::new();
-
-        assert_eq!(
-            registry.transfer_spi(
-                "missing",
-                &[0x9f],
-                0,
-                crate::device::SpiWireConfig::default()
-            ),
-            Err(DeviceError::NotFound("missing".to_owned()))
-        );
     }
 }

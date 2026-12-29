@@ -1,6 +1,8 @@
 //! HTTP endpoints for device fault inspection and control.
 
-use super::{ApiError, ApiResult, ApiState, Json, Path, Serialize, State, StatusCode};
+use super::{
+    ApiError, ApiResult, ApiState, Deserialize, Json, Path, Query, Serialize, State, StatusCode,
+};
 
 #[derive(Serialize)]
 pub(super) struct FaultDto {
@@ -12,6 +14,13 @@ pub(super) struct FaultDto {
     trigger: String,
     action: String,
 }
+
+/// Selects one of several devices that have the same fault.
+#[derive(Deserialize)]
+pub(super) struct FaultTarget {
+    device_id: Option<String>,
+}
+
 pub(super) async fn faults(State(state): State<ApiState>) -> ApiResult<Json<Vec<FaultDto>>> {
     Ok(Json(
         state
@@ -34,21 +43,23 @@ pub(super) async fn faults(State(state): State<ApiState>) -> ApiResult<Json<Vec<
 pub(super) async fn enable_fault(
     State(state): State<ApiState>,
     Path(id): Path<String>,
+    Query(target): Query<FaultTarget>,
 ) -> ApiResult<StatusCode> {
-    set_fault(&state, &id, true)?;
+    set_fault(&state, &target, &id, true)?;
     Ok(StatusCode::NO_CONTENT)
 }
 pub(super) async fn disable_fault(
     State(state): State<ApiState>,
     Path(id): Path<String>,
+    Query(target): Query<FaultTarget>,
 ) -> ApiResult<StatusCode> {
-    set_fault(&state, &id, false)?;
+    set_fault(&state, &target, &id, false)?;
     Ok(StatusCode::NO_CONTENT)
 }
-fn set_fault(state: &ApiState, id: &str, enabled: bool) -> ApiResult<()> {
+fn set_fault(state: &ApiState, target: &FaultTarget, id: &str, enabled: bool) -> ApiResult<()> {
     match state
         .registry
-        .set_fault_enabled(id, enabled)
+        .set_fault_enabled(target.device_id.as_deref(), id, enabled)
         .map_err(ApiError::device)?
     {
         1 => Ok(()),
@@ -58,7 +69,7 @@ fn set_fault(state: &ApiState, id: &str, enabled: bool) -> ApiResult<()> {
         )),
         count => Err(ApiError::conflict(
             "fault_ambiguous",
-            format!("fault '{id}' matched {count} devices"),
+            format!("fault '{id}' matched {count} devices; select one with device_id"),
         )),
     }
 }
