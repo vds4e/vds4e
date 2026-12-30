@@ -1,17 +1,10 @@
-use std::{
-    fs,
-    path::PathBuf,
-    sync::Arc,
-    time::Duration,
-};
+use std::{fs, path::PathBuf, sync::Arc, time::Duration};
 
 use serde_json::{Value, json};
 use tokio::{net::TcpListener, sync::watch};
 use vds_core::{clock::ManualClock, config::ServerConfig};
 use vds_events::EventBus;
-use vds_mcp::{
-    McpConfig, McpServer, events::spawn_subscriber, protocol::JsonRpcRequest,
-};
+use vds_mcp::{McpConfig, McpServer, events::spawn_subscriber, protocol::JsonRpcRequest};
 use vds_server::{
     http::{ApiState, router},
     load_registry_with_clock,
@@ -42,7 +35,10 @@ async fn call_tool(server: &McpServer, id: u64, name: &str, arguments: Value) ->
         ))
         .await
         .expect("response expected");
-    assert!(response.error.is_none(), "unexpected JSON-RPC error: {response:?}");
+    assert!(
+        response.error.is_none(),
+        "unexpected JSON-RPC error: {response:?}"
+    );
     response.result.expect("result present")
 }
 
@@ -146,7 +142,10 @@ async fn handshake_readonly_schemas_prompts_and_offline_tools() {
     )
     .await;
     assert_eq!(blocked["isError"], true);
-    assert_eq!(blocked["structuredContent"]["error"]["code"], "read_only_mode");
+    assert_eq!(
+        blocked["structuredContent"]["error"]["code"],
+        "read_only_mode"
+    );
 
     // Embedded schema resource
     let schema = server
@@ -229,6 +228,7 @@ async fn handshake_readonly_schemas_prompts_and_offline_tools() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn live_server_tools_events_and_privilege_guard() {
     let (base_url, server_handle) = start_test_server().await;
     let mcp = McpServer::new(McpConfig {
@@ -303,7 +303,10 @@ async fn live_server_tools_events_and_privilege_guard() {
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    assert!(saw_write, "expected WebSocket ring buffer to capture register_write");
+    assert!(
+        saw_write,
+        "expected WebSocket ring buffer to capture register_write"
+    );
 
     let faults = call_tool(&mcp, 6, "vds_list_faults", json!({})).await;
     assert_eq!(faults["isError"], false, "{faults}");
@@ -323,7 +326,13 @@ async fn live_server_tools_events_and_privilege_guard() {
     .await;
     assert_eq!(create["isError"], false, "{create}");
 
-    let load_blocked = call_tool(&mcp, 8, "vds_adapter_load", json!({ "adapter_id": "i2c99" })).await;
+    let load_blocked = call_tool(
+        &mcp,
+        8,
+        "vds_adapter_load",
+        json!({ "adapter_id": "i2c99" }),
+    )
+    .await;
     assert_eq!(load_blocked["isError"], true);
     assert_eq!(
         load_blocked["structuredContent"]["error"]["code"],

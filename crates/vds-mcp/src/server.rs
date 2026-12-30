@@ -133,9 +133,7 @@ impl McpServer {
                     Err(err) => JsonRpcResponse::err(id, INTERNAL_ERROR, err.to_string(), None),
                 }
             }
-            "resources/list" => {
-                JsonRpcResponse::ok(id, json!({ "resources": resources::list() }))
-            }
+            "resources/list" => JsonRpcResponse::ok(id, json!({ "resources": resources::list() })),
             "resources/templates/list" => {
                 JsonRpcResponse::ok(id, json!({ "resourceTemplates": resources::templates() }))
             }
@@ -218,8 +216,7 @@ pub async fn run_stdio(config: McpConfig) -> Result<(), String> {
             )),
         };
         if let Some(response) = response {
-            let mut serialized =
-                serde_json::to_string(&response).map_err(|err| err.to_string())?;
+            let mut serialized = serde_json::to_string(&response).map_err(|err| err.to_string())?;
             serialized.push('\n');
             stdout
                 .write_all(serialized.as_bytes())

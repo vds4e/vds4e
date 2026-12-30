@@ -262,9 +262,9 @@ pub fn import_svd(source_path: &Path, peripherals: &[String]) -> Result<Value, S
                     source_path.display()
                 ));
             };
-            let model = peripheral.to_device_model("i2c").map_err(|error| {
-                format!("peripheral '{name}' cannot be drafted: {error}")
-            })?;
+            let model = peripheral
+                .to_device_model("i2c")
+                .map_err(|error| format!("peripheral '{name}' cannot be drafted: {error}"))?;
             let yaml_preview = export_model_yaml(&model).unwrap_or_default();
             drafts.push(json!({
                 "peripheral": peripheral.name,

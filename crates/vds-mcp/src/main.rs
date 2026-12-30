@@ -7,7 +7,10 @@ use vds_mcp::{DEFAULT_SERVER_URL, McpConfig, events::DEFAULT_EVENT_BUFFER_CAPACI
 #[derive(Debug, Parser)]
 #[command(name = "vds-mcp", version)]
 struct Arguments {
-    #[arg(long, help = "Base URL of a running vds-server control plane [default: $VDS4E_SERVER_URL or http://127.0.0.1:8080]")]
+    #[arg(
+        long,
+        help = "Base URL of a running vds-server control plane [default: $VDS4E_SERVER_URL or http://127.0.0.1:8080]"
+    )]
     server_url: Option<String>,
     /// Disable all state-mutating tools
     #[arg(long)]

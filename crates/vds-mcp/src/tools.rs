@@ -334,16 +334,15 @@ pub async fn call(
     }
 
     match name {
-        "vds_health" => match tokio::try_join!(
-            client.get("/api/v1/health"),
-            client.get("/api/v1/clock")
-        ) {
-            Ok((health, clock)) => CallToolResult::json(json!({
-                "health": health,
-                "clock": clock,
-            })),
-            Err(err) => CallToolResult::error(err.code(), err.to_string()),
-        },
+        "vds_health" => {
+            match tokio::try_join!(client.get("/api/v1/health"), client.get("/api/v1/clock")) {
+                Ok((health, clock)) => CallToolResult::json(json!({
+                    "health": health,
+                    "clock": clock,
+                })),
+                Err(err) => CallToolResult::error(err.code(), err.to_string()),
+            }
+        }
         "vds_list_devices" => match tokio::try_join!(
             client.get("/api/v1/devices"),
             client.get("/api/v1/device-models")
@@ -564,7 +563,10 @@ async fn handle_apply_flow(client: &ControlClient, args: &Map<String, Value>) ->
     }
 }
 
-async fn handle_adapter_manage(client: &ControlClient, args: &Map<String, Value>) -> CallToolResult {
+async fn handle_adapter_manage(
+    client: &ControlClient,
+    args: &Map<String, Value>,
+) -> CallToolResult {
     let Some(action) = req_str(args, "action") else {
         return missing_param("action");
     };
@@ -627,7 +629,9 @@ async fn handle_adapter_manage(client: &ControlClient, args: &Map<String, Value>
         other => {
             return CallToolResult::error(
                 "invalid_params",
-                format!("unknown adapter action '{other}'; expected create, delete, bind, unbind, or unload"),
+                format!(
+                    "unknown adapter action '{other}'; expected create, delete, bind, unbind, or unload"
+                ),
             );
         }
     };
@@ -650,10 +654,11 @@ async fn handle_adapter_load(
         Ok(value) => value,
         Err(err) => return CallToolResult::error(err.code(), err.to_string()),
     };
-    let Some(adapter) = adapters
-        .as_array()
-        .and_then(|items| items.iter().find(|item| item.get("id").and_then(Value::as_str) == Some(adapter_id)))
-    else {
+    let Some(adapter) = adapters.as_array().and_then(|items| {
+        items
+            .iter()
+            .find(|item| item.get("id").and_then(Value::as_str) == Some(adapter_id))
+    }) else {
         return CallToolResult::error(
             "adapter_not_found",
             format!("adapter '{adapter_id}' was not found"),
